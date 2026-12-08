@@ -35,6 +35,7 @@ class Settings(BaseSettings):
 
     # Security & Rate Limiting
     jwt_secret_key: str = DEV_JWT_PLACEHOLDER
+    credentials_encryption_key: str = ""
     jwt_algorithm: str = "HS256"
     jwt_access_token_expire_minutes: int = 60
 
@@ -62,6 +63,11 @@ class Settings(BaseSettings):
     discord_client_id: str = ""
     discord_client_secret: str = ""
     discord_redirect_uri: str = "http://127.0.0.1:8000/api/v1/auth/discord/callback"
+
+    # Official iRacing OAuth2 / Data API (currently paused for new client registrations by iRacing)
+    iracing_client_id: str = ""
+    iracing_client_secret: str = ""
+    iracing_redirect_uri: str = "http://127.0.0.1:8000/api/v1/auth/iracing/callback"
 
     # Future ARC Bot & AI Services
     arc_webhook_signing_secret: str = ""

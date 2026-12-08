@@ -64,8 +64,22 @@ export interface DriverSimulator {
   simulator: string;
   in_game_name: string | null;
   primary_class: string | null;
-  verification_status: "verified" | "self_declared" | "unavailable" | string;
+  verification_status:
+    | "provider_verified"
+    | "admin_verified"
+    | "verified"
+    | "self_declared"
+    | "unavailable"
+    | string;
   verification_source: string | null;
+  ownership_detected?: boolean;
+  lifetime_minutes?: number | null;
+  recent_2w_minutes?: number | null;
+  last_played_at?: string | null;
+  last_synced_at?: string | null;
+  activity_tags_json?: string[];
+  sync_status?: string;
+  last_sync_error?: string;
   stats_json: Record<string, unknown>;
 }
 

@@ -8,7 +8,10 @@ import {
   ArrowRight,
   BadgeCheck,
   CheckCircle2,
+  Clock,
   FlaskConical,
+  Gamepad2,
+  Info,
   LogOut,
   Search,
   ShieldCheck,
@@ -21,45 +24,63 @@ import {
   resolveApiMediaUrl,
   type AuthCapabilities,
   type AuthSessionResponse,
+  type SimulatorDirectoriesPayload,
 } from "@/lib/driver-api";
-import type { DriverCard } from "@/types/platform";
+import type { DriverCard, DriverSimulator } from "@/types/platform";
 
-const SIM_FILTERS = [
-  { key: "all", label: "All Simulators" },
-  { key: "acc", label: "ACC" },
-  { key: "lmu", label: "Le Mans Ultimate" },
-  { key: "iracing", label: "iRacing" },
-];
+function formatHours(minutes?: number | null): string | null {
+  if (minutes === null || minutes === undefined) return null;
+  const hrs = minutes / 60;
+  return hrs >= 10 ? `${Math.round(hrs)}h` : `${hrs.toFixed(1)}h`;
+}
+
+function formatVerificationLabel(sim: DriverSimulator): string {
+  if (sim.verification_status === "provider_verified" || sim.verification_status === "verified") {
+    return "Provider Verified";
+  }
+  if (sim.verification_status === "admin_verified") {
+    return "Admin Verified";
+  }
+  return "Self-Declared";
+}
 
 export function DriversHubClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const authStatus = searchParams.get("auth_status");
   const authReason = searchParams.get("reason");
+  const initialSim = searchParams.get("sim") || "all";
 
   const [session, setSession] = useState<AuthSessionResponse | null>(null);
   const [caps, setCaps] = useState<AuthCapabilities | null>(null);
+  const [directories, setDirectories] = useState<SimulatorDirectoriesPayload | null>(null);
   const [drivers, setDrivers] = useState<DriverCard[]>([]);
   const [loadingDrivers, setLoadingDrivers] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
-  const [simFilter, setSimFilter] = useState("all");
+  const [simFilter, setSimFilter] = useState(initialSim);
+  const [verifiedOnly, setVerifiedOnly] = useState(true);
 
   // Local QA simulated login state (clearly labelled — never real Steam)
   const [showLocalQa, setShowLocalQa] = useState(false);
   const [qaName, setQaName] = useState("Local QA Racer");
+  const [qaSuffix, setQaSuffix] = useState("990001");
   const [qaBusy, setQaBusy] = useState(false);
   const [qaError, setQaError] = useState<string | null>(null);
 
   useEffect(() => {
-    driverApi.getSession().then(setSession).catch(() => setSession({ authenticated: false, user: null, driver: null }));
+    driverApi
+      .getSession()
+      .then(setSession)
+      .catch(() => setSession({ authenticated: false, user: null, driver: null }));
     driverApi.getCapabilities().then(setCaps).catch(() => null);
+    driverApi.getSimulatorDirectories().then(setDirectories).catch(() => null);
   }, []);
 
   useEffect(() => {
     let active = true;
     setLoadingDrivers(true);
     driverApi
-      .listPublicDrivers(searchQuery.trim() || undefined, simFilter)
+      .listPublicDrivers(searchQuery.trim() || undefined, simFilter, verifiedOnly)
       .then((list) => {
         if (active) setDrivers(list);
       })
@@ -72,7 +93,7 @@ export function DriversHubClient() {
     return () => {
       active = false;
     };
-  }, [searchQuery, simFilter]);
+  }, [searchQuery, simFilter, verifiedOnly]);
 
   async function handleLogout() {
     await driverApi.logout();
@@ -85,7 +106,11 @@ export function DriversHubClient() {
     setQaBusy(true);
     setQaError(null);
     try {
-      const res = await driverApi.createSimulatedLocalSession(qaName.trim() || "Local QA Racer");
+      const cleanSuffix = qaSuffix.replace(/\D/g, "").padStart(6, "0").slice(0, 6);
+      const res = await driverApi.createSimulatedLocalSession(
+        qaName.trim() || "Local QA Racer",
+        cleanSuffix
+      );
       if (res.onboarding_status !== "completed") {
         router.push("/drivers/onboarding?welcome=1");
       } else {
@@ -98,19 +123,20 @@ export function DriversHubClient() {
     }
   }
 
+  const activeDirMeta = directories?.directories.find((d) => d.key === simFilter) || null;
+
   return (
     <div className="min-h-screen bg-asrt-bg">
       {/* Steam Sign-In & Driver Portal Entry Hero */}
       <section
         id="steam-login"
-        className="relative border-b border-white/[0.08] bg-asrt-bg py-16 lg:py-20"
+        className="relative border-b border-white/[0.08] bg-asrt-bg py-14 lg:py-18"
       >
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 bg-telemetry-grid opacity-25"
         />
         <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          {/* Graceful Steam Auth Feedback Banner */}
           {authStatus === "cancelled" && (
             <div
               role="status"
@@ -120,7 +146,7 @@ export function DriversHubClient() {
               <div>
                 <p className="font-semibold text-white">Steam Sign-In Cancelled</p>
                 <p className="mt-1 text-xs text-amber-200/90">
-                  You cancelled authentication on Steam. No ASRT account was created or modified. You can try again anytime below.
+                  You cancelled authentication on Steam. No ASRT account was created or modified.
                 </p>
               </div>
             </div>
@@ -133,9 +159,13 @@ export function DriversHubClient() {
             >
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-red-400" />
               <div>
-                <p className="font-semibold text-white">Steam Authentication Could Not Be Completed</p>
+                <p className="font-semibold text-white">
+                  Steam Authentication Could Not Be Completed
+                </p>
                 <p className="mt-1 text-xs text-red-200/90">
-                  Reason: <code className="font-mono">{authReason || "verification_failed"}</code>. Please retry signing in with Steam; if Steam services are temporarily unreachable, try again in a moment.
+                  Reason:{" "}
+                  <code className="font-mono">{authReason || "verification_failed"}</code>. Please
+                  retry signing in with Steam.
                 </p>
               </div>
             </div>
@@ -146,34 +176,36 @@ export function DriversHubClient() {
               <div className="mb-4 inline-flex items-center gap-3 font-mono text-xs uppercase tracking-[0.22em] text-asrt-muted">
                 <span className="text-asrt-accent">SEC 03</span>
                 <span className="h-px w-6 bg-white/15" />
-                <span>ASRT DRIVERS &amp; STEAM IDENTITY</span>
+                <span>ASRT DRIVER NETWORK &amp; SIMULATOR DIRECTORIES</span>
               </div>
               <h1 className="font-display text-5xl font-extrabold uppercase leading-[0.94] tracking-tight text-white sm:text-6xl">
-                ASRT Drivers Portal
+                ASRT Drivers Network
               </h1>
               <p className="mt-5 max-w-2xl text-base leading-relaxed text-asrt-muted sm:text-lg">
-                Sign in with your official Steam account to create your verified ASRT Driver Profile,
-                configure your simulators across ACC, Le Mans Ultimate, and iRacing, apply for Sim
-                Shepherds, and register for championships.
+                One central ASRT driver identity reflected across ACC, iRacing, Le Mans Ultimate,
+                Assetto Corsa, and No Hesi. Connect with fellow racers through native ASRT Friends
+                &amp; Private Messaging.
               </p>
 
               <div className="mt-8 grid gap-4 sm:grid-cols-2">
                 <div className="border border-white/[0.08] bg-asrt-surface p-4">
                   <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-emerald-400">
                     <BadgeCheck className="h-4 w-4" />
-                    <span>Steam-Verified Ownership</span>
+                    <span>Authorised Simulator Reflection</span>
                   </div>
                   <p className="mt-2 text-xs leading-relaxed text-asrt-muted">
-                    Uses official Steam OpenID 2.0 server-side verification. ASRT never sees or stores your Steam password.
+                    Uses official Steam OpenID 2.0 &amp; Steam Web API where your Steam Game
+                    Details are public. Never scrapes private pages or invents hours.
                   </p>
                 </div>
                 <div className="border border-white/[0.08] bg-asrt-surface p-4">
                   <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-asrt-accent">
                     <ShieldCheck className="h-4 w-4" />
-                    <span>Transparent Data Provenance</span>
+                    <span>Independent Per-Sim Tracking</span>
                   </div>
                   <p className="mt-2 text-xs leading-relaxed text-asrt-muted">
-                    Steam login verifies SteamID ownership only — self-declared simulators, achievements, and admin approvals are always clearly labelled.
+                    Each simulator keeps its own verified hours &amp; provenance. No Hesi is
+                    tracked strictly under original Assetto Corsa (AC).
                   </p>
                 </div>
               </div>
@@ -209,13 +241,21 @@ export function DriversHubClient() {
                         href="/drivers/portal"
                         className="asrt-panel-chamfer inline-flex items-center justify-center gap-2 bg-asrt-accent px-5 py-3.5 font-mono text-xs font-semibold uppercase tracking-[0.16em] text-white hover:bg-asrt-accentHover"
                       >
-                        <span>Open Driver Portal</span>
+                        <span>Open Driver Portal &amp; Friends</span>
                         <ArrowRight className="h-4 w-4" />
                       </Link>
+                      {session.driver.is_public && (
+                        <Link
+                          href={`/drivers/${session.driver.slug}`}
+                          className="inline-flex items-center justify-center gap-2 border border-white/15 bg-white/[0.03] px-5 py-2.5 font-mono text-xs uppercase tracking-[0.14em] text-white hover:border-white/35"
+                        >
+                          <span>View My Public Profile</span>
+                        </Link>
+                      )}
                       {session.driver.onboarding_status !== "completed" && (
                         <Link
                           href="/drivers/onboarding"
-                          className="inline-flex items-center justify-center gap-2 border border-white/15 bg-white/[0.03] px-5 py-3 font-mono text-xs uppercase tracking-[0.14em] text-white hover:border-white/35"
+                          className="inline-flex items-center justify-center gap-2 border border-white/15 bg-white/[0.03] px-5 py-2.5 font-mono text-xs uppercase tracking-[0.14em] text-white hover:border-white/35"
                         >
                           <span>Resume Onboarding Wizard</span>
                         </Link>
@@ -239,32 +279,37 @@ export function DriversHubClient() {
                       Sign In With Steam
                     </h2>
                     <p className="mt-2 text-sm leading-relaxed text-asrt-muted">
-                      First-time login automatically creates your ASRT driver account and launches the onboarding wizard. Returning drivers go directly to their portal.
+                      First-time login creates your central ASRT Driver Profile and launches
+                      onboarding. Returning drivers go directly to their portal.
                     </p>
 
                     <a
                       href={getSteamLoginStartUrl()}
-                      className="asrt-panel-chamfer mt-6 flex w-full items-center justify-center gap-3 bg-[#171a21] border border-asrt-accent/60 px-6 py-4 font-mono text-xs font-bold uppercase tracking-[0.16em] text-white shadow-[0_0_24px_rgba(225,6,0,0.25)] transition-all hover:bg-asrt-accent"
+                      className="asrt-panel-chamfer mt-6 flex w-full items-center justify-center gap-3 border border-asrt-accent/60 bg-[#171a21] px-6 py-4 font-mono text-xs font-bold uppercase tracking-[0.16em] text-white shadow-[0_0_24px_rgba(225,6,0,0.25)] transition-all hover:bg-asrt-accent"
                     >
                       <span>Sign in with Steam (Official OpenID)</span>
                       <ArrowRight className="h-4 w-4" />
                     </a>
 
                     {caps && (
-                      <div className="mt-5 border-t border-white/[0.08] pt-4 text-xs text-asrt-muted space-y-1.5">
+                      <div className="mt-5 space-y-1.5 border-t border-white/[0.08] pt-4 text-xs text-asrt-muted">
                         <p className="font-mono text-[10px] uppercase tracking-wider text-white">
-                          Steam Integration Status
+                          Provider Status
                         </p>
                         <p>
-                          OpenID 2.0 Verification:{" "}
+                          Steam OpenID 2.0:{" "}
                           <strong className="text-emerald-400">Active (Server-Side)</strong>
                         </p>
                         <p>
-                          Steam Web API Profile Import:{" "}
-                          <strong className={caps.steam_web_api_configured ? "text-emerald-400" : "text-amber-300"}>
+                          Steam Library Sync:{" "}
+                          <strong
+                            className={
+                              caps.steam_web_api_configured ? "text-emerald-400" : "text-amber-300"
+                            }
+                          >
                             {caps.steam_web_api_configured
-                              ? "Configured (Display Name & Avatar)"
-                              : "Optional Key Not Set (Verifies SteamID64; add STEAM_WEB_API_KEY in .env for auto avatar/name)"}
+                              ? "Configured (Public Game Sync Ready)"
+                              : "Add free STEAM_WEB_API_KEY in .env to enable"}
                           </strong>
                         </p>
                       </div>
@@ -279,7 +324,8 @@ export function DriversHubClient() {
                       >
                         <FlaskConical className="h-3.5 w-3.5 text-amber-400" />
                         <span>
-                          {showLocalQa ? "Hide" : "Local Dev Testing:"} Simulated Test Driver Session
+                          {showLocalQa ? "Hide" : "Local Dev Testing:"} Simulated Test Driver
+                          Session
                         </span>
                       </button>
 
@@ -289,21 +335,34 @@ export function DriversHubClient() {
                           className="mt-3 space-y-3 border border-amber-500/30 bg-amber-500/5 p-4"
                         >
                           <p className="font-mono text-[10px] uppercase tracking-wider text-amber-300">
-                            SIMULATED LOCAL TEST ACCOUNT — NOT REAL STEAM AUTH (Disabled in Production)
+                            SIMULATED LOCAL TEST ACCOUNT — NOT REAL STEAM AUTH (Disabled in
+                            Production)
                           </p>
-                          <input
-                            type="text"
-                            value={qaName}
-                            onChange={(e) => setQaName(e.target.value)}
-                            placeholder="Test Driver Racing Name"
-                            className="w-full border border-white/15 bg-black/50 px-3 py-2 text-xs text-white"
-                          />
+                          <div className="grid gap-2 sm:grid-cols-3">
+                            <input
+                              type="text"
+                              value={qaName}
+                              onChange={(e) => setQaName(e.target.value)}
+                              placeholder="Racing Name"
+                              className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white sm:col-span-2"
+                            />
+                            <input
+                              type="text"
+                              value={qaSuffix}
+                              onChange={(e) => setQaSuffix(e.target.value)}
+                              placeholder="6-digit ID"
+                              maxLength={6}
+                              className="border border-white/15 bg-black/50 px-3 py-2 font-mono text-xs text-white"
+                            />
+                          </div>
                           <button
                             type="submit"
                             disabled={qaBusy}
                             className="w-full border border-amber-400/50 bg-amber-500/20 px-3 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-amber-200 hover:bg-amber-500/30 disabled:opacity-50"
                           >
-                            {qaBusy ? "Starting Local Test Session..." : "Start Simulated Local QA Session"}
+                            {qaBusy
+                              ? "Starting Local Test Session..."
+                              : "Start Simulated Local QA Session"}
                           </button>
                           {qaError && <p className="text-xs text-red-400">{qaError}</p>}
                         </form>
@@ -317,20 +376,122 @@ export function DriversHubClient() {
         </div>
       </section>
 
-      {/* Public Drivers Directory */}
-      <section className="py-16 lg:py-20">
+      {/* Simulator Directories Grid */}
+      <section className="border-b border-white/[0.08] bg-asrt-surface/40 py-12">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col gap-5 border-b border-white/[0.08] pb-8 md:flex-row md:items-end md:justify-between">
+          <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
             <div>
               <p className="font-mono text-xs uppercase tracking-[0.2em] text-asrt-accent">
-                Public Grid Directory
+                Verified Simulator Directories
               </p>
-              <h2 className="mt-2 font-display text-4xl font-bold uppercase text-white">
-                Published ASRT Drivers
+              <h2 className="mt-1 font-display text-3xl font-bold uppercase text-white">
+                Browse By Simulator
               </h2>
+            </div>
+            <p className="max-w-lg text-xs text-asrt-muted">
+              Directory counts reflect unique public ASRT drivers with provider-detected ownership
+              or admin verification — self-declared entries never inflate verified directory counts.
+            </p>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+            <button
+              type="button"
+              onClick={() => setSimFilter("all")}
+              className={`flex flex-col justify-between border p-4 text-left transition-colors ${
+                simFilter === "all"
+                  ? "border-asrt-accent bg-asrt-accent/15 text-white"
+                  : "border-white/10 bg-asrt-surface text-asrt-muted hover:border-white/25 hover:text-white"
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <Gamepad2 className="h-4 w-4 text-asrt-accent" />
+                <span className="font-display text-2xl font-extrabold text-white">
+                  {directories?.total_public_drivers ?? 0}
+                </span>
+              </div>
+              <div className="mt-3">
+                <p className="font-display text-lg font-bold uppercase text-white">All Drivers</p>
+                <p className="font-mono text-[10px] uppercase text-asrt-muted">
+                  Published ASRT Grid
+                </p>
+              </div>
+            </button>
+
+            {(directories?.directories || []).map((dir) => (
+              <button
+                key={dir.key}
+                type="button"
+                onClick={() => setSimFilter(dir.key)}
+                className={`flex flex-col justify-between border p-4 text-left transition-colors ${
+                  simFilter === dir.key
+                    ? "border-asrt-accent bg-asrt-accent/15 text-white"
+                    : "border-white/10 bg-asrt-surface text-asrt-muted hover:border-white/25 hover:text-white"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-asrt-accent">
+                    {dir.is_community_activity ? "AC Activity" : `App ${dir.steam_appid ?? "API"}`}
+                  </span>
+                  <span className="font-display text-2xl font-extrabold text-white">
+                    {dir.eligible_driver_count}
+                  </span>
+                </div>
+                <div className="mt-3">
+                  <p className="font-display text-lg font-bold uppercase text-white">
+                    {dir.short_name}
+                  </p>
+                  <p className="line-clamp-1 font-mono text-[10px] uppercase text-asrt-muted">
+                    {dir.name}
+                  </p>
+                </div>
+              </button>
+            ))}
+          </div>
+
+          {activeDirMeta && (
+            <div className="mt-4 flex items-start gap-3 border border-white/10 bg-black/40 px-4 py-3 text-xs text-asrt-muted">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-asrt-accent" />
+              <div>
+                <span className="font-semibold text-white">{activeDirMeta.name}: </span>
+                {activeDirMeta.detection_note}
+                {simFilter === "iracing" && directories?.iracing_provider_status && (
+                  <p className="mt-1 text-amber-300">
+                    {directories.iracing_provider_status.message}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Public Drivers Grid */}
+      <section className="py-14 lg:py-16">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-col gap-4 border-b border-white/[0.08] pb-6 md:flex-row md:items-center md:justify-between">
+            <div>
+              <h2 className="font-display text-3xl font-bold uppercase text-white">
+                {activeDirMeta ? `${activeDirMeta.name} Drivers` : "Published ASRT Drivers"}
+              </h2>
+              <p className="mt-1 font-mono text-xs text-asrt-muted">
+                Click any driver card to inspect full per-simulator stats, Discord handle, or send
+                a friend request.
+              </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
+              {simFilter !== "all" && (
+                <label className="inline-flex cursor-pointer items-center gap-2 border border-white/10 bg-asrt-surface px-3 py-2 font-mono text-[11px] text-asrt-muted">
+                  <input
+                    type="checkbox"
+                    checked={verifiedOnly}
+                    onChange={(e) => setVerifiedOnly(e.target.checked)}
+                    className="accent-asrt-accent"
+                  />
+                  <span>Verified / Detected Only</span>
+                </label>
+              )}
               <div className="relative">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-asrt-muted" />
                 <input
@@ -342,22 +503,6 @@ export function DriversHubClient() {
                   className="border border-white/15 bg-asrt-surface py-2 pl-9 pr-3 text-sm text-white placeholder:text-asrt-muted"
                 />
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {SIM_FILTERS.map((sf) => (
-                  <button
-                    key={sf.key}
-                    type="button"
-                    onClick={() => setSimFilter(sf.key)}
-                    className={`border px-3 py-2 font-mono text-[11px] uppercase tracking-wider transition-colors ${
-                      simFilter === sf.key
-                        ? "border-asrt-accent bg-asrt-accent/20 text-white"
-                        : "border-white/10 bg-asrt-surface text-asrt-muted hover:text-white"
-                    }`}
-                  >
-                    {sf.label}
-                  </button>
-                ))}
-              </div>
             </div>
           </div>
 
@@ -368,9 +513,10 @@ export function DriversHubClient() {
           ) : drivers.length > 0 ? (
             <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {drivers.map((driver) => (
-                <article
+                <Link
                   key={driver.id}
-                  className="asrt-panel asrt-panel-chamfer flex flex-col justify-between p-6"
+                  href={`/drivers/${driver.slug}`}
+                  className="asrt-panel asrt-panel-chamfer group flex flex-col justify-between p-6 transition-colors hover:border-asrt-accent/60"
                 >
                   <div>
                     <div className="flex items-start justify-between gap-3">
@@ -392,7 +538,7 @@ export function DriversHubClient() {
                             {driver.country_code || "ASRT DRIVER"}
                             {driver.is_sim_shepherd ? " · SIM SHEPHERDS" : ""}
                           </span>
-                          <h3 className="font-display text-2xl font-bold uppercase text-white">
+                          <h3 className="font-display text-2xl font-bold uppercase text-white group-hover:text-asrt-accent">
                             {driver.racing_name}
                           </h3>
                         </div>
@@ -405,28 +551,53 @@ export function DriversHubClient() {
                     </div>
 
                     {driver.bio && (
-                      <p className="mt-4 line-clamp-3 text-sm text-asrt-muted">{driver.bio}</p>
+                      <p className="mt-4 line-clamp-2 text-sm text-asrt-muted">{driver.bio}</p>
                     )}
 
-                    <div className="mt-5 flex flex-wrap gap-2">
+                    <div className="mt-4 flex flex-wrap gap-1.5">
                       {driver.steam_verified && (
-                        <span className="inline-flex items-center gap-1 border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-mono text-[10px] uppercase text-emerald-300">
+                        <span className="inline-flex items-center gap-1 border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] uppercase text-emerald-300">
                           <BadgeCheck className="h-3 w-3" />
                           Steam Verified
                         </span>
                       )}
-                      {driver.simulators.map((sim) => (
-                        <span
-                          key={sim.simulator}
-                          className="border border-white/10 bg-black/40 px-2.5 py-1 font-mono text-[10px] uppercase text-asrt-text"
-                        >
-                          {sim.simulator.toUpperCase()} ·{" "}
-                          {sim.verification_status === "verified" ? "Verified" : "Self-Declared"}
-                        </span>
-                      ))}
+                      {driver.simulators.map((sim) => {
+                        const hrs = formatHours(sim.lifetime_minutes);
+                        const hasNoHesi =
+                          sim.simulator === "ac" &&
+                          (sim.activity_tags_json || []).includes("no_hesi");
+                        return (
+                          <span
+                            key={sim.simulator}
+                            className="inline-flex items-center gap-1 border border-white/10 bg-black/40 px-2 py-0.5 font-mono text-[10px] uppercase text-asrt-text"
+                          >
+                            <span>{sim.simulator.toUpperCase()}</span>
+                            {hrs ? (
+                              <span className="inline-flex items-center gap-0.5 text-emerald-300">
+                                <Clock className="h-2.5 w-2.5" />
+                                {hrs}
+                              </span>
+                            ) : sim.sync_status === "private_or_unavailable" ? (
+                              <span className="text-amber-300">Private</span>
+                            ) : (
+                              <span className="text-asrt-muted">
+                                {formatVerificationLabel(sim)}
+                              </span>
+                            )}
+                            {hasNoHesi && (
+                              <span className="ml-0.5 text-asrt-accent">+NoHesi</span>
+                            )}
+                          </span>
+                        );
+                      })}
                     </div>
                   </div>
-                </article>
+
+                  <div className="mt-5 flex items-center justify-between border-t border-white/[0.06] pt-3 font-mono text-[11px] uppercase tracking-wider text-asrt-muted group-hover:text-white">
+                    <span>Open Driver Profile</span>
+                    <ArrowRight className="h-3.5 w-3.5 text-asrt-accent" />
+                  </div>
+                </Link>
               ))}
             </div>
           ) : (
@@ -435,8 +606,9 @@ export function DriversHubClient() {
                 No Published Driver Profiles Match Yet
               </p>
               <p className="mx-auto mt-3 max-w-xl text-sm text-asrt-muted">
-                ASRT never invents drivers or statistics. Drivers appear here only after signing in,
-                completing onboarding, granting public display consent, and enabling public profile visibility.
+                ASRT never invents drivers, game hours, or simulator memberships. Drivers appear
+                here only after signing in, completing onboarding, and enabling public profile
+                visibility (plus verified simulator ownership for simulator directories).
               </p>
             </div>
           )}

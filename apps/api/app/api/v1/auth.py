@@ -412,3 +412,51 @@ async def create_simulated_local_test_session(
         "onboarding_status": driver.onboarding_status,
         "access_token": token,
     }
+
+
+@router.post("/dev/simulated-owner-session")
+async def create_simulated_local_owner_session(
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    LOCAL DEVELOPMENT / AUTOMATED QA ONLY (strictly disabled in production -> HTTP 404).
+    Creates or signs into a clearly labelled local Owner Admin account so the Owner Control Centre
+    can be tested locally without needing production owner credentials in source control.
+    """
+    settings = get_settings()
+    if settings.is_production or settings.asrt_env.lower() not in ("development", "test"):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found.")
+
+    dev_email = "local-owner@asrt.local"
+    owner = (
+        await db.execute(select(User).where(User.email == dev_email))
+    ).scalar_one_or_none()
+    now = datetime.now(timezone.utc)
+    if owner is None:
+        owner = User(
+            email=dev_email,
+            display_name="ASRT Local Owner",
+            role="owner",
+            is_active=True,
+            last_login_at=now,
+        )
+        db.add(owner)
+    else:
+        owner.role = "owner"
+        owner.is_active = True
+        owner.last_login_at = now
+    await db.commit()
+    await db.refresh(owner)
+
+    token = create_access_token(subject=owner.id, role=owner.role)
+    set_session_cookie(response, token, settings)
+    return {
+        "authenticated": True,
+        "simulated_local_owner": True,
+        "warning": "LOCAL DEVELOPMENT OWNER SESSION — DISABLED IN PRODUCTION.",
+        "user_id": owner.id,
+        "role": owner.role,
+        "display_name": owner.display_name,
+        "access_token": token,
+    }

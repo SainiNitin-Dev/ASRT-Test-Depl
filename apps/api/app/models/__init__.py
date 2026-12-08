@@ -18,15 +18,34 @@ from app.models.drivers import (
     DriverNotification,
     DriverPortraitJob,
     DriverProfile,
+    DriverProviderSyncJob,
     DriverSimulatorProfile,
     TeamMembershipRequest,
 )
 from app.models.integrations import WebhookDelivery, WebhookEndpoint
+from app.models.marketplace import (
+    AffiliateClickEvent,
+    AffiliateCommissionReport,
+    CanonicalProduct,
+    ProductMatchingReview,
+    Retailer,
+    RetailerImportJob,
+    RetailerIntegration,
+    RetailerOffer,
+)
 from app.models.racing import (
     ChampionshipStanding,
     EventEntry,
     RaceResult,
     RacingEvent,
+)
+from app.models.social import (
+    Conversation,
+    ConversationParticipant,
+    DirectMessage,
+    DriverBlock,
+    Friendship,
+    UserReport,
 )
 from app.models.users import AdminAuditLog, ApiServiceToken, User
 
@@ -43,6 +62,7 @@ __all__ = [
     "PageVersion",
     "DriverProfile",
     "DriverSimulatorProfile",
+    "DriverProviderSyncJob",
     "DriverPortraitJob",
     "TeamMembershipRequest",
     "DriverNotification",
@@ -59,4 +79,18 @@ __all__ = [
     "PitStopDeal",
     "WebhookEndpoint",
     "WebhookDelivery",
+    "Friendship",
+    "DriverBlock",
+    "Conversation",
+    "ConversationParticipant",
+    "DirectMessage",
+    "UserReport",
+    "Retailer",
+    "RetailerIntegration",
+    "CanonicalProduct",
+    "RetailerOffer",
+    "ProductMatchingReview",
+    "RetailerImportJob",
+    "AffiliateClickEvent",
+    "AffiliateCommissionReport",
 ]

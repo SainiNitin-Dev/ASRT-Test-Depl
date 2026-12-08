@@ -4,6 +4,7 @@ import re
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -16,11 +17,17 @@ from app.models.cms import MediaAsset
 from app.models.drivers import (
     DriverNotification,
     DriverProfile,
+    DriverProviderSyncJob,
     DriverSimulatorProfile,
     TeamMembershipRequest,
 )
 from app.models.racing import EventEntry, RaceResult, RacingEvent
 from app.models.users import User
+from app.services.sim_sync import (
+    STEAM_SIMULATOR_APPIDS,
+    iracing_adapter,
+    sync_driver_steam_simulators,
+)
 from app.schemas.driver_portal import (
     AccountDeleteRequest,
     DriverNotificationOut,
@@ -146,12 +153,36 @@ async def get_driver_dashboard(
     notifications = sorted(driver.notifications, key=lambda n: n.created_at, reverse=True)
     team_requests = sorted(driver.team_requests, key=lambda r: r.created_at, reverse=True)
 
+    sync_jobs_rows = (
+        await db.execute(
+            select(DriverProviderSyncJob)
+            .where(DriverProviderSyncJob.driver_id == driver.id)
+            .order_by(DriverProviderSyncJob.created_at.desc())
+            .limit(10)
+        )
+    ).scalars().all()
+
     return {
         "profile": DriverProfileSelfOut.model_validate(driver).model_dump(mode="json"),
         "simulators": [
             DriverSimulatorOut.model_validate(s).model_dump(mode="json")
             for s in driver.simulators
         ],
+        "sync_jobs": [
+            {
+                "id": j.id,
+                "provider": j.provider,
+                "triggered_by": j.triggered_by,
+                "status": j.status,
+                "games_detected": j.games_detected,
+                "details": j.details_json,
+                "error_message": j.error_message,
+                "created_at": j.created_at.isoformat(),
+            }
+            for j in sync_jobs_rows
+        ],
+        "iracing_status": iracing_adapter.get_status(),
+        "discord_notify_enabled": driver.discord_notify_enabled,
         "team_requests": [
             TeamMembershipRequestOut.model_validate(t).model_dump(mode="json")
             for t in team_requests
@@ -489,6 +520,126 @@ async def delete_driver_simulator(
         raise HTTPException(status_code=404, detail="Simulator entry not found.")
     await db.commit()
     return {"status": "removed", "simulator": key}
+
+
+@router.post("/simulators/sync")
+async def trigger_steam_simulator_sync(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Driver-triggered rate-limited Steam simulator reflection sync (cooldown enforced)."""
+    driver = await _get_driver_for_user(user, db)
+    try:
+        job = await sync_driver_steam_simulators(
+            db, driver, triggered_by="driver_manual", enforce_cooldown=True
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)) from exc
+
+    refreshed_sims = (
+        await db.execute(
+            select(DriverSimulatorProfile).where(DriverSimulatorProfile.driver_id == driver.id)
+        )
+    ).scalars().all()
+    return {
+        "job": {
+            "id": job.id,
+            "status": job.status,
+            "games_detected": job.games_detected,
+            "details": job.details_json,
+            "error_message": job.error_message,
+            "completed_at": job.completed_at.isoformat() if job.completed_at else None,
+        },
+        "iracing_status": iracing_adapter.get_status(),
+        "simulators": [
+            DriverSimulatorOut.model_validate(s).model_dump(mode="json")
+            for s in refreshed_sims
+        ],
+    }
+
+
+class NoHesiToggleRequest(BaseModel):
+    enabled: bool
+
+
+@router.put("/simulators/no-hesi")
+async def toggle_no_hesi_activity_tag(
+    payload: NoHesiToggleRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Toggles the 'no_hesi' community activity tag STRICTLY under original Assetto Corsa ('ac').
+    Never creates a separate Steam app or mixes hours into ACC, LMU, or iRacing.
+    """
+    driver = await _get_driver_for_user(user, db)
+    ac_row = next((s for s in driver.simulators if s.simulator.lower() == "ac"), None)
+    if ac_row is None:
+        if not payload.enabled:
+            return {"simulator": "ac", "no_hesi_enabled": False}
+        ac_row = DriverSimulatorProfile(
+            driver_id=driver.id,
+            simulator="ac",
+            verification_status="self_declared",
+            verification_source="Driver Portal (Assetto Corsa / No Hesi)",
+            activity_tags_json=["no_hesi"],
+        )
+        db.add(ac_row)
+    else:
+        tags = [str(t).lower() for t in (ac_row.activity_tags_json or []) if str(t).lower() != "no_hesi"]
+        if payload.enabled:
+            tags.append("no_hesi")
+        ac_row.activity_tags_json = tags
+
+    await db.commit()
+    await db.refresh(ac_row)
+    return {
+        "simulator": "ac",
+        "no_hesi_enabled": "no_hesi" in (ac_row.activity_tags_json or []),
+        "note": (
+            "No Hesi is tracked strictly as an Assetto Corsa community activity. "
+            "Directory listing requires verified Assetto Corsa ownership."
+        ),
+    }
+
+
+class SteamUnlinkRequest(BaseModel):
+    clear_stored_playtime: bool = True
+
+
+@router.post("/providers/steam/unlink")
+async def unlink_steam_provider(
+    payload: SteamUnlinkRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Safely unlinks Steam provider metadata and optionally clears stored Steam playtime."""
+    driver = await _get_driver_for_user(user, db)
+    driver.steam_id_64 = None
+    driver.steam_verified_at = None
+    driver.steam_profile_url = None
+    driver.steam_display_name = ""
+    driver.steam_avatar_url = ""
+    driver.steam_import_source = "unlinked"
+
+    if payload.clear_stored_playtime:
+        for s in driver.simulators:
+            if s.simulator.lower() in STEAM_SIMULATOR_APPIDS:
+                s.ownership_detected = False
+                s.lifetime_minutes = None
+                s.recent_2w_minutes = None
+                s.last_played_at = None
+                s.sync_status = "unlinked"
+                if s.verification_status == "provider_verified":
+                    s.verification_status = "self_declared"
+                    s.verification_source = "Steam Unlinked"
+
+    await db.commit()
+    return {
+        "status": "unlinked",
+        "cleared_playtime": payload.clear_stored_playtime,
+        "message": "Steam provider has been unlinked cleanly from your ASRT profile.",
+    }
 
 
 @router.patch("/privacy")

@@ -18,11 +18,14 @@ import {
   Link2,
   Lock,
   LogOut,
+  MessageSquare,
   Plus,
+  RefreshCw,
   Shield,
   Trash2,
   Upload,
   User,
+  UserPlus,
   Users,
 } from "lucide-react";
 
@@ -31,12 +34,15 @@ import {
   resolveApiMediaUrl,
   type DriverDashboardPayload,
 } from "@/lib/driver-api";
+import { DriverSocialPanel } from "@/components/drivers/DriverSocialPanel";
 
 type PortalTab =
   | "overview"
   | "profile"
   | "accounts"
   | "simulators"
+  | "friends"
+  | "chat"
   | "stats"
   | "team"
   | "events"
@@ -50,7 +56,9 @@ const TABS: { key: PortalTab; label: string; icon: React.ComponentType<{ classNa
   { key: "overview", label: "Dashboard", icon: Flag },
   { key: "profile", label: "Edit Profile", icon: User },
   { key: "accounts", label: "Connected Accounts", icon: Link2 },
-  { key: "simulators", label: "Simulators", icon: Gamepad2 },
+  { key: "simulators", label: "Simulators & Sync", icon: Gamepad2 },
+  { key: "friends", label: "Friends & Requests", icon: UserPlus },
+  { key: "chat", label: "Private Chat", icon: MessageSquare },
   { key: "stats", label: "Stats & Achievements", icon: Award },
   { key: "team", label: "Team Membership", icon: Users },
   { key: "events", label: "Events & Registration", icon: Calendar },
@@ -94,6 +102,9 @@ export function DriverPortalClient() {
 
   // Deletion confirmation
   const [deletePhrase, setDeletePhrase] = useState("");
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [initialChatConvId, setInitialChatConvId] = useState<string | null>(null);
+  const [discordNotifyEnabled, setDiscordNotifyEnabled] = useState(false);
 
   const loadDashboard = useCallback(async () => {
     try {
@@ -105,6 +116,7 @@ export function DriverPortalClient() {
       setCarNumber(payload.profile.car_number || "");
       setBio(payload.profile.bio || "");
       setExperienceLevel(payload.profile.experience_level || "");
+      setDiscordNotifyEnabled(Boolean(payload.discord_notify_enabled));
       setAuthRequired(false);
     } catch {
       setAuthRequired(true);
@@ -115,6 +127,15 @@ export function DriverPortalClient() {
 
   useEffect(() => {
     loadDashboard();
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const t = sp.get("tab") as PortalTab | null;
+      const c = sp.get("conv");
+      if (t && TABS.some((item) => item.key === t)) {
+        setTab(t);
+      }
+      if (c) setInitialChatConvId(c);
+    }
   }, [loadDashboard]);
 
   function notify(type: "success" | "error", text: string) {
@@ -629,15 +650,35 @@ export function DriverPortalClient() {
                       </span>
                     </div>
                     {dash.connected_accounts.steam.steam_profile_url && (
-                      <a
-                        href={dash.connected_accounts.steam.steam_profile_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="mt-3 inline-flex items-center gap-1.5 font-mono text-xs text-asrt-accent hover:underline"
-                      >
-                        <span>View Steam Community Profile</span>
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
+                      <div className="mt-3 flex flex-wrap items-center gap-4">
+                        <a
+                          href={dash.connected_accounts.steam.steam_profile_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 font-mono text-xs text-asrt-accent hover:underline"
+                        >
+                          <span>View Steam Community Profile</span>
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const res = await driverApi.unlinkSteam(true);
+                              await loadDashboard();
+                              notify("success", res.message);
+                            } catch (err) {
+                              notify(
+                                "error",
+                                err instanceof Error ? err.message : "Steam unlink failed."
+                              );
+                            }
+                          }}
+                          className="border border-white/15 px-3 py-1 font-mono text-[10px] uppercase text-asrt-muted hover:border-red-400/50 hover:text-red-300"
+                        >
+                          Unlink Steam &amp; Clear Stored Playtime
+                        </button>
+                      </div>
                     )}
                   </div>
 
@@ -675,12 +716,109 @@ export function DriverPortalClient() {
                 </div>
               )}
 
-              {/* 4. SIMULATORS */}
+              {/* 4. SIMULATORS & AUTHORISED SYNC */}
               {tab === "simulators" && (
                 <div className="space-y-6">
-                  <h2 className="font-display text-3xl font-bold uppercase text-white">
-                    Simulator Management
-                  </h2>
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <h2 className="font-display text-3xl font-bold uppercase text-white">
+                        Simulators &amp; Steam Library Sync
+                      </h2>
+                      <p className="mt-1 text-xs text-asrt-muted">
+                        Official Steam Web API reflects ACC, Assetto Corsa, LMU, and Steam-linked
+                        iRacing when your Steam Game Details are set to Public.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={syncBusy}
+                      onClick={async () => {
+                        setSyncBusy(true);
+                        try {
+                          const res = await driverApi.syncSteamSimulators();
+                          await loadDashboard();
+                          notify(
+                            res.job.status === "synced" ? "success" : "error",
+                            res.job.error_message ||
+                              `Steam sync complete (${res.job.games_detected} simulator(s) detected).`
+                          );
+                        } catch (err) {
+                          notify(
+                            "error",
+                            err instanceof Error ? err.message : "Steam sync failed."
+                          );
+                        } finally {
+                          setSyncBusy(false);
+                        }
+                      }}
+                      className="asrt-panel-chamfer inline-flex items-center gap-2 bg-asrt-accent px-4 py-2.5 font-mono text-xs font-semibold uppercase text-white hover:bg-asrt-accentHover disabled:opacity-50"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${syncBusy ? "animate-spin" : ""}`} />
+                      <span>{syncBusy ? "Syncing Steam..." : "Sync Steam Library"}</span>
+                    </button>
+                  </div>
+
+                  {/* Honest iRacing & No Hesi Controls */}
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="border border-white/10 bg-black/40 p-4 text-xs">
+                      <p className="font-mono text-[10px] uppercase text-amber-300">
+                        iRacing Official Provider Status
+                      </p>
+                      <p className="mt-1.5 leading-relaxed text-asrt-muted">
+                        {dash.iracing_status?.message ||
+                          "Official iRacing OAuth2 registration is currently paused by iRacing. Self-declared iRacing entries stay clearly labelled."}
+                      </p>
+                    </div>
+                    <div className="border border-white/10 bg-black/40 p-4 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <p className="font-mono text-[10px] uppercase text-asrt-accent">
+                            No Hesi (Assetto Corsa Community)
+                          </p>
+                          <p className="mt-1 text-asrt-muted">
+                            Tagged strictly under original Assetto Corsa (AC). Never mixes with ACC
+                            or LMU.
+                          </p>
+                        </div>
+                        {(() => {
+                          const acSim = dash.simulators.find((s) => s.simulator === "ac");
+                          const isNoHesi = Boolean(
+                            acSim?.activity_tags_json?.includes("no_hesi")
+                          );
+                          return (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await driverApi.toggleNoHesi(!isNoHesi);
+                                  await loadDashboard();
+                                  notify(
+                                    "success",
+                                    !isNoHesi
+                                      ? "No Hesi community tag added under Assetto Corsa (AC)."
+                                      : "No Hesi community tag removed."
+                                  );
+                                } catch (err) {
+                                  notify(
+                                    "error",
+                                    err instanceof Error ? err.message : "Toggle failed."
+                                  );
+                                }
+                              }}
+                              className={`shrink-0 border px-3 py-1.5 font-mono text-[10px] uppercase ${
+                                isNoHesi
+                                  ? "border-asrt-accent bg-asrt-accent/20 text-white"
+                                  : "border-white/15 text-asrt-muted hover:text-white"
+                              }`}
+                            >
+                              {isNoHesi ? "Enabled" : "Enable"}
+                            </button>
+                          );
+                        })()}
+                      </div>
+                    </div>
+                  </div>
+
                   <form onSubmit={handleAddSimulator} className="grid gap-3 border border-white/10 bg-black/40 p-4 sm:grid-cols-12">
                     <select
                       value={newSimKey}
@@ -688,6 +826,7 @@ export function DriverPortalClient() {
                       className="border border-white/15 bg-black/70 px-3 py-2 text-xs text-white sm:col-span-3"
                     >
                       <option value="acc">ACC</option>
+                      <option value="ac">Assetto Corsa (AC)</option>
                       <option value="lmu">Le Mans Ultimate</option>
                       <option value="iracing">iRacing</option>
                       <option value="ams2">Automobilista 2</option>
@@ -721,7 +860,7 @@ export function DriverPortalClient() {
                       {dash.simulators.map((sim) => (
                         <div
                           key={sim.simulator}
-                          className="flex items-center justify-between border border-white/10 bg-black/40 p-4"
+                          className="flex items-start justify-between border border-white/10 bg-black/40 p-4"
                         >
                           <div>
                             <p className="font-display text-2xl font-bold uppercase text-white">
@@ -730,9 +869,25 @@ export function DriverPortalClient() {
                             <p className="text-xs text-asrt-muted">
                               {sim.in_game_name || "No in-game name"} · {sim.primary_class || "Any class"}
                             </p>
-                            <span className="mt-1.5 inline-block border border-white/15 px-2 py-0.5 font-mono text-[10px] uppercase text-asrt-accent">
-                              {sim.verification_status === "verified" ? "Verified" : "Self-Declared"}
-                            </span>
+                            <p className="mt-1 font-mono text-[11px] text-white">
+                              Playtime:{" "}
+                              {sim.lifetime_minutes !== null && sim.lifetime_minutes !== undefined
+                                ? `${(sim.lifetime_minutes / 60).toFixed(1)} hrs`
+                                : sim.sync_status === "private_or_unavailable"
+                                ? "Private / Unavailable on Steam"
+                                : "Not synced"}
+                            </p>
+                            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                              <span className="inline-block border border-white/15 px-2 py-0.5 font-mono text-[10px] uppercase text-asrt-accent">
+                                {sim.verification_status.replace("_", " ")}
+                              </span>
+                              {sim.simulator === "ac" &&
+                                sim.activity_tags_json?.includes("no_hesi") && (
+                                  <span className="inline-block border border-asrt-accent/40 bg-asrt-accent/15 px-2 py-0.5 font-mono text-[10px] uppercase text-white">
+                                    No Hesi
+                                  </span>
+                                )}
+                            </div>
                           </div>
                           <button
                             type="button"
@@ -747,10 +902,48 @@ export function DriverPortalClient() {
                     </div>
                   ) : (
                     <p className="border border-dashed border-white/15 p-6 text-center text-xs text-asrt-muted">
-                      No simulators added yet. Add ACC, Le Mans Ultimate, iRacing, or another simulator above.
+                      No simulators added yet. Click Sync Steam Library or add a simulator above.
                     </p>
                   )}
+
+                  {dash.sync_jobs && dash.sync_jobs.length > 0 && (
+                    <div className="border border-white/10 bg-black/40 p-4">
+                      <p className="font-mono text-[10px] uppercase tracking-wider text-asrt-muted">
+                        Recent Sync History
+                      </p>
+                      <div className="mt-2 space-y-1.5 text-xs">
+                        {dash.sync_jobs.slice(0, 5).map((j) => (
+                          <div
+                            key={j.id}
+                            className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.05] pb-1.5 last:border-none"
+                          >
+                            <span className="font-mono text-white">
+                              {j.status.toUpperCase()} ({j.games_detected} detected)
+                            </span>
+                            <span className="text-asrt-muted">
+                              {j.error_message || new Date(j.created_at).toLocaleString()}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
+              )}
+
+              {/* 4B & 4C. FRIENDS & PRIVATE CHAT */}
+              {(tab === "friends" || tab === "chat") && (
+                <DriverSocialPanel
+                  mode={tab}
+                  initialConversationId={initialChatConvId}
+                  discordNotifyEnabled={discordNotifyEnabled}
+                  onNotify={notify}
+                  onDiscordNotifyChange={setDiscordNotifyEnabled}
+                  onOpenChatTab={(convId) => {
+                    setInitialChatConvId(convId);
+                    setTab("chat");
+                  }}
+                />
               )}
 
               {/* 5. STATS & ACHIEVEMENTS */}

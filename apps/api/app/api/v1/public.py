@@ -2,11 +2,12 @@ from datetime import datetime, timedelta, timezone
 import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
+from app.core.security import get_optional_current_user
 from app.models.cms import BrandSettings, NavigationItem, SitePage
 from app.models.content import (
     ContactEnquiry,
@@ -16,7 +17,15 @@ from app.models.content import (
 )
 from app.models.directory import Collaborator, Partner, Sponsor
 from app.models.drivers import DriverProfile, DriverSimulatorProfile
-from app.models.racing import RaceResult, RacingEvent
+from app.models.marketplace import CanonicalProduct
+from app.models.racing import EventEntry, RaceResult, RacingEvent
+from app.models.social import DriverBlock, Friendship
+from app.models.users import User
+from app.services.sim_sync import (
+    SUPPORTED_SIMULATOR_CATALOG,
+    iracing_adapter,
+    is_eligible_for_directory,
+)
 from app.schemas.cms import BrandSettingsOut, NavigationItemOut, SitePageOut
 from app.schemas.platform import (
     ContactEnquiryCreate,
@@ -249,6 +258,15 @@ async def get_homepage_payload(db: AsyncSession = Depends(get_db)):
             select(func.count(PitStopDeal.id)).where(PitStopDeal.is_published.is_(True))
         )
     ).scalar_one() or 0
+    pub_canonical_count = (
+        await db.execute(
+            select(func.count(CanonicalProduct.id)).where(
+                CanonicalProduct.is_published.is_(True),
+                CanonicalProduct.is_test_data.is_(False),
+            )
+        )
+    ).scalar_one() or 0
+    pub_deals_count += pub_canonical_count
 
     return HomePagePayload(
         brand=BrandSettingsOut.model_validate(brand),
@@ -333,10 +351,48 @@ async def list_sim_shepherds(
     return [_driver_to_card(d) for d in res.scalars().unique().all()]
 
 
+@router.get("/drivers/directories")
+async def get_driver_simulator_directories(db: AsyncSession = Depends(get_db)):
+    """
+    Returns ASRT's supported simulator directories with exact deduplicated counts
+    of eligible public drivers (never counting self-declared unverified entries
+    or duplicating a driver within a directory).
+    """
+    public_drivers = (
+        await db.execute(
+            select(DriverProfile)
+            .options(selectinload(DriverProfile.simulators))
+            .where(DriverProfile.is_public.is_(True))
+        )
+    ).scalars().unique().all()
+
+    directories = []
+    for meta in SUPPORTED_SIMULATOR_CATALOG:
+        key = meta["key"]
+        eligible_ids = {
+            d.id
+            for d in public_drivers
+            if any(is_eligible_for_directory(s, key) for s in d.simulators)
+        }
+        directories.append(
+            {
+                **meta,
+                "eligible_driver_count": len(eligible_ids),
+            }
+        )
+
+    return {
+        "total_public_drivers": len(public_drivers),
+        "iracing_provider_status": iracing_adapter.get_status(),
+        "directories": directories,
+    }
+
+
 @router.get("/drivers", response_model=list[DriverCardOut])
 async def list_drivers(
     q: str | None = Query(default=None, max_length=80),
     simulator: str | None = Query(default=None, max_length=32),
+    verified_only: bool = Query(default=True),
     limit: int = Query(default=24, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
@@ -345,19 +401,200 @@ async def list_drivers(
         select(DriverProfile)
         .options(selectinload(DriverProfile.simulators))
         .where(DriverProfile.is_public.is_(True))
+        .order_by(DriverProfile.featured_order.asc(), DriverProfile.racing_name.asc())
     )
     if q:
         query = query.where(DriverProfile.racing_name.ilike(f"%{q}%"))
+    all_rows = (await db.execute(query)).scalars().unique().all()
+
     if simulator:
-        query = query.join(DriverSimulatorProfile).where(
-            DriverSimulatorProfile.simulator == simulator.lower()
+        sim_key = simulator.lower().strip()
+        filtered: list[DriverProfile] = []
+        for drv in all_rows:
+            if verified_only:
+                if any(is_eligible_for_directory(s, sim_key) for s in drv.simulators):
+                    filtered.append(drv)
+            else:
+                if sim_key == "no_hesi":
+                    if any(
+                        s.simulator.lower() == "ac"
+                        and "no_hesi" in [str(t).lower() for t in (s.activity_tags_json or [])]
+                        for s in drv.simulators
+                    ):
+                        filtered.append(drv)
+                elif any(s.simulator.lower() == sim_key for s in drv.simulators):
+                    filtered.append(drv)
+        all_rows = filtered
+
+    page_rows = all_rows[offset : offset + limit]
+    return [_driver_to_card(d) for d in page_rows]
+
+
+@router.get("/drivers/{slug}")
+async def get_public_driver_profile(
+    slug: str,
+    viewer_user: User | None = Depends(get_optional_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Full public driver profile showing independent per-simulator playtime/status,
+    clearly separated from ASRT membership date & actual ASRT race participation,
+    plus live friendship/block relationship state for signed-in viewers.
+    """
+    driver = (
+        await db.execute(
+            select(DriverProfile)
+            .options(selectinload(DriverProfile.simulators))
+            .where(DriverProfile.slug == slug, DriverProfile.is_public.is_(True))
         )
-    res = await db.execute(
-        query.order_by(DriverProfile.featured_order.asc(), DriverProfile.racing_name.asc())
-        .offset(offset)
-        .limit(limit)
-    )
-    return [_driver_to_card(d) for d in res.scalars().unique().all()]
+    ).scalar_one_or_none()
+    if driver is None:
+        raise HTTPException(status_code=404, detail="Public driver profile not found.")
+
+    # Actual ASRT event participation & verified results (strictly separate from Steam game hours)
+    entries_count = (
+        await db.execute(
+            select(func.count(EventEntry.id)).where(
+                EventEntry.driver_id == driver.id,
+                EventEntry.status != "withdrawn",
+            )
+        )
+    ).scalar_one() or 0
+    results_rows = (
+        await db.execute(
+            select(RaceResult, RacingEvent)
+            .join(RacingEvent, RaceResult.event_id == RacingEvent.id)
+            .where(RaceResult.driver_id == driver.id)
+            .order_by(RacingEvent.starts_at.desc())
+            .limit(10)
+        )
+    ).all()
+
+    # Determine signed-in viewer's relationship with this driver
+    relationship_state = {
+        "viewer_authenticated": False,
+        "status": "anonymous",
+        "friendship_id": None,
+        "can_message": False,
+    }
+    if viewer_user is not None:
+        viewer_driver = (
+            await db.execute(select(DriverProfile).where(DriverProfile.user_id == viewer_user.id))
+        ).scalar_one_or_none()
+        if viewer_driver is not None:
+            relationship_state["viewer_authenticated"] = True
+            if viewer_driver.id == driver.id:
+                relationship_state["status"] = "self"
+            else:
+                blocked = (
+                    await db.execute(
+                        select(DriverBlock.id).where(
+                            or_(
+                                and_(
+                                    DriverBlock.blocker_driver_id == viewer_driver.id,
+                                    DriverBlock.blocked_driver_id == driver.id,
+                                ),
+                                and_(
+                                    DriverBlock.blocker_driver_id == driver.id,
+                                    DriverBlock.blocked_driver_id == viewer_driver.id,
+                                ),
+                            )
+                        )
+                    )
+                ).scalar_one_or_none()
+                if blocked is not None:
+                    relationship_state["status"] = "blocked"
+                else:
+                    lo, hi = sorted([viewer_driver.id, driver.id])
+                    fr = (
+                        await db.execute(
+                            select(Friendship).where(Friendship.pair_key == f"{lo}:{hi}")
+                        )
+                    ).scalar_one_or_none()
+                    if fr is None or fr.status in ("declined", "cancelled"):
+                        relationship_state["status"] = "none"
+                    elif fr.status == "accepted":
+                        relationship_state["status"] = "friends"
+                        relationship_state["friendship_id"] = fr.id
+                        relationship_state["can_message"] = True
+                    elif fr.status == "pending":
+                        relationship_state["friendship_id"] = fr.id
+                        relationship_state["status"] = (
+                            "pending_outgoing"
+                            if fr.requester_driver_id == viewer_driver.id
+                            else "pending_incoming"
+                        )
+
+    simulators_out = []
+    for s in driver.simulators:
+        # Respect driver's public stats privacy setting while still showing simulator membership
+        show_hours = bool(driver.show_stats_publicly and driver.stats_display_consent)
+        simulators_out.append(
+            {
+                "simulator": s.simulator,
+                "in_game_name": s.in_game_name,
+                "primary_class": s.primary_class,
+                "verification_status": s.verification_status,
+                "verification_source": s.verification_source,
+                "ownership_detected": s.ownership_detected,
+                "eligible_for_directory": is_eligible_for_directory(s, s.simulator),
+                "lifetime_minutes": s.lifetime_minutes if show_hours else None,
+                "recent_2w_minutes": s.recent_2w_minutes if show_hours else None,
+                "last_played_at": (
+                    s.last_played_at.isoformat() if (show_hours and s.last_played_at) else None
+                ),
+                "last_synced_at": s.last_synced_at.isoformat() if s.last_synced_at else None,
+                "activity_tags": s.activity_tags_json or [],
+                "sync_status": s.sync_status,
+                "hours_hidden_by_privacy": not show_hours,
+            }
+        )
+
+    return {
+        "driver": {
+            "id": driver.id,
+            "slug": driver.slug,
+            "racing_name": driver.racing_name,
+            "real_name": driver.real_name if driver.show_real_name_publicly else None,
+            "country_code": driver.country_code if driver.show_country_publicly else "",
+            "car_number": driver.car_number,
+            "bio": driver.bio,
+            "experience_level": driver.experience_level,
+            "preferred_classes": driver.preferred_classes_json or [],
+            "approved_image_url": driver.approved_portrait_url or driver.avatar_url or "",
+            "is_sim_shepherd": driver.is_sim_shepherd,
+            "sim_shepherd_role": driver.sim_shepherd_role if driver.is_sim_shepherd else None,
+            "steam_verified": driver.steam_verified_at is not None,
+            "steam_profile_url": _safe_public_url(driver.steam_profile_url),
+            "discord_linked": driver.discord_linked_at is not None,
+            "discord_username": driver.discord_username,
+            "discord_profile_url": (
+                f"https://discord.com/users/{driver.discord_user_id}"
+                if driver.discord_user_id
+                else None
+            ),
+            "social_links": driver.social_links_json or {},
+            "achievements": driver.achievements_json or [],
+            "asrt_member_since": driver.created_at.isoformat(),
+            "asrt_participation": {
+                "registered_events_count": int(entries_count),
+                "verified_results_count": len(results_rows),
+                "recent_results": [
+                    {
+                        "event_title": evt.title,
+                        "simulator": evt.simulator,
+                        "track_name": evt.track_name,
+                        "position": r.position,
+                        "points_awarded": r.points_awarded,
+                        "date": evt.starts_at.isoformat() if evt.starts_at else None,
+                    }
+                    for r, evt in results_rows
+                ],
+            },
+            "simulators": simulators_out,
+        },
+        "relationship": relationship_state,
+    }
 
 
 @router.get("/partners", response_model=list[DirectoryCardOut])

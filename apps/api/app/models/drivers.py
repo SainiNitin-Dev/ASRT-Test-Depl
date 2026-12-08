@@ -71,7 +71,9 @@ class DriverProfile(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     # Optional Discord Link
     discord_user_id: Mapped[Optional[str]] = mapped_column(String(64), unique=True, nullable=True, index=True)
     discord_username: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    discord_avatar_url: Mapped[str] = mapped_column(String(512), default="", nullable=False)
     discord_linked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    discord_notify_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     # Media — original photograph preserved; approved AI portrait shown only after explicit consent
     avatar_media_id: Mapped[Optional[str]] = mapped_column(
@@ -109,19 +111,56 @@ class DriverSimulatorProfile(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     driver_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("driver_profiles.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    # acc | lmu | iracing | custom admin-supported simulator keys
+    # acc | lmu | iracing | ac | custom admin-supported simulator keys
     simulator: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     in_game_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     primary_class: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
-    # verified | self_declared | unavailable
+    # provider_verified | admin_verified | self_declared | unavailable
     verification_status: Mapped[str] = mapped_column(
         String(32), default="self_declared", nullable=False, index=True
     )
     verification_source: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    ownership_detected: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
+    # Nullable integers: None = private / unavailable (NEVER fake 0 hours!)
+    lifetime_minutes: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    recent_2w_minutes: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    last_played_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    current_playing: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    # Activity/community tags such as ["no_hesi"] strictly under Assetto Corsa ("ac")
+    activity_tags_json: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    # never | synced | private_or_unavailable | error
+    sync_status: Mapped[str] = mapped_column(String(32), default="never", nullable=False, index=True)
+    last_sync_error: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    manually_reviewed_by_user_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    manually_reviewed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     stats_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     last_synced_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
     driver: Mapped[DriverProfile] = relationship(back_populates="simulators")
+
+
+class DriverProviderSyncJob(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """Audit & rate-limit history for external provider synchronisation (Steam library, iRacing, Discord)."""
+
+    __tablename__ = "driver_provider_sync_jobs"
+
+    driver_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("driver_profiles.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # steam_library | iracing | discord
+    provider: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    # scheduled | driver_manual | login | admin
+    triggered_by: Mapped[str] = mapped_column(String(32), default="driver_manual", nullable=False)
+    # synced | private_or_unavailable | not_configured | error
+    status: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    games_detected: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    details_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    error_message: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class DriverPortraitJob(Base, UUIDPrimaryKeyMixin, TimestampMixin):

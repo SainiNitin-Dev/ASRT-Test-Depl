@@ -1,0 +1,627 @@
+"use client";
+
+import Link from "next/link";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Ban,
+  Check,
+  MessageSquare,
+  Send,
+  ShieldAlert,
+  Trash2,
+  UserCheck,
+  UserX,
+  Wifi,
+  WifiOff,
+  X,
+} from "lucide-react";
+
+import {
+  getSocialWebSocketUrl,
+  socialApi,
+  type ConversationItem,
+  type DirectMessageItem,
+  type FriendsOverviewPayload,
+} from "@/lib/driver-api";
+
+export function DriverSocialPanel({
+  mode,
+  initialConversationId,
+  discordNotifyEnabled,
+  onNotify,
+  onDiscordNotifyChange,
+  onOpenChatTab,
+}: {
+  mode: "friends" | "chat";
+  initialConversationId?: string | null;
+  discordNotifyEnabled: boolean;
+  onNotify: (type: "success" | "error", text: string) => void;
+  onDiscordNotifyChange: (enabled: boolean) => void;
+  onOpenChatTab: (conversationId: string) => void;
+}) {
+  const [friends, setFriends] = useState<FriendsOverviewPayload | null>(null);
+  const [conversations, setConversations] = useState<ConversationItem[]>([]);
+  const [selectedConvId, setSelectedConvId] = useState<string | null>(
+    initialConversationId || null
+  );
+  const [messages, setMessages] = useState<DirectMessageItem[]>([]);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [wsConnected, setWsConnected] = useState(false);
+  const [reportingMsgId, setReportingMsgId] = useState<string | null>(null);
+  const [reportReason, setReportReason] = useState("");
+  const wsRef = useRef<WebSocket | null>(null);
+
+  const loadFriends = useCallback(async () => {
+    try {
+      const data = await socialApi.listFriends();
+      setFriends(data);
+    } catch {
+      // handled silently
+    }
+  }, []);
+
+  const loadConversations = useCallback(async () => {
+    try {
+      const data = await socialApi.listConversations();
+      setConversations(data.conversations);
+      setSelectedConvId((prev) => {
+        if (prev) return prev;
+        if (initialConversationId) return initialConversationId;
+        return data.conversations[0]?.conversation_id || null;
+      });
+    } catch {
+      // handled silently
+    }
+  }, [initialConversationId]);
+
+  const loadMessages = useCallback(async (convId: string) => {
+    try {
+      const data = await socialApi.listMessages(convId, true);
+      setMessages(data.messages);
+    } catch {
+      setMessages([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (initialConversationId) {
+      setSelectedConvId(initialConversationId);
+    }
+  }, [initialConversationId]);
+
+  useEffect(() => {
+    loadFriends();
+    loadConversations();
+  }, [loadFriends, loadConversations]);
+
+  useEffect(() => {
+    if (mode === "chat" && selectedConvId) {
+      loadMessages(selectedConvId).then(() => loadConversations());
+    }
+  }, [mode, selectedConvId, loadMessages, loadConversations]);
+
+  // Lightweight live WebSocket with clean REST fallback
+  useEffect(() => {
+    if (mode !== "chat") return;
+    let alive = true;
+    try {
+      const ws = new WebSocket(getSocialWebSocketUrl());
+      wsRef.current = ws;
+      ws.onopen = () => {
+        if (alive) setWsConnected(true);
+      };
+      ws.onclose = () => {
+        if (alive) setWsConnected(false);
+      };
+      ws.onerror = () => {
+        if (alive) setWsConnected(false);
+      };
+      ws.onmessage = (event) => {
+        try {
+          const parsed = JSON.parse(event.data);
+          if (parsed.type === "direct_message") {
+            loadConversations();
+            if (parsed.conversation_id === selectedConvId) {
+              loadMessages(parsed.conversation_id);
+            }
+          }
+        } catch {
+          // ignore non-json pong
+        }
+      };
+    } catch {
+      setWsConnected(false);
+    }
+    return () => {
+      alive = false;
+      wsRef.current?.close();
+    };
+  }, [mode, selectedConvId, loadConversations, loadMessages]);
+
+  async function handleSendMessage(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedConvId || !draft.trim()) return;
+    setSending(true);
+    try {
+      const created = await socialApi.sendMessage(selectedConvId, draft.trim());
+      setMessages((prev) => [...prev, created]);
+      setDraft("");
+      await loadConversations();
+    } catch (err) {
+      onNotify("error", err instanceof Error ? err.message : "Could not send message.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function handleDeleteMessage(msgId: string) {
+    try {
+      await socialApi.deleteMessage(msgId);
+      setMessages((prev) =>
+        prev.map((m) => (m.id === msgId ? { ...m, is_deleted: true, body: "" } : m))
+      );
+      await loadConversations();
+      onNotify("success", "Message deleted.");
+    } catch (err) {
+      onNotify("error", err instanceof Error ? err.message : "Delete failed.");
+    }
+  }
+
+  async function handleReportMessage(msg: DirectMessageItem) {
+    if (!reportReason.trim() || reportReason.trim().length < 5) {
+      onNotify("error", "Please enter at least 5 characters explaining the issue.");
+      return;
+    }
+    try {
+      await socialApi.submitReport({
+        reported_driver_id: msg.sender_driver_id,
+        message_id: msg.id,
+        category: "message_abuse",
+        details: reportReason.trim(),
+      });
+      setReportingMsgId(null);
+      setReportReason("");
+      onNotify("success", "Message reported for audited ASRT moderation review.");
+    } catch (err) {
+      onNotify("error", err instanceof Error ? err.message : "Report failed.");
+    }
+  }
+
+  async function handleToggleDiscordNotify(next: boolean) {
+    try {
+      await socialApi.updateDiscordPreferences(next);
+      onDiscordNotifyChange(next);
+      onNotify(
+        "success",
+        next
+          ? "Opted in to future ARC Discord notifications."
+          : "Disabled future ARC Discord notifications."
+      );
+    } catch (err) {
+      onNotify("error", err instanceof Error ? err.message : "Preference update failed.");
+    }
+  }
+
+  if (mode === "friends") {
+    return (
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="font-display text-3xl font-bold uppercase text-white">
+              ASRT Friends &amp; Requests
+            </h2>
+            <p className="mt-1 text-xs text-asrt-muted">
+              Website-native friends list. Works independently of Discord — find racers in the{" "}
+              <Link href="/drivers" className="text-asrt-accent hover:underline">
+                Drivers Directory
+              </Link>{" "}
+              to add them.
+            </p>
+          </div>
+          <label className="inline-flex cursor-pointer items-center gap-2 border border-white/10 bg-black/40 px-3 py-2 text-xs text-asrt-muted">
+            <input
+              type="checkbox"
+              checked={discordNotifyEnabled}
+              onChange={(e) => handleToggleDiscordNotify(e.target.checked)}
+              className="accent-asrt-accent"
+            />
+            <span>Opt-in to future ARC Discord notifications</span>
+          </label>
+        </div>
+
+        {/* Incoming Requests */}
+        <div className="border border-white/10 bg-black/40 p-5">
+          <h3 className="font-mono text-xs uppercase tracking-wider text-asrt-accent">
+            Incoming Requests ({friends?.counts.incoming ?? 0})
+          </h3>
+          {friends && friends.incoming.length > 0 ? (
+            <div className="mt-3 space-y-2.5">
+              {friends.incoming.map((req) => (
+                <div
+                  key={req.friendship_id}
+                  className="flex flex-wrap items-center justify-between gap-3 border border-white/10 bg-asrt-surface p-3.5"
+                >
+                  <div>
+                    <Link
+                      href={`/drivers/${req.driver.slug}`}
+                      className="font-display text-xl font-bold uppercase text-white hover:text-asrt-accent"
+                    >
+                      {req.driver.racing_name}
+                    </Link>
+                    <p className="font-mono text-[10px] uppercase text-asrt-muted">
+                      Sent {new Date(req.created_at).toLocaleDateString()}
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await socialApi.acceptFriendRequest(req.friendship_id);
+                        await loadFriends();
+                        onNotify("success", `Accepted ${req.driver.racing_name}'s friend request.`);
+                      }}
+                      className="inline-flex items-center gap-1 bg-emerald-600 px-3 py-1.5 font-mono text-xs uppercase text-white hover:bg-emerald-500"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      <span>Accept</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await socialApi.declineFriendRequest(req.friendship_id);
+                        await loadFriends();
+                        onNotify("success", "Request declined.");
+                      }}
+                      className="inline-flex items-center gap-1 border border-white/15 px-3 py-1.5 font-mono text-xs uppercase text-asrt-muted hover:text-white"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      <span>Decline</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="mt-2 text-xs text-asrt-muted">No incoming friend requests right now.</p>
+          )}
+        </div>
+
+        {/* Accepted Friends */}
+        <div className="border border-white/10 bg-black/40 p-5">
+          <h3 className="font-mono text-xs uppercase tracking-wider text-emerald-400">
+            Accepted ASRT Friends ({friends?.counts.friends ?? 0})
+          </h3>
+          {friends && friends.accepted.length > 0 ? (
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              {friends.accepted.map((item) => (
+                <div
+                  key={item.friendship_id}
+                  className="flex items-center justify-between gap-3 border border-white/10 bg-asrt-surface p-4"
+                >
+                  <div>
+                    <Link
+                      href={`/drivers/${item.driver.slug}`}
+                      className="font-display text-xl font-bold uppercase text-white hover:text-asrt-accent"
+                    >
+                      {item.driver.racing_name}
+                    </Link>
+                    <p className="font-mono text-[10px] uppercase text-asrt-muted">
+                      {item.driver.discord_username
+                        ? `Discord: ${item.driver.discord_username}`
+                        : "ASRT Friend"}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const conv = await socialApi.openConversationWith(item.driver.driver_id);
+                        onOpenChatTab(conv.conversation_id);
+                      }}
+                      className="inline-flex items-center gap-1 bg-asrt-accent px-3 py-1.5 font-mono text-[11px] uppercase text-white hover:bg-asrt-accentHover"
+                    >
+                      <MessageSquare className="h-3.5 w-3.5" />
+                      <span>Chat</span>
+                    </button>
+                    <button
+                      type="button"
+                      title="Remove friend"
+                      onClick={async () => {
+                        await socialApi.removeFriend(item.driver.driver_id);
+                        await loadFriends();
+                        onNotify("success", `Removed ${item.driver.racing_name}.`);
+                      }}
+                      className="border border-white/10 p-1.5 text-asrt-muted hover:text-red-400"
+                    >
+                      <UserX className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="mt-2 text-xs text-asrt-muted">
+              No friends yet. Visit any driver profile in the ASRT Drivers Directory to send a
+              friend request.
+            </p>
+          )}
+        </div>
+
+        {/* Outgoing & Blocked */}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="border border-white/10 bg-black/40 p-5">
+            <h3 className="font-mono text-xs uppercase tracking-wider text-white">
+              Outgoing Requests ({friends?.counts.outgoing ?? 0})
+            </h3>
+            {friends && friends.outgoing.length > 0 ? (
+              <div className="mt-3 space-y-2">
+                {friends.outgoing.map((req) => (
+                  <div
+                    key={req.friendship_id}
+                    className="flex items-center justify-between border border-white/10 px-3 py-2 text-xs"
+                  >
+                    <span className="font-semibold text-white">{req.driver.racing_name}</span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await socialApi.cancelFriendRequest(req.friendship_id);
+                        await loadFriends();
+                        onNotify("success", "Outgoing request cancelled.");
+                      }}
+                      className="font-mono text-[10px] uppercase text-amber-300 hover:underline"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-2 text-xs text-asrt-muted">None pending.</p>
+            )}
+          </div>
+
+          <div className="border border-white/10 bg-black/40 p-5">
+            <h3 className="font-mono text-xs uppercase tracking-wider text-red-400">
+              Blocked Drivers ({friends?.counts.blocked ?? 0})
+            </h3>
+            {friends && friends.blocked.length > 0 ? (
+              <div className="mt-3 space-y-2">
+                {friends.blocked.map((blk) => (
+                  <div
+                    key={blk.block_id}
+                    className="flex items-center justify-between border border-white/10 px-3 py-2 text-xs"
+                  >
+                    <span className="flex items-center gap-1.5 text-white">
+                      <Ban className="h-3.5 w-3.5 text-red-400" />
+                      {blk.driver.racing_name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await socialApi.unblockDriver(blk.driver.driver_id);
+                        await loadFriends();
+                        onNotify("success", `Unblocked ${blk.driver.racing_name}.`);
+                      }}
+                      className="font-mono text-[10px] uppercase text-emerald-300 hover:underline"
+                    >
+                      Unblock
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-2 text-xs text-asrt-muted">No blocked drivers.</p>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // PRIVATE CHAT MODE
+  const activeConv = conversations.find((c) => c.conversation_id === selectedConvId) || null;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="font-display text-3xl font-bold uppercase text-white">
+            Private Driver Messages
+          </h2>
+          <p className="text-xs text-asrt-muted">
+            One-to-one chat between accepted ASRT friends only. Strict participant isolation.
+          </p>
+        </div>
+        <span
+          className={`inline-flex items-center gap-1.5 border px-2.5 py-1 font-mono text-[10px] uppercase ${
+            wsConnected
+              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+              : "border-white/15 bg-black/40 text-asrt-muted"
+          }`}
+        >
+          {wsConnected ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
+          <span>{wsConnected ? "Live WebSocket Connected" : "REST Sync Active"}</span>
+        </span>
+      </div>
+
+      <div className="grid min-h-[460px] gap-4 lg:grid-cols-12">
+        {/* Conversations List */}
+        <div className="space-y-2 border border-white/10 bg-black/40 p-3 lg:col-span-4">
+          <p className="px-1 font-mono text-[10px] uppercase tracking-wider text-asrt-muted">
+            Conversations ({conversations.length})
+          </p>
+          {conversations.length > 0 ? (
+            conversations.map((conv) => (
+              <button
+                key={conv.conversation_id}
+                type="button"
+                onClick={() => setSelectedConvId(conv.conversation_id)}
+                className={`w-full border p-3 text-left transition-colors ${
+                  selectedConvId === conv.conversation_id
+                    ? "border-asrt-accent bg-asrt-accent/15 text-white"
+                    : "border-white/10 bg-asrt-surface text-asrt-muted hover:text-white"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-display text-lg font-bold uppercase text-white">
+                    {conv.other_driver.racing_name}
+                  </span>
+                  {conv.unread_count > 0 && (
+                    <span className="bg-asrt-accent px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                      {conv.unread_count}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 truncate text-xs text-asrt-muted">
+                  {conv.last_message_preview || "No messages yet"}
+                </p>
+              </button>
+            ))
+          ) : (
+            <div className="p-4 text-xs text-asrt-muted">
+              No private conversations yet. Accept a friend request and click{" "}
+              <strong>Chat</strong> in your Friends tab.
+            </div>
+          )}
+        </div>
+
+        {/* Message Thread */}
+        <div className="flex flex-col justify-between border border-white/10 bg-black/40 p-4 lg:col-span-8">
+          {activeConv ? (
+            <>
+              <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                <div>
+                  <Link
+                    href={`/drivers/${activeConv.other_driver.slug}`}
+                    className="font-display text-2xl font-bold uppercase text-white hover:text-asrt-accent"
+                  >
+                    {activeConv.other_driver.racing_name}
+                  </Link>
+                  <p className="font-mono text-[10px] uppercase text-asrt-muted">
+                    {activeConv.can_send ? "Accepted ASRT Friend" : "Messaging Unavailable"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => loadMessages(activeConv.conversation_id)}
+                  className="border border-white/15 px-2.5 py-1 font-mono text-[10px] uppercase text-asrt-muted hover:text-white"
+                >
+                  Refresh
+                </button>
+              </div>
+
+              <div className="my-4 flex-1 space-y-3 overflow-y-auto max-h-[340px] pr-1">
+                {messages.length > 0 ? (
+                  messages.map((m) => (
+                    <div
+                      key={m.id}
+                      className={`flex flex-col ${m.is_mine ? "items-end" : "items-start"}`}
+                    >
+                      <div
+                        className={`max-w-[82%] border px-3.5 py-2.5 text-sm ${
+                          m.is_deleted
+                            ? "border-white/10 bg-black/50 italic text-asrt-muted"
+                            : m.is_mine
+                            ? "border-asrt-accent/40 bg-asrt-accent/20 text-white"
+                            : "border-white/15 bg-asrt-surface text-asrt-text"
+                        }`}
+                      >
+                        <p>{m.is_deleted ? "[Message deleted by sender]" : m.body}</p>
+                        <div className="mt-1.5 flex items-center justify-between gap-4 font-mono text-[10px] text-asrt-muted">
+                          <span>{new Date(m.created_at).toLocaleTimeString()}</span>
+                          <div className="flex items-center gap-2">
+                            {m.is_mine && !m.is_deleted && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteMessage(m.id)}
+                                title="Delete message"
+                                className="hover:text-red-400"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            )}
+                            {!m.is_mine && !m.is_deleted && (
+                              <button
+                                type="button"
+                                onClick={() => setReportingMsgId(m.id)}
+                                title="Report message"
+                                className="hover:text-amber-300"
+                              >
+                                <ShieldAlert className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {reportingMsgId === m.id && (
+                        <div className="mt-2 flex w-full max-w-md items-center gap-2 border border-amber-500/40 bg-amber-500/10 p-2">
+                          <input
+                            type="text"
+                            value={reportReason}
+                            onChange={(e) => setReportReason(e.target.value)}
+                            placeholder="Reason for reporting this message..."
+                            className="flex-1 bg-black/60 px-2 py-1 text-xs text-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleReportMessage(m)}
+                            className="bg-amber-500 px-2.5 py-1 font-mono text-[10px] font-bold uppercase text-black"
+                          >
+                            Send
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setReportingMsgId(null)}
+                            className="px-1.5 text-xs text-asrt-muted"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))
+                ) : (
+                  <p className="py-10 text-center text-xs text-asrt-muted">
+                    No messages yet. Say hello to start racing together!
+                  </p>
+                )}
+              </div>
+
+              {activeConv.can_send ? (
+                <form onSubmit={handleSendMessage} className="flex gap-2 border-t border-white/10 pt-3">
+                  <input
+                    type="text"
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    placeholder={`Message ${activeConv.other_driver.racing_name}...`}
+                    maxLength={2000}
+                    className="flex-1 border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white"
+                  />
+                  <button
+                    type="submit"
+                    disabled={sending || !draft.trim()}
+                    className="asrt-panel-chamfer inline-flex items-center gap-1.5 bg-asrt-accent px-5 py-2.5 font-mono text-xs font-semibold uppercase text-white hover:bg-asrt-accentHover disabled:opacity-40"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>Send</span>
+                  </button>
+                </form>
+              ) : (
+                <div className="border-t border-white/10 pt-3 text-xs text-amber-300">
+                  Messaging is disabled because you are no longer friends or a block is active.
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="flex h-full flex-col items-center justify-center text-center text-xs text-asrt-muted">
+              <UserCheck className="h-8 w-8 text-asrt-accent/60" />
+              <p className="mt-3">Select a conversation on the left to view messages.</p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

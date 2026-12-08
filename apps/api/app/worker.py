@@ -18,6 +18,7 @@ from app.core.config import get_settings
 from app.core.database import AsyncSessionLocal
 from app.models.cms import SitePage
 from app.models.content import NewsArticle
+from app.services.sim_sync import run_staggered_simulator_sync_pass
 
 logging.basicConfig(
     level=logging.INFO,
@@ -73,8 +74,12 @@ async def worker_loop(interval_seconds: int = 60) -> None:
             count = await run_scheduled_publish_pass()
             if count:
                 logger.info("Scheduled publish cycle completed (%d items published).", count)
+            async with AsyncSessionLocal() as db:
+                synced = await run_staggered_simulator_sync_pass(db, batch_size=5)
+                if synced:
+                    logger.info("Staggered Steam simulator sync refreshed %d driver(s).", synced)
         except Exception:
-            logger.exception("Error during scheduled publish cycle.")
+            logger.exception("Error during background worker cycle.")
         await asyncio.sleep(interval_seconds)
 
 

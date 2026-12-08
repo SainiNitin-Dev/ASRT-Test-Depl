@@ -10,11 +10,19 @@ class DriverSimulatorOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     simulator: str
-    in_game_name: Optional[str]
-    primary_class: Optional[str]
+    in_game_name: Optional[str] = None
+    primary_class: Optional[str] = None
     verification_status: str
-    verification_source: Optional[str]
-    stats_json: dict[str, Any]
+    verification_source: Optional[str] = None
+    ownership_detected: bool = False
+    lifetime_minutes: Optional[int] = None
+    recent_2w_minutes: Optional[int] = None
+    last_played_at: Optional[datetime] = None
+    last_synced_at: Optional[datetime] = None
+    activity_tags_json: list[str] = Field(default_factory=list)
+    sync_status: str = "not_synced"
+    last_sync_error: str = ""
+    stats_json: dict[str, Any] = Field(default_factory=dict)
 
 
 class DriverCardOut(BaseModel):

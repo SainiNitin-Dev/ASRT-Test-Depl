@@ -138,9 +138,174 @@ export interface RaceHistoryItem {
   date: string | null;
 }
 
+export interface DriverSyncJobItem {
+  id: string;
+  provider: string;
+  triggered_by: string;
+  status: string;
+  games_detected: number;
+  details: Record<string, unknown>;
+  error_message: string;
+  created_at: string;
+}
+
+export interface IRacingProviderStatus {
+  provider: string;
+  configured: boolean;
+  status: string;
+  message: string;
+}
+
+export interface SimulatorDirectoryCard {
+  key: string;
+  name: string;
+  short_name: string;
+  steam_appid: number | null;
+  is_community_activity: boolean;
+  parent_simulator: string | null;
+  detection_note: string;
+  eligible_driver_count: number;
+}
+
+export interface SimulatorDirectoriesPayload {
+  total_public_drivers: number;
+  iracing_provider_status: IRacingProviderStatus;
+  directories: SimulatorDirectoryCard[];
+}
+
+export interface PublicDriverProfilePayload {
+  driver: {
+    id: string;
+    slug: string;
+    racing_name: string;
+    real_name: string | null;
+    country_code: string;
+    car_number: string | null;
+    bio: string;
+    experience_level: string;
+    preferred_classes: string[];
+    approved_image_url: string;
+    is_sim_shepherd: boolean;
+    sim_shepherd_role: string | null;
+    steam_verified: boolean;
+    steam_profile_url: string | null;
+    discord_linked: boolean;
+    discord_username: string | null;
+    discord_profile_url: string | null;
+    social_links: Record<string, string>;
+    achievements: AchievementEntry[];
+    asrt_member_since: string;
+    asrt_participation: {
+      registered_events_count: number;
+      verified_results_count: number;
+      recent_results: {
+        event_title: string;
+        simulator: string;
+        track_name: string;
+        position: number;
+        points_awarded: number;
+        date: string | null;
+      }[];
+    };
+    simulators: {
+      simulator: string;
+      in_game_name: string | null;
+      primary_class: string | null;
+      verification_status: string;
+      verification_source: string | null;
+      ownership_detected: boolean;
+      eligible_for_directory: boolean;
+      lifetime_minutes: number | null;
+      recent_2w_minutes: number | null;
+      last_played_at: string | null;
+      last_synced_at: string | null;
+      activity_tags: string[];
+      sync_status: string;
+      hours_hidden_by_privacy: boolean;
+    }[];
+  };
+  relationship: {
+    viewer_authenticated: boolean;
+    status: "anonymous" | "self" | "friends" | "pending_outgoing" | "pending_incoming" | "blocked" | "none";
+    friendship_id: string | null;
+    can_message: boolean;
+  };
+}
+
+export interface SocialDriverSummary {
+  driver_id: string;
+  slug: string;
+  racing_name: string;
+  avatar_url: string;
+  is_sim_shepherd: boolean;
+  steam_verified: boolean;
+  discord_linked: boolean;
+  discord_username: string | null;
+}
+
+export interface FriendsOverviewPayload {
+  accepted: {
+    friendship_id: string;
+    status: string;
+    created_at: string;
+    responded_at: string | null;
+    driver: SocialDriverSummary;
+  }[];
+  incoming: {
+    friendship_id: string;
+    status: string;
+    created_at: string;
+    responded_at: string | null;
+    driver: SocialDriverSummary;
+  }[];
+  outgoing: {
+    friendship_id: string;
+    status: string;
+    created_at: string;
+    responded_at: string | null;
+    driver: SocialDriverSummary;
+  }[];
+  blocked: {
+    block_id: string;
+    blocked_at: string;
+    reason: string;
+    driver: SocialDriverSummary;
+  }[];
+  counts: {
+    friends: number;
+    incoming: number;
+    outgoing: number;
+    blocked: number;
+  };
+}
+
+export interface ConversationItem {
+  conversation_id: string;
+  other_driver: SocialDriverSummary;
+  can_send: boolean;
+  is_blocked: boolean;
+  unread_count: number;
+  last_message_at: string | null;
+  last_message_preview: string;
+}
+
+export interface DirectMessageItem {
+  id: string;
+  conversation_id: string;
+  sender_driver_id: string;
+  is_mine: boolean;
+  body: string;
+  is_deleted: boolean;
+  is_reported?: boolean;
+  created_at: string;
+}
+
 export interface DriverDashboardPayload {
   profile: DriverProfileSelf;
   simulators: DriverSimulator[];
+  sync_jobs?: DriverSyncJobItem[];
+  iracing_status?: IRacingProviderStatus;
+  discord_notify_enabled?: boolean;
   team_requests: TeamMembershipReq[];
   registrations: DriverRegistrationItem[];
   upcoming_events: RacingEventCard[];
@@ -219,14 +384,37 @@ export const driverApi = {
       method: "POST",
       body: JSON.stringify({ racing_name, steam_id_suffix }),
     }),
-  listPublicDrivers: (q?: string, simulator?: string) => {
+  listPublicDrivers: (q?: string, simulator?: string, verifiedOnly = true) => {
     const params = new URLSearchParams();
     if (q) params.set("q", q);
-    if (simulator && simulator !== "all") params.set("simulator", simulator);
+    if (simulator && simulator !== "all") {
+      params.set("simulator", simulator);
+      params.set("verified_only", verifiedOnly ? "true" : "false");
+    }
     const qs = params.toString() ? `?${params.toString()}` : "";
     return apiRequest<DriverCard[]>(`/public/drivers${qs}`);
   },
+  getSimulatorDirectories: () =>
+    apiRequest<SimulatorDirectoriesPayload>("/public/drivers/directories"),
+  getPublicDriverProfile: (slug: string) =>
+    apiRequest<PublicDriverProfilePayload>(`/public/drivers/${encodeURIComponent(slug)}`),
   getDashboard: () => apiRequest<DriverDashboardPayload>("/driver/dashboard"),
+  syncSteamSimulators: () =>
+    apiRequest<{
+      job: DriverSyncJobItem;
+      iracing_status: IRacingProviderStatus;
+      simulators: DriverSimulator[];
+    }>("/driver/simulators/sync", { method: "POST" }),
+  toggleNoHesi: (enabled: boolean) =>
+    apiRequest<{ simulator: string; no_hesi_enabled: boolean; note?: string }>(
+      "/driver/simulators/no-hesi",
+      { method: "PUT", body: JSON.stringify({ enabled }) }
+    ),
+  unlinkSteam: (clear_stored_playtime = true) =>
+    apiRequest<{ status: string; message: string }>("/driver/providers/steam/unlink", {
+      method: "POST",
+      body: JSON.stringify({ clear_stored_playtime }),
+    }),
   saveOnboarding: (payload: Record<string, unknown>) =>
     apiRequest<{
       status: string;
@@ -308,5 +496,74 @@ export const driverApi = {
     apiRequest<{ status: string; message: string }>("/driver/account/delete", {
       method: "POST",
       body: JSON.stringify({ confirm_phrase }),
+    }),
+};
+
+export function getSocialWebSocketUrl(): string {
+  const wsBase = PUBLIC_API_BASE.replace(/^http/, "ws");
+  return `${wsBase}/social/ws`;
+}
+
+export const socialApi = {
+  listFriends: () => apiRequest<FriendsOverviewPayload>("/social/friends"),
+  sendFriendRequest: (targetDriverId: string) =>
+    apiRequest<{ friendship_id: string; status: string }>(`/social/friends/request/${targetDriverId}`, {
+      method: "POST",
+    }),
+  acceptFriendRequest: (friendshipId: string) =>
+    apiRequest<{ friendship_id: string; status: string }>(`/social/friends/${friendshipId}/accept`, {
+      method: "POST",
+    }),
+  declineFriendRequest: (friendshipId: string) =>
+    apiRequest<{ friendship_id: string; status: string }>(`/social/friends/${friendshipId}/decline`, {
+      method: "POST",
+    }),
+  cancelFriendRequest: (friendshipId: string) =>
+    apiRequest<{ friendship_id: string; status: string }>(`/social/friends/${friendshipId}/cancel`, {
+      method: "POST",
+    }),
+  removeFriend: (targetDriverId: string) =>
+    apiRequest<{ status: string }>(`/social/friends/${targetDriverId}`, { method: "DELETE" }),
+  blockDriver: (targetDriverId: string, reason = "") =>
+    apiRequest<{ status: string }>(`/social/blocks/${targetDriverId}`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+  unblockDriver: (targetDriverId: string) =>
+    apiRequest<{ status: string }>(`/social/blocks/${targetDriverId}`, { method: "DELETE" }),
+  submitReport: (payload: {
+    reported_driver_id: string;
+    message_id?: string;
+    category: "harassment" | "spam" | "impersonation" | "message_abuse" | "other";
+    details: string;
+  }) =>
+    apiRequest<{ report_id: string; status: string; message: string }>("/social/reports", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  listConversations: () =>
+    apiRequest<{ conversations: ConversationItem[]; total_unread: number }>("/social/conversations"),
+  openConversationWith: (targetDriverId: string) =>
+    apiRequest<{ conversation_id: string; pair_key: string }>(
+      `/social/conversations/with/${targetDriverId}`,
+      { method: "POST" }
+    ),
+  listMessages: (conversationId: string, markRead = true) =>
+    apiRequest<{
+      conversation_id: string;
+      other_driver_id: string;
+      messages: DirectMessageItem[];
+    }>(`/social/conversations/${conversationId}/messages?mark_read=${markRead ? "true" : "false"}`),
+  sendMessage: (conversationId: string, body: string) =>
+    apiRequest<DirectMessageItem>(`/social/conversations/${conversationId}/messages`, {
+      method: "POST",
+      body: JSON.stringify({ body }),
+    }),
+  deleteMessage: (messageId: string) =>
+    apiRequest<{ status: string }>(`/social/messages/${messageId}`, { method: "DELETE" }),
+  updateDiscordPreferences: (discord_notify_enabled: boolean) =>
+    apiRequest<{ discord_notify_enabled: boolean; note: string }>("/social/discord-preferences", {
+      method: "PATCH",
+      body: JSON.stringify({ discord_notify_enabled }),
     }),
 };
