@@ -1,20 +1,21 @@
 import React from "react";
-import { MilestonePageShell } from "@/components/layout/MilestonePageShell";
+import { DirectoryListClient } from "@/components/public/DirectoryDirectoryClient";
 
 export default function CollaboratorsPage() {
   return (
-    <MilestonePageShell
-      sector="06B"
-      eyebrow="INDEPENDENT DIRECTORY"
-      title="Collaborators"
-      description="Separate directory for creators, sim-racing communities, teams, and organisations collaborating with ASRT."
-      milestoneLabel="Milestone 3 · Directories"
-      readyCapabilities={[
-        "Independent PostgreSQL 'collaborators' table (/api/v1/public/collaborators)",
-        "Category typing: Creator, Community, Team, Organisation",
-        "Dedicated collaborator profile pages & media slots",
-        "Owner Control Centre publishing controls",
-      ]}
+    <DirectoryListClient
+      config={{
+        kind: "collaborators",
+        sector: "06B",
+        eyebrow: "INDEPENDENT CREATOR & COMMUNITY DIRECTORY",
+        title: "Collaborators",
+        description:
+          "Creators, sim-racing communities, teams, and organisations collaborating with ASRT — independently managed from Official Partners and Sponsors.",
+        emptyTitle: "No Approved Collaborators Published Yet",
+        emptyCopy:
+          "Approved creators, communities, and collaborating motorsport teams will appear here once published from the Owner Admin Control Centre.",
+        enquiryType: "collaboration",
+      }}
     />
   );
 }

@@ -19,6 +19,7 @@ from app.models.cms import (
     PageVersion,
     SitePage,
 )
+from app.models.email_system import EmailSenderConfig
 from app.models.users import User
 
 DEFAULT_HEADER_NAV = [
@@ -228,35 +229,34 @@ DEFAULT_HOME_SECTIONS = [
     {
         "section_key": "pit_stop_preview",
         "section_type": "pit_stop_preview",
-        "title": "ASRT Pit Stop Preview",
+        "title": "ASRT.co Pit Shop Preview",
         "sort_order": 7,
         "content_json": {
-            "eyebrow": "INDIA SIM-RACING HARDWARE",
-            "heading": "ASRT PIT STOP",
+            "eyebrow": "INDIA SIM-RACING MARKETPLACE",
+            "heading": "ASRT.co PIT SHOP",
             "description": (
-                "Dedicated sim-racing gear and deals tailored for India — showing verified INR "
-                "pricing, retailer attribution, availability, and last-checked dates exclusively "
-                "from authorised feeds, partner submissions, or owner-approved manual listings."
+                "India-focused sim-racing hardware comparison and deals destination — showing "
+                "verified INR pricing across participating Indian retailers, availability, and "
+                "last-checked timestamps exclusively from authorised feeds or approved listings."
             ),
             "categories": [
-                "Direct-Drive Wheelbases",
+                "Wheelbases",
                 "Steering Wheels",
                 "Pedals",
-                "Cockpits",
+                "Cockpits & Wheel Stands",
                 "Seats",
-                "Shifters",
-                "Handbrakes",
+                "Shifters & Handbrakes",
                 "Monitors",
-                "Sim-Racing Accessories",
-                "3D-Printed Products",
+                "Accessories",
+                "Other Sim Gear",
             ],
             "empty_state_title": "Verified Indian Sim-Racing Listings Launching Soon",
             "empty_state_copy": (
-                "No approved hardware listings have been published yet. ASRT Pit Stop never fabricates "
-                "prices or discounts — verified Indian retailer listings will appear here with INR "
-                "pricing, live availability, and transparent freshness badges."
+                "No approved hardware listings have been published yet. ASRT.co Pit Shop never "
+                "fabricates prices, stock, or affiliate offers — verified Indian retailer offers "
+                "appear here once onboarded and approved."
             ),
-            "cta": {"label": "Open ASRT Pit Stop", "href": "/pit-stop"},
+            "cta": {"label": "Visit ASRT.co Pit Shop", "href": "/pit-shop"},
         },
         "style_json": {"theme": "obsidian"},
         "animation_json": {"preset": "stagger_fade"},
@@ -429,13 +429,40 @@ async def ensure_structural_seed(db: AsyncSession) -> None:
                     merged["primary_cta"] = section_def["content_json"]["primary_cta"]
                     merged["secondary_cta"] = section_def["content_json"]["secondary_cta"]
                     changed = True
-            # Ensure Pit Stop includes all 10 categories including 3D-Printed Products
+            # Ensure Pit Shop section reflects ASRT.co Pit Shop branding if still on legacy copy
             if section_def["section_key"] == "pit_stop_preview":
-                if len(merged.get("categories", [])) < 10:
+                if merged.get("heading") in ("ASRT PIT STOP", "ASRT Pit Stop", None):
+                    merged["heading"] = section_def["content_json"]["heading"]
+                    merged["eyebrow"] = section_def["content_json"]["eyebrow"]
+                    merged["cta"] = section_def["content_json"]["cta"]
                     merged["categories"] = section_def["content_json"]["categories"]
                     changed = True
             if changed:
                 sec.content_json = merged
+
+    # 3b. Seed two genuinely separate Email Sender Identities (unconfigured until Owner configures & tests)
+    default_senders = [
+        {
+            "sender_key": "pit_shop",
+            "display_name": "ASRT.co Pit Shop",
+            "provider_type": "unconfigured",
+        },
+        {
+            "sender_key": "community_events",
+            "display_name": "ASRT / Discord & Events",
+            "provider_type": "unconfigured",
+        },
+    ]
+    for sdef in default_senders:
+        existing_sender = (
+            await db.execute(
+                select(EmailSenderConfig).where(
+                    EmailSenderConfig.sender_key == sdef["sender_key"]
+                )
+            )
+        ).scalar_one_or_none()
+        if existing_sender is None:
+            db.add(EmailSenderConfig(**sdef))
 
     # 4. Optional Owner Bootstrap (ONLY if explicitly configured in environment)
     settings = get_settings()

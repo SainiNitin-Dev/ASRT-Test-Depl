@@ -1,7 +1,10 @@
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import re
 import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import FileResponse
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -73,6 +76,9 @@ def _driver_to_card(driver: DriverProfile) -> DriverCardOut:
         sim_shepherd_role=driver.sim_shepherd_role if driver.is_sim_shepherd else None,
         steam_verified=driver.steam_verified_at is not None,
         discord_linked=driver.discord_linked_at is not None,
+        discord_user_id=driver.discord_user_id,
+        discord_username=driver.discord_username,
+        discord_server_member_verified=driver.discord_server_member_verified,
         simulators=[DriverSimulatorOut.model_validate(s) for s in driver.simulators],
     )
 
@@ -567,7 +573,9 @@ async def get_public_driver_profile(
             "steam_verified": driver.steam_verified_at is not None,
             "steam_profile_url": _safe_public_url(driver.steam_profile_url),
             "discord_linked": driver.discord_linked_at is not None,
+            "discord_user_id": driver.discord_user_id,
             "discord_username": driver.discord_username,
+            "discord_server_member_verified": driver.discord_server_member_verified,
             "discord_profile_url": (
                 f"https://discord.com/users/{driver.discord_user_id}"
                 if driver.discord_user_id
@@ -727,6 +735,173 @@ async def list_pit_stop_deals(
         query.order_by(PitStopDeal.last_checked_at.desc()).offset(offset).limit(limit)
     )
     return [_deal_to_card(d) for d in res.scalars().all()]
+
+
+@router.get("/partners/{slug}")
+async def get_partner_detail(slug: str, db: AsyncSession = Depends(get_db)):
+    p = (
+        await db.execute(select(Partner).where(Partner.slug == slug, Partner.is_published.is_(True)))
+    ).scalar_one_or_none()
+    if p is None:
+        raise HTTPException(status_code=404, detail="Partner not found.")
+    return {
+        "id": p.id,
+        "slug": p.slug,
+        "name": p.name,
+        "tagline": p.tagline,
+        "description": p.description,
+        "products_services": p.products_services,
+        "logo_url": p.logo_url,
+        "website_url": _safe_public_url(p.website_url),
+        "instagram_url": _safe_public_url(p.instagram_url),
+        "youtube_url": _safe_public_url(p.youtube_url),
+        "discord_url": _safe_public_url(p.discord_url),
+        "category_label": p.partner_category,
+    }
+
+
+@router.get("/collaborators/{slug}")
+async def get_collaborator_detail(slug: str, db: AsyncSession = Depends(get_db)):
+    c = (
+        await db.execute(
+            select(Collaborator).where(Collaborator.slug == slug, Collaborator.is_published.is_(True))
+        )
+    ).scalar_one_or_none()
+    if c is None:
+        raise HTTPException(status_code=404, detail="Collaborator not found.")
+    return {
+        "id": c.id,
+        "slug": c.slug,
+        "name": c.name,
+        "tagline": c.tagline,
+        "description": c.description,
+        "products_services": c.products_services,
+        "logo_url": c.logo_url,
+        "website_url": _safe_public_url(c.website_url),
+        "instagram_url": _safe_public_url(c.instagram_url),
+        "youtube_url": _safe_public_url(c.youtube_url),
+        "discord_url": _safe_public_url(c.discord_url),
+        "category_label": c.collaborator_type,
+    }
+
+
+@router.get("/sponsors/{slug}")
+async def get_sponsor_detail(slug: str, db: AsyncSession = Depends(get_db)):
+    s = (
+        await db.execute(select(Sponsor).where(Sponsor.slug == slug, Sponsor.is_published.is_(True)))
+    ).scalar_one_or_none()
+    if s is None:
+        raise HTTPException(status_code=404, detail="Sponsor not found.")
+    return {
+        "id": s.id,
+        "slug": s.slug,
+        "name": s.name,
+        "tagline": s.tagline,
+        "description": s.description,
+        "products_services": s.products_services,
+        "logo_url": s.logo_url,
+        "website_url": _safe_public_url(s.website_url),
+        "instagram_url": _safe_public_url(s.instagram_url),
+        "youtube_url": _safe_public_url(s.youtube_url),
+        "discord_url": _safe_public_url(s.discord_url),
+        "category_label": s.tier,
+        "campaign_title": s.campaign_title,
+        "campaign_description": s.campaign_description,
+    }
+
+
+@router.get("/racing/events/{slug}")
+async def get_racing_event_detail(slug: str, db: AsyncSession = Depends(get_db)):
+    evt = (
+        await db.execute(
+            select(RacingEvent)
+            .options(selectinload(RacingEvent.entries), selectinload(RacingEvent.results))
+            .where(RacingEvent.slug == slug, RacingEvent.status != "draft")
+        )
+    ).scalar_one_or_none()
+    if evt is None:
+        raise HTTPException(status_code=404, detail="Racing event not found.")
+
+    drv_ids = {en.driver_id for en in evt.entries} | {r.driver_id for r in evt.results}
+    drv_map: dict[str, DriverProfile] = {}
+    if drv_ids:
+        drvs = (
+            await db.execute(select(DriverProfile).where(DriverProfile.id.in_(drv_ids)))
+        ).scalars().all()
+        drv_map = {d.id: d for d in drvs}
+
+    return {
+        "id": evt.id,
+        "slug": evt.slug,
+        "title": evt.title,
+        "championship_name": evt.championship_name,
+        "simulator": evt.simulator,
+        "track_name": evt.track_name,
+        "car_class": evt.car_class,
+        "status": evt.status,
+        "starts_at": evt.starts_at.isoformat() if evt.starts_at else None,
+        "max_entries": evt.max_entries,
+        "briefing_markdown": evt.briefing_markdown,
+        "entries": [
+            {
+                "driver_name": drv_map[en.driver_id].racing_name if en.driver_id in drv_map else "Driver",
+                "driver_slug": drv_map[en.driver_id].slug if (en.driver_id in drv_map and drv_map[en.driver_id].is_public) else None,
+                "car_number": en.car_number,
+                "car_model": en.car_model,
+                "team_name": en.team_name,
+                "status": en.status,
+            }
+            for en in evt.entries
+            if en.status != "withdrawn"
+        ],
+        "results": [
+            {
+                "position": r.position,
+                "driver_name": drv_map[r.driver_id].racing_name if r.driver_id in drv_map else "Driver",
+                "laps_completed": r.laps_completed,
+                "points_awarded": r.points_awarded,
+                "status_flag": r.status_flag,
+                "verified": r.verified_by_user_id is not None,
+            }
+            for r in sorted(evt.results, key=lambda x: x.position)
+        ],
+    }
+
+
+@router.get("/news/{slug}")
+async def get_news_article_detail(slug: str, db: AsyncSession = Depends(get_db)):
+    art = (
+        await db.execute(
+            select(NewsArticle).where(NewsArticle.slug == slug, NewsArticle.status == "published")
+        )
+    ).scalar_one_or_none()
+    if art is None:
+        raise HTTPException(status_code=404, detail="News article not found.")
+    return {
+        "id": art.id,
+        "slug": art.slug,
+        "title": art.title,
+        "excerpt": art.excerpt,
+        "body_markdown": art.body_markdown,
+        "category": art.category,
+        "cover_image_url": art.cover_image_url,
+        "video_url": _safe_public_url(art.video_url),
+        "published_at": art.published_at.isoformat() if art.published_at else None,
+    }
+
+
+@router.get("/media/{folder}/{filename}")
+async def serve_public_cms_media(folder: str, filename: str):
+    if not re.match(r"^[a-z0-9_-]{1,32}$", folder) or not re.match(
+        r"^[a-f0-9]{32}\.(jpg|png|webp|mp4|webm)$", filename
+    ):
+        raise HTTPException(status_code=404, detail="Media file not found.")
+    from app.core.config import get_settings
+
+    target = Path(get_settings().media_local_root) / folder / filename
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="Media file not found.")
+    return FileResponse(target)
 
 
 @router.post("/enquiries", status_code=status.HTTP_201_CREATED)

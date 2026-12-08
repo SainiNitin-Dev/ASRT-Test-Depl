@@ -239,3 +239,40 @@ async def arc_upcoming_events(
             for e in events
         ],
     }
+
+
+class ArcDiscordMembershipVerifyRequest(BaseModel):
+    discord_user_id: str = Field(min_length=10, max_length=64)
+    is_server_member: bool
+
+
+@router.post("/arc/discord-membership")
+async def arc_verify_discord_server_membership(
+    payload: ArcDiscordMembershipVerifyRequest,
+    _service: ApiServiceToken = Depends(require_service_token("drivers:verify")),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Authorised ARC Discord Bot endpoint to verify whether a driver's linked Discord ID
+    is genuinely a member of the official ASRT Discord server.
+    """
+    from app.models.drivers import DriverProfile
+
+    driver = (
+        await db.execute(
+            select(DriverProfile).where(
+                DriverProfile.discord_user_id == payload.discord_user_id.strip()
+            )
+        )
+    ).scalar_one_or_none()
+    if driver is None:
+        raise HTTPException(status_code=404, detail="No ASRT driver linked to this Discord user ID.")
+
+    driver.discord_server_member_verified = payload.is_server_member
+    driver.discord_server_verified_at = datetime.now(timezone.utc) if payload.is_server_member else None
+    await db.commit()
+    return {
+        "driver_id": driver.id,
+        "discord_user_id": driver.discord_user_id,
+        "discord_server_member_verified": driver.discord_server_member_verified,
+    }

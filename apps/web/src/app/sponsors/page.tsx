@@ -1,20 +1,21 @@
 import React from "react";
-import { MilestonePageShell } from "@/components/layout/MilestonePageShell";
+import { DirectoryListClient } from "@/components/public/DirectoryDirectoryClient";
 
 export default function SponsorsPage() {
   return (
-    <MilestonePageShell
-      sector="06C"
-      eyebrow="INDEPENDENT DIRECTORY"
-      title="Official Sponsors"
-      description="Dedicated sponsor directory with campaign metadata, sponsorship tiers, active dates, logos, banners, and links — independently managed from Partners and Collaborators."
-      milestoneLabel="Milestone 3 · Directories"
-      readyCapabilities={[
-        "Independent PostgreSQL 'sponsors' table (/api/v1/public/sponsors)",
-        "Campaign title, description, tier & active window tracking",
-        "Dedicated sponsor profile pages",
-        "Zero fabricated sponsor relationships",
-      ]}
+    <DirectoryListClient
+      config={{
+        kind: "sponsors",
+        sector: "06C",
+        eyebrow: "INDEPENDENT SPONSOR DIRECTORY",
+        title: "Official Sponsors",
+        description:
+          "Official ASRT sponsors and active motorsport campaign partners — maintained independently from Business Partners and Collaborators.",
+        emptyTitle: "No Official Sponsors Published Yet",
+        emptyCopy:
+          "ASRT never fabricates sponsorships. Official sponsor profiles and campaign details appear here once approved and published.",
+        enquiryType: "partnership",
+      }}
     />
   );
 }

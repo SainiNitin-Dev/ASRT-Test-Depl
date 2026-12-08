@@ -22,6 +22,7 @@ from app.models.drivers import (
     DriverSimulatorProfile,
     TeamMembershipRequest,
 )
+from app.models.email_system import EmailCampaign, EmailDeliveryLog, EmailSenderConfig
 from app.models.integrations import WebhookDelivery, WebhookEndpoint
 from app.models.marketplace import (
     AffiliateClickEvent,
@@ -93,4 +94,7 @@ __all__ = [
     "RetailerImportJob",
     "AffiliateClickEvent",
     "AffiliateCommissionReport",
+    "EmailSenderConfig",
+    "EmailCampaign",
+    "EmailDeliveryLog",
 ]

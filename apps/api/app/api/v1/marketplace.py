@@ -28,10 +28,25 @@ from app.services.marketplace import is_offer_stale, safe_http_url
 router = APIRouter(prefix="/public/pit-stop", tags=["ASRT Pit Stop Marketplace"])
 
 AFFILIATE_DISCLOSURE = (
-    "ASRT Pit Stop compares sim-racing hardware across participating Indian retailers. "
-    "Some outbound links marked 'Affiliate Link' may earn ASRT a commission at no extra cost to you. "
-    "Prices and stock come from each retailer's latest verified sync — always confirm final INR pricing on the retailer's site."
+    "ASRT.co Pit Shop compares sim-racing hardware across participating Indian retailers in INR. "
+    "ASRT does not own, stock, dispatch, or sell listed products — purchases happen directly with each retailer. "
+    "Some outbound links marked 'Affiliate Link' may earn ASRT a commission at no extra cost to you."
 )
+
+CATEGORY_GROUPS: dict[str, set[str]] = {
+    "wheelbase": {"wheelbase"},
+    "steering_wheel": {"steering_wheel"},
+    "pedals": {"pedals"},
+    "cockpit": {"cockpit", "wheel_stand"},
+    "seat": {"seat"},
+    "shifters_handbrakes": {"shifter", "handbrake", "shifters_handbrakes"},
+    "shifter": {"shifter"},
+    "handbrake": {"handbrake"},
+    "monitor": {"monitor"},
+    "accessory": {"accessory"},
+    "other": {"other", "3d_printed", "bundle"},
+    "bundle": {"bundle"},
+}
 
 AVAILABILITY_PRIORITY = {
     "in_stock": 0,
@@ -62,6 +77,7 @@ def _serialize_offer(offer: RetailerOffer) -> dict[str, Any]:
         "mrp_inr": offer.mrp_inr,
         "currency": offer.currency,
         "availability_status": offer.availability_status,
+        "shipping_info": offer.shipping_info,
         "is_affiliate_approved": offer.is_affiliate_approved,
         "link_disclosure": (
             "Affiliate Link (Approved Partner)"
@@ -95,7 +111,9 @@ async def list_canonical_products(
     if not include_test:
         query = query.where(CanonicalProduct.is_test_data.is_(False))
     if category:
-        query = query.where(CanonicalProduct.category == category.lower().strip())
+        cat_norm = category.lower().strip()
+        allowed_cats = CATEGORY_GROUPS.get(cat_norm, {cat_norm})
+        query = query.where(CanonicalProduct.category.in_(allowed_cats))
 
     rows = (await db.execute(query)).scalars().unique().all()
 

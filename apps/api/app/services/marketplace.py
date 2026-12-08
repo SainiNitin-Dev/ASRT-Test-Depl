@@ -141,6 +141,7 @@ class NormalizedFeedItem:
     price_inr: int
     mrp_inr: int | None
     availability_status: str
+    shipping_info: str
     retailer_product_url: str
     affiliate_url: str
     sku: str
@@ -201,6 +202,7 @@ def _map_row(row: dict[str, Any], mapping: dict[str, str]) -> NormalizedFeedItem
         price_inr=price_inr,
         mrp_inr=mrp_inr,
         availability_status=availability,
+        shipping_info=str(pick("shipping_info", "shipping", default="")).strip()[:240],
         retailer_product_url=product_url[:512],
         affiliate_url=aff_url[:512],
         sku=str(pick("sku", default="")).strip()[:120],
@@ -384,6 +386,7 @@ async def import_retailer_feed_items(
             existing_offer.price_inr = item.price_inr
             existing_offer.mrp_inr = item.mrp_inr
             existing_offer.availability_status = item.availability_status
+            existing_offer.shipping_info = item.shipping_info
             existing_offer.retailer_product_url = item.retailer_product_url
             existing_offer.affiliate_url = aff_url
             existing_offer.is_affiliate_approved = aff_ok
@@ -446,6 +449,7 @@ async def import_retailer_feed_items(
             price_inr=item.price_inr,
             mrp_inr=item.mrp_inr,
             availability_status=item.availability_status,
+            shipping_info=item.shipping_info,
             retailer_product_url=item.retailer_product_url,
             affiliate_url=aff_url,
             is_affiliate_approved=aff_ok,

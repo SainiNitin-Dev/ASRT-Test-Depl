@@ -207,7 +207,9 @@ async def get_driver_dashboard(
             },
             "discord": {
                 "connected": bool(driver.discord_user_id),
+                "discord_user_id": driver.discord_user_id,
                 "discord_username": driver.discord_username,
+                "discord_server_member_verified": driver.discord_server_member_verified,
                 "oauth_configured": bool(
                     settings.discord_client_id and settings.discord_client_secret
                 ),

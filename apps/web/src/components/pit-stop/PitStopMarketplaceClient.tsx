@@ -11,8 +11,10 @@ import {
   Search,
   ShoppingBag,
   Store,
+  X,
 } from "lucide-react";
 
+import { PitShopBrandMark } from "@/components/ui/PitShopBrandMark";
 import {
   formatInr,
   marketplaceApi,
@@ -22,17 +24,16 @@ import {
 } from "@/lib/marketplace-api";
 
 const CATEGORIES = [
-  { key: "all", label: "All Hardware" },
-  { key: "bundle", label: "Bundles" },
+  { key: "all", label: "All Categories" },
   { key: "wheelbase", label: "Wheelbases" },
   { key: "steering_wheel", label: "Steering Wheels" },
   { key: "pedals", label: "Pedals" },
-  { key: "cockpit", label: "Cockpits & Rigs" },
+  { key: "cockpit", label: "Cockpits & Wheel Stands" },
   { key: "seat", label: "Seats" },
-  { key: "shifter", label: "Shifters" },
-  { key: "handbrake", label: "Handbrakes" },
+  { key: "shifters_handbrakes", label: "Shifters & Handbrakes" },
   { key: "monitor", label: "Monitors" },
   { key: "accessory", label: "Accessories" },
+  { key: "other", label: "Other Sim Gear" },
 ];
 
 export function PitStopMarketplaceClient() {
@@ -76,37 +77,43 @@ export function PitStopMarketplaceClient() {
     };
   }, [query, category, retailer, sort]);
 
+  const hasActiveFilters = category !== "all" || retailer !== "all" || Boolean(query.trim());
+
   return (
     <div className="min-h-screen bg-asrt-bg">
-      {/* Header Hero */}
-      <section className="relative border-b border-white/[0.08] py-14 lg:py-18">
+      {/* Distinct Marketplace Hero Header */}
+      <section className="relative border-b border-white/[0.08] bg-[#07080B] py-14 lg:py-18">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 bg-telemetry-grid opacity-20"
         />
         <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="mb-4 inline-flex items-center gap-3 font-mono text-xs uppercase tracking-[0.22em] text-asrt-muted">
-            <span className="text-asrt-accent">SEC 05</span>
-            <span className="h-px w-6 bg-white/15" />
-            <span>INDIA SIM-RACING HARDWARE COMPARISON</span>
-          </div>
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div>
-              <h1 className="font-display text-5xl font-extrabold uppercase leading-[0.94] tracking-tight text-white sm:text-6xl">
-                ASRT Pit Stop
+              <p className="mb-3 font-mono text-[11px] uppercase tracking-[0.26em] text-asrt-accent">
+                INDIA SIM-RACING COMPARISON MARKETPLACE · INR
+              </p>
+              <h1>
+                <PitShopBrandMark size="hero" />
               </h1>
-              <p className="mt-4 max-w-2xl text-base leading-relaxed text-asrt-muted">
-                Compare exact sim-racing products across participating Indian retailers in INR. Each
-                product groups verified retailer offers cleanly on one page — never mixing bundles
-                with standalone wheelbases or fabricating live stock.
+              <p className="mt-5 max-w-2xl text-base leading-relaxed text-asrt-muted">
+                Compare exact sim-racing hardware across participating Indian retailers in INR.
+                Identical products group cleanly into one comparison page with independent retailer
+                prices, stock, and shipping notes. Purchases happen directly with each retailer.
               </p>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <Link
+                href="/"
+                className="border border-white/15 bg-black/40 px-4 py-2.5 font-mono text-xs uppercase tracking-wider text-asrt-muted hover:text-white"
+              >
+                ← Main ASRT Community
+              </Link>
               <Link
                 href="/admin"
                 className="border border-white/15 bg-asrt-surface px-4 py-2.5 font-mono text-xs uppercase tracking-wider text-asrt-muted hover:border-asrt-accent hover:text-white"
               >
-                Manage Retailers (Admin)
+                Marketplace Admin
               </Link>
             </div>
           </div>
@@ -120,8 +127,8 @@ export function PitStopMarketplaceClient() {
         </div>
       </section>
 
-      {/* Filters & Controls */}
-      <section className="border-b border-white/[0.08] bg-asrt-surface/50 py-6">
+      {/* Composable Category × Retailer Filters */}
+      <section className="border-b border-white/[0.08] bg-asrt-surface/60 py-6">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="grid gap-3 md:grid-cols-12">
             <div className="relative md:col-span-5">
@@ -131,7 +138,7 @@ export function PitStopMarketplaceClient() {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search MOZA R5, Simagic, pedals, cockpit..."
-                aria-label="Search sim racing products"
+                aria-label="Search sim racing hardware"
                 className="w-full border border-white/15 bg-black/50 py-2.5 pl-9 pr-3 text-sm text-white placeholder:text-asrt-muted"
               />
             </div>
@@ -141,7 +148,7 @@ export function PitStopMarketplaceClient() {
               aria-label="Filter by Indian retailer"
               className="border border-white/15 bg-black/60 px-3 py-2.5 text-sm text-white md:col-span-4"
             >
-              <option value="all">All Participating Retailers ({retailers.length})</option>
+              <option value="all">All Participating Indian Retailers ({retailers.length})</option>
               {retailers.map((r) => (
                 <option key={r.id} value={r.slug}>
                   {r.name} ({r.affiliate_status})
@@ -162,7 +169,7 @@ export function PitStopMarketplaceClient() {
             </select>
           </div>
 
-          <div className="mt-4 flex flex-wrap gap-1.5">
+          <div className="mt-4 flex flex-wrap items-center gap-1.5">
             {CATEGORIES.map((c) => (
               <button
                 key={c.key}
@@ -177,16 +184,30 @@ export function PitStopMarketplaceClient() {
                 {c.label}
               </button>
             ))}
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCategory("all");
+                  setRetailer("all");
+                  setQuery("");
+                }}
+                className="ml-auto inline-flex items-center gap-1 border border-white/15 px-3 py-1.5 font-mono text-[10px] uppercase text-amber-300 hover:border-amber-300"
+              >
+                <X className="h-3 w-3" />
+                <span>Clear Filters</span>
+              </button>
+            )}
           </div>
         </div>
       </section>
 
-      {/* Canonical Product Grid */}
+      {/* Canonical Product Comparison Grid */}
       <section className="py-12 lg:py-16">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           {loading ? (
             <p className="font-mono text-xs uppercase tracking-widest text-asrt-muted">
-              Loading verified Pit Stop offers...
+              Loading verified ASRT.co Pit Shop offers...
             </p>
           ) : products.length > 0 ? (
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
@@ -207,7 +228,7 @@ export function PitStopMarketplaceClient() {
                       )}
                     </div>
 
-                    <Link href={`/pit-stop/${product.slug}`} className="group block">
+                    <Link href={`/pit-shop/${product.slug}`} className="group block">
                       <h2 className="mt-2 font-display text-2xl font-bold uppercase text-white group-hover:text-asrt-accent">
                         {product.name}
                       </h2>
@@ -243,7 +264,6 @@ export function PitStopMarketplaceClient() {
                       )}
                     </div>
 
-                    {/* Top 3 Retailer Offers Preview */}
                     <div className="mt-4 space-y-2">
                       {product.offers.slice(0, 3).map((offer) => (
                         <div
@@ -279,7 +299,7 @@ export function PitStopMarketplaceClient() {
                   </div>
 
                   <Link
-                    href={`/pit-stop/${product.slug}`}
+                    href={`/pit-shop/${product.slug}`}
                     className="mt-5 inline-flex items-center justify-between border border-white/15 bg-white/[0.03] px-4 py-2.5 font-mono text-xs uppercase tracking-wider text-white hover:border-asrt-accent"
                   >
                     <span>Compare All Offers</span>
@@ -292,12 +312,14 @@ export function PitStopMarketplaceClient() {
             <div className="asrt-panel p-10 text-center">
               <ShoppingBag className="mx-auto h-10 w-10 text-asrt-accent/70" />
               <h2 className="mt-4 font-display text-3xl font-bold uppercase text-white">
-                No Live Retailer Offers Published Yet
+                {hasActiveFilters
+                  ? "No Matching Hardware Offers Found"
+                  : "No Live Retailer Offers Published Yet"}
               </h2>
               <p className="mx-auto mt-3 max-w-xl text-sm text-asrt-muted">
-                ASRT Pit Stop never fabricates prices, stock, or affiliate links. Once Indian
+                ASRT.co Pit Shop never fabricates prices, stock, or affiliate links. Once Indian
                 sim-racing retailers are onboarded and approved feeds are imported through the Owner
-                Admin Control Centre, verified product comparisons appear here automatically.
+                Admin Control Centre, verified comparisons appear here automatically.
               </p>
               <div className="mt-6 flex flex-wrap justify-center gap-3">
                 <Link

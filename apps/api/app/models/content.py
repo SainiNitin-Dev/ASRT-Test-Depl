@@ -32,13 +32,26 @@ class NewsArticle(Base, UUIDPrimaryKeyMixin, TimestampMixin):
 
 
 class NewsletterSubscriber(Base, UUIDPrimaryKeyMixin, TimestampMixin):
-    """Explicit opt-in email subscription with mandatory unsubscribe token."""
+    """
+    Explicit opt-in email subscription (NEVER used for website authentication).
+    Supports double opt-in verification, independent category preferences
+    (ASRT.co Pit Shop vs ASRT / Discord & Events), and one-click unsubscribe.
+    """
 
     __tablename__ = "newsletter_subscribers"
 
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
     consent_given: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     consent_timestamp: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    is_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
+    verification_token: Mapped[Optional[str]] = mapped_column(String(128), unique=True, nullable=True)
+    verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    subscribed_pit_shop: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    subscribed_community_events: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    source_path: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    linked_driver_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("driver_profiles.id", ondelete="SET NULL"), nullable=True
+    )
     unsubscribe_token: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
     unsubscribed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 

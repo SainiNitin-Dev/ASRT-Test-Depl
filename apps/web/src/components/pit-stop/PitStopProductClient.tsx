@@ -11,6 +11,7 @@ import {
   Store,
 } from "lucide-react";
 
+import { PitShopBrandMark } from "@/components/ui/PitShopBrandMark";
 import {
   formatInr,
   marketplaceApi,
@@ -53,11 +54,11 @@ export function PitStopProductClient({ slug }: { slug: string }) {
             </h1>
             <p className="mt-3 text-sm text-asrt-muted">{error}</p>
             <Link
-              href="/pit-stop"
+              href="/pit-shop"
               className="mt-6 inline-flex items-center gap-2 border border-white/20 px-5 py-2.5 font-mono text-xs uppercase text-white hover:border-asrt-accent"
             >
               <ArrowLeft className="h-4 w-4" />
-              <span>Back to ASRT Pit Stop</span>
+              <span>Back to ASRT.co Pit Shop</span>
             </Link>
           </div>
         </div>
@@ -68,13 +69,16 @@ export function PitStopProductClient({ slug }: { slug: string }) {
   return (
     <div className="min-h-screen bg-asrt-bg py-12 lg:py-16">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-        <Link
-          href="/pit-stop"
-          className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-asrt-muted hover:text-white"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Back to ASRT Pit Stop</span>
-        </Link>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <Link
+            href="/pit-shop"
+            className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-asrt-muted hover:text-white"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Back to ASRT.co Pit Shop</span>
+          </Link>
+          <PitShopBrandMark size="nav" />
+        </div>
 
         <section className="asrt-panel asrt-panel-chamfer mt-6 p-7 lg:p-9">
           <div className="flex flex-wrap items-start justify-between gap-6">
@@ -135,7 +139,7 @@ export function PitStopProductClient({ slug }: { slug: string }) {
                 <tr>
                   <th className="px-5 py-3.5">Retailer</th>
                   <th className="px-5 py-3.5">Price (INR)</th>
-                  <th className="px-5 py-3.5">Availability</th>
+                  <th className="px-5 py-3.5">Availability &amp; Shipping</th>
                   <th className="px-5 py-3.5">Last Synced</th>
                   <th className="px-5 py-3.5">Link Disclosure</th>
                   <th className="px-5 py-3.5 text-right">Action</th>
@@ -175,6 +179,9 @@ export function PitStopProductClient({ slug }: { slug: string }) {
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         {offer.availability_status.replace("_", " ")}
                       </span>
+                      {offer.shipping_info && (
+                        <p className="mt-1 text-[11px] text-asrt-muted">{offer.shipping_info}</p>
+                      )}
                     </td>
                     <td className="px-5 py-4 font-mono text-xs text-asrt-muted">
                       <span>{new Date(offer.last_synced_at).toLocaleDateString()}</span>

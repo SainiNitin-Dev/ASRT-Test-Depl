@@ -190,7 +190,9 @@ export interface PublicDriverProfilePayload {
     steam_verified: boolean;
     steam_profile_url: string | null;
     discord_linked: boolean;
+    discord_user_id: string | null;
     discord_username: string | null;
+    discord_server_member_verified: boolean;
     discord_profile_url: string | null;
     social_links: Record<string, string>;
     achievements: AchievementEntry[];
@@ -324,7 +326,9 @@ export interface DriverDashboardPayload {
     };
     discord: {
       connected: boolean;
+      discord_user_id?: string | null;
       discord_username: string | null;
+      discord_server_member_verified?: boolean;
       oauth_configured: boolean;
     };
   };
@@ -339,6 +343,10 @@ export interface DriverDashboardPayload {
 
 export function getSteamLoginStartUrl(): string {
   return `${PUBLIC_API_BASE}/auth/steam/login`;
+}
+
+export function getDiscordLinkStartUrl(): string {
+  return `${PUBLIC_API_BASE}/auth/discord/login`;
 }
 
 export function resolveApiMediaUrl(pathOrUrl: string): string {

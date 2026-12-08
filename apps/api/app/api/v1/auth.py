@@ -3,6 +3,7 @@ import re
 import secrets
 from urllib.parse import urlencode
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
@@ -16,6 +17,7 @@ from app.core.security import (
     clear_session_cookie,
     create_access_token,
     create_signed_state_token,
+    get_current_user,
     get_optional_current_user,
     set_session_cookie,
     verify_password,
@@ -368,6 +370,147 @@ async def get_current_session(
 async def logout(response: Response):
     clear_session_cookie(response)
     return {"status": "logged_out", "message": "Your ASRT session has been signed out."}
+
+
+DISCORD_STATE_COOKIE_NAME = "asrt_discord_state"
+
+
+@router.get("/discord/login")
+async def discord_oauth_link_start(
+    user: User = Depends(get_current_user),
+):
+    """
+    Starts official Discord OAuth2 account linking (identify scope ONLY) for a Steam-authenticated driver.
+    Never used as standalone website login; Steam remains the only website authentication method.
+    """
+    settings = get_settings()
+    if not settings.discord_client_id or not settings.discord_client_secret:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Discord OAuth2 credentials (DISCORD_CLIENT_ID / DISCORD_CLIENT_SECRET) "
+                "are not configured in .env yet."
+            ),
+        )
+    nonce, signed_state = create_signed_state_token(f"discord_link:{user.id}", ttl_seconds=600)
+    auth_url = "https://discord.com/api/oauth2/authorize?" + urlencode(
+        {
+            "client_id": settings.discord_client_id,
+            "redirect_uri": settings.discord_redirect_uri,
+            "response_type": "code",
+            "scope": "identify",
+            "state": nonce,
+        }
+    )
+    resp = RedirectResponse(url=auth_url, status_code=status.HTTP_302_FOUND)
+    resp.set_cookie(
+        key=DISCORD_STATE_COOKIE_NAME,
+        value=signed_state,
+        httponly=True,
+        secure=settings.is_production,
+        samesite="lax",
+        max_age=600,
+        path="/",
+    )
+    return resp
+
+
+@router.get("/discord/callback")
+async def discord_oauth_link_callback(
+    request: Request,
+    code: str | None = None,
+    state: str | None = None,
+    user: User | None = Depends(get_optional_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Completes official Discord OAuth2 identity linking for the signed-in ASRT driver.
+    NOTE: Linking Discord verifies Discord User ID + username ONLY — it NEVER sets
+    discord_server_member_verified=True (which requires authorised ARC bot server verification).
+    """
+    settings = get_settings()
+    frontend_base = settings.frontend_url.rstrip("/")
+
+    def _portal_redirect(msg: str) -> RedirectResponse:
+        r = RedirectResponse(
+            url=f"{frontend_base}/drivers/portal?tab=accounts&discord_status={msg}",
+            status_code=status.HTTP_302_FOUND,
+        )
+        r.delete_cookie(DISCORD_STATE_COOKIE_NAME, path="/")
+        return r
+
+    if user is None or not code:
+        return _portal_redirect("cancelled")
+    state_cookie = request.cookies.get(DISCORD_STATE_COOKIE_NAME)
+    if not verify_signed_state_token(state_cookie, state, f"discord_link:{user.id}"):
+        return _portal_redirect("invalid_state")
+    if not settings.discord_client_id or not settings.discord_client_secret:
+        return _portal_redirect("not_configured")
+
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            tok_res = await client.post(
+                "https://discord.com/api/oauth2/token",
+                data={
+                    "client_id": settings.discord_client_id,
+                    "client_secret": settings.discord_client_secret,
+                    "grant_type": "authorization_code",
+                    "code": code,
+                    "redirect_uri": settings.discord_redirect_uri,
+                },
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+            )
+            if tok_res.status_code != 200:
+                return _portal_redirect("token_failed")
+            access_tok = tok_res.json().get("access_token")
+            me_res = await client.get(
+                "https://discord.com/api/v10/users/@me",
+                headers={"Authorization": f"Bearer {access_tok}"},
+            )
+            if me_res.status_code != 200:
+                return _portal_redirect("profile_failed")
+            duser = me_res.json()
+    except httpx.HTTPError:
+        return _portal_redirect("network_error")
+
+    discord_uid = str(duser.get("id", "")).strip()
+    discord_uname = str(duser.get("username", "")).strip()
+    avatar_hash = duser.get("avatar")
+    avatar_url = (
+        f"https://cdn.discordapp.com/avatars/{discord_uid}/{avatar_hash}.png"
+        if (discord_uid and avatar_hash)
+        else ""
+    )
+    if not discord_uid:
+        return _portal_redirect("invalid_profile")
+
+    # Prevent account-linking abuse (same Discord ID on two drivers)
+    conflict = (
+        await db.execute(
+            select(DriverProfile).where(
+                DriverProfile.discord_user_id == discord_uid,
+                DriverProfile.user_id != user.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if conflict is not None:
+        return _portal_redirect("already_linked_elsewhere")
+
+    driver = (
+        await db.execute(select(DriverProfile).where(DriverProfile.user_id == user.id))
+    ).scalar_one_or_none()
+    if driver is None:
+        return _portal_redirect("no_driver_profile")
+
+    driver.discord_user_id = discord_uid
+    driver.discord_username = discord_uname
+    driver.discord_avatar_url = avatar_url
+    driver.discord_linked_at = datetime.now(timezone.utc)
+    # Linking Discord alone is NEVER proof of ASRT Discord server membership!
+    driver.discord_server_member_verified = False
+    driver.discord_server_verified_at = None
+    await db.commit()
+    return _portal_redirect("linked")
 
 
 class SimulatedLocalTestRequest(BaseModel):

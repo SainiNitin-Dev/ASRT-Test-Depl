@@ -43,6 +43,9 @@ class DriverCardOut(BaseModel):
     sim_shepherd_role: Optional[str] = None
     steam_verified: bool = False
     discord_linked: bool = False
+    discord_user_id: Optional[str] = None
+    discord_username: Optional[str] = None
+    discord_server_member_verified: bool = False
     simulators: list[DriverSimulatorOut] = []
 
 

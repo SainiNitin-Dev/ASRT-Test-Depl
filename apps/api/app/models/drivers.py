@@ -73,6 +73,10 @@ class DriverProfile(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     discord_username: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     discord_avatar_url: Mapped[str] = mapped_column(String(512), default="", nullable=False)
     discord_linked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    discord_server_member_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    discord_server_verified_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     discord_notify_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     # Media — original photograph preserved; approved AI portrait shown only after explicit consent

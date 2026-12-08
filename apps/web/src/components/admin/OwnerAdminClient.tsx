@@ -9,11 +9,15 @@ import {
   Check,
   Eye,
   FileSpreadsheet,
+  Flag,
   FlaskConical,
   GitMerge,
+  Handshake,
+  Image as ImageIcon,
   Layout,
   Lock,
   LogOut,
+  Mail,
   Pause,
   Play,
   Plus,
@@ -21,9 +25,12 @@ import {
   Shield,
   ShieldAlert,
   Store,
+  UserCog,
   Users,
 } from "lucide-react";
 
+import { AdminExtendedModules } from "@/components/admin/AdminExtendedModules";
+import { PitShopBrandMark } from "@/components/ui/PitShopBrandMark";
 import {
   adminApi,
   type AdminAnalyticsPayload,
@@ -38,19 +45,29 @@ type AdminTab =
   | "overview"
   | "drivers"
   | "moderation"
+  | "directories"
+  | "racing_news"
   | "retailers"
   | "matching"
   | "analytics"
-  | "cms";
+  | "email"
+  | "media_enquiries"
+  | "cms"
+  | "staff_system";
 
 const ADMIN_TABS: { key: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { key: "overview", label: "Overview & Audit", icon: Activity },
   { key: "drivers", label: "Drivers & Sim Sync", icon: Users },
   { key: "moderation", label: "Social Moderation", icon: ShieldAlert },
-  { key: "retailers", label: "Pit Stop Retailers", icon: Store },
+  { key: "directories", label: "Partners / Collab / Sponsors", icon: Handshake },
+  { key: "racing_news", label: "Racing & News", icon: Flag },
+  { key: "retailers", label: "ASRT.co Pit Shop Retailers", icon: Store },
   { key: "matching", label: "Matching & Offers", icon: GitMerge },
   { key: "analytics", label: "Affiliate Analytics", icon: BarChart3 },
+  { key: "email", label: "Dual Email System", icon: Mail },
+  { key: "media_enquiries", label: "Media, Enquiries & Rollback", icon: ImageIcon },
   { key: "cms", label: "Homepage CMS", icon: Layout },
+  { key: "staff_system", label: "Staff, ARC & Health", icon: UserCog },
 ];
 
 const SAMPLE_FEED_JSON = JSON.stringify(
@@ -750,9 +767,15 @@ export function OwnerAdminClient() {
             </div>
           )}
 
-          {/* 4. PIT STOP RETAILERS & ZERO-CODE FEED ONBOARDING */}
+          {/* 4. ASRT.co PIT SHOP RETAILERS & ZERO-CODE FEED ONBOARDING */}
           {tab === "retailers" && (
             <div className="space-y-8">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+                <PitShopBrandMark size="nav" />
+                <span className="font-mono text-[10px] uppercase tracking-wider text-asrt-muted">
+                  India Marketplace Administration
+                </span>
+              </div>
               {/* Indian Prospect Quick-Add Bar */}
               <div className="border border-white/10 bg-black/40 p-5">
                 <p className="font-mono text-xs uppercase tracking-wider text-amber-300">
@@ -1490,6 +1513,15 @@ export function OwnerAdminClient() {
                 ))}
               </div>
             </div>
+          )}
+
+          {/* EXTENDED FULL ADMIN MODULES */}
+          {(tab === "directories" ||
+            tab === "racing_news" ||
+            tab === "email" ||
+            tab === "media_enquiries" ||
+            tab === "staff_system") && (
+            <AdminExtendedModules section={tab} onNotify={notify} />
           )}
         </div>
       </div>

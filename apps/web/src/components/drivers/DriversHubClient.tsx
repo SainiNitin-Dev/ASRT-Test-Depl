@@ -18,6 +18,7 @@ import {
   User,
 } from "lucide-react";
 
+import { DiscordConnectActions } from "@/components/drivers/DiscordConnectActions";
 import {
   driverApi,
   getSteamLoginStartUrl,
@@ -591,6 +592,14 @@ export function DriversHubClient() {
                         );
                       })}
                     </div>
+
+                    <DiscordConnectActions
+                      compact
+                      discordUserId={driver.discord_user_id}
+                      discordUsername={driver.discord_username}
+                      discordLinked={driver.discord_linked}
+                      discordServerMemberVerified={driver.discord_server_member_verified}
+                    />
                   </div>
 
                   <div className="mt-5 flex items-center justify-between border-t border-white/[0.06] pt-3 font-mono text-[11px] uppercase tracking-wider text-asrt-muted group-hover:text-white">

@@ -373,4 +373,179 @@ export const adminApi = {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),
+  reorderCmsSections: (slug: string, items: { section_id: string; sort_order: number }[]) =>
+    adminRequest<Record<string, unknown>[]>(`/cms/admin/pages/${slug}/sections/reorder`, {
+      method: "PUT",
+      body: JSON.stringify({ items }),
+    }),
+  listPageVersions: (slug: string) =>
+    adminRequest<{ id: string; version_number: number; change_summary: string; created_at: string }[]>(
+      `/admin/cms/pages/${slug}/versions`
+    ),
+  rollbackPageVersion: (slug: string, versionNumber: number) =>
+    adminRequest<{ status: string }>(`/admin/cms/pages/${slug}/rollback/${versionNumber}`, {
+      method: "POST",
+    }),
+
+  // Independent Directories (Partners, Collaborators, Sponsors)
+  listDirectory: (kind: "partners" | "collaborators" | "sponsors") =>
+    adminRequest<Record<string, unknown>[]>(`/admin/${kind}`),
+  createDirectory: (
+    kind: "partners" | "collaborators" | "sponsors",
+    payload: Record<string, unknown>
+  ) =>
+    adminRequest<Record<string, unknown>>(`/admin/${kind}`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateDirectory: (
+    kind: "partners" | "collaborators" | "sponsors",
+    id: string,
+    payload: Record<string, unknown>
+  ) =>
+    adminRequest<Record<string, unknown>>(`/admin/${kind}/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  deleteDirectory: (kind: "partners" | "collaborators" | "sponsors", id: string) =>
+    adminRequest<{ status: string }>(`/admin/${kind}/${id}`, { method: "DELETE" }),
+
+  // Racing & Newsroom
+  listRacingEvents: () => adminRequest<Record<string, unknown>[]>("/admin/racing/events"),
+  createRacingEvent: (payload: Record<string, unknown>) =>
+    adminRequest<Record<string, unknown>>("/admin/racing/events", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateRacingEvent: (id: string, payload: Record<string, unknown>) =>
+    adminRequest<Record<string, unknown>>(`/admin/racing/events/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  listNews: () => adminRequest<Record<string, unknown>[]>("/admin/news"),
+  createNews: (payload: Record<string, unknown>) =>
+    adminRequest<Record<string, unknown>>("/admin/news", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateNews: (id: string, payload: Record<string, unknown>) =>
+    adminRequest<Record<string, unknown>>(`/admin/news/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  deleteNews: (id: string) =>
+    adminRequest<{ status: string }>(`/admin/news/${id}`, { method: "DELETE" }),
+
+  // Contact Enquiries & Media Library
+  listEnquiries: () => adminRequest<Record<string, unknown>[]>("/admin/enquiries"),
+  updateEnquiryStatus: (id: string, status: string) =>
+    adminRequest<Record<string, unknown>>(`/admin/enquiries/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    }),
+  listMedia: () => adminRequest<Record<string, unknown>[]>("/admin/media"),
+  uploadMedia: async (file: File, folder = "cms", altText = "") => {
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await fetch(
+      `${PUBLIC_API_BASE}/admin/media/upload?folder=${encodeURIComponent(folder)}&alt_text=${encodeURIComponent(altText)}`,
+      { method: "POST", credentials: "include", body: fd }
+    );
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Media upload failed.");
+    return data as { id: string; public_url: string; original_filename: string };
+  },
+
+  // Dual-Sender Email System
+  listEmailSenders: () =>
+    adminRequest<{
+      deliverability_note: string;
+      senders: {
+        id: string;
+        sender_key: "pit_shop" | "community_events";
+        display_name: string;
+        from_email: string;
+        reply_to_email: string;
+        provider_type: string;
+        smtp_host: string;
+        smtp_port: number;
+        smtp_username: string;
+        has_smtp_password: boolean;
+        use_tls: boolean;
+        is_verified: boolean;
+        is_active: boolean;
+        last_test_status: string;
+        last_test_error: string;
+      }[];
+    }>("/admin/email/senders"),
+  updateEmailSender: (senderKey: "pit_shop" | "community_events", payload: Record<string, unknown>) =>
+    adminRequest<Record<string, unknown>>(`/admin/email/senders/${senderKey}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  testEmailSender: (senderKey: "pit_shop" | "community_events", to_email: string) =>
+    adminRequest<{ success: boolean; error: string; is_verified: boolean }>(
+      `/admin/email/senders/${senderKey}/test`,
+      { method: "POST", body: JSON.stringify({ to_email }) }
+    ),
+  listEmailSubscribers: () =>
+    adminRequest<{
+      counts: {
+        total: number;
+        verified_active: number;
+        pit_shop_verified: number;
+        community_verified: number;
+      };
+      subscribers: Record<string, unknown>[];
+    }>("/admin/email/subscribers"),
+  listEmailCampaigns: () => adminRequest<Record<string, unknown>[]>("/admin/email/campaigns"),
+  createEmailCampaign: (payload: Record<string, unknown>) =>
+    adminRequest<{ id: string; status: string }>("/admin/email/campaigns", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  approveEmailCampaign: (id: string) =>
+    adminRequest<{ id: string; status: string }>(`/admin/email/campaigns/${id}/approve`, {
+      method: "POST",
+    }),
+  sendEmailCampaign: (id: string) =>
+    adminRequest<{ id: string; status: string; sent_count: number; failed_count: number }>(
+      `/admin/email/campaigns/${id}/send`,
+      { method: "POST" }
+    ),
+
+  // Staff, ARC Integrations & System Health
+  listStaff: () =>
+    adminRequest<{
+      available_permissions: string[];
+      staff: {
+        id: string;
+        email: string | null;
+        display_name: string;
+        role: string;
+        permissions: string[];
+        is_active: boolean;
+      }[];
+    }>("/admin/staff"),
+  inviteStaff: (payload: Record<string, unknown>) =>
+    adminRequest<{ id: string; role: string }>("/admin/staff/invite", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateStaff: (userId: string, payload: Record<string, unknown>) =>
+    adminRequest<Record<string, unknown>>(`/admin/staff/${userId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  getSystemHealth: () => adminRequest<Record<string, unknown>>("/admin/system/health"),
+  createArcServiceToken: (name: string, scopes: string[]) =>
+    adminRequest<{ id: string; raw_token: string; token_prefix: string }>(
+      "/integrations/admin/service-tokens",
+      { method: "POST", body: JSON.stringify({ name, service_type: "arc_bot", scopes }) }
+    ),
+  createWebhook: (name: string, target_url: string, subscribed_events: string[]) =>
+    adminRequest<{ id: string; signing_secret: string }>("/integrations/admin/webhooks", {
+      method: "POST",
+      body: JSON.stringify({ name, target_url, subscribed_events }),
+    }),
 };

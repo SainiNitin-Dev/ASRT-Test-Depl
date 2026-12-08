@@ -1,0 +1,944 @@
+"""
+Complete Owner Admin Control Centre CRUD APIs:
+- Independent Directories: Partners, Collaborators, Sponsors
+- Racing Events & Verified Race Results
+- Newsroom (Draft / Scheduled / Published / Archived)
+- Contact Enquiries Management
+- Media Library Upload & Listing
+- CMS Page Versions & Rollback
+- Staff Roles & Granular Permissions (strict Owner non-demotion / anti-lockout protection)
+- ARC Service Tokens, Webhooks & System Health / Backup Status
+"""
+
+from datetime import datetime, timezone
+from pathlib import Path
+import re
+from typing import Any
+
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.core.config import get_settings
+from app.core.database import get_db
+from app.core.security import hash_password, require_roles
+from app.core.uploads import validate_upload
+from app.models.cms import MediaAsset, PageSection, PageVersion, SitePage
+from app.models.content import ContactEnquiry, NewsArticle
+from app.models.directory import Collaborator, Partner, Sponsor
+from app.models.integrations import WebhookEndpoint
+from app.models.racing import EventEntry, RaceResult, RacingEvent
+from app.models.users import AdminAuditLog, ApiServiceToken, User
+from app.services.marketplace import make_slug, safe_http_url
+
+router = APIRouter(prefix="/admin", tags=["Owner Admin Content, Staff & System"])
+
+SAFE_MEDIA_NAME = re.compile(r"^[a-f0-9]{32}\.(jpg|png|webp|mp4|webm)$")
+
+ALL_STAFF_PERMISSIONS = [
+    "cms:edit",
+    "media:manage",
+    "drivers:moderate",
+    "directories:manage",
+    "racing:manage",
+    "news:manage",
+    "pit_shop:manage",
+    "email:manage",
+    "enquiries:manage",
+    "social:moderate",
+    "integrations:manage",
+]
+
+
+def _audit(
+    db: AsyncSession,
+    *,
+    actor: User,
+    action: str,
+    resource_type: str,
+    resource_id: str | None,
+    request: Request,
+    metadata: dict[str, Any] | None = None,
+) -> None:
+    db.add(
+        AdminAuditLog(
+            actor_user_id=actor.id,
+            action=action,
+            resource_type=resource_type,
+            resource_id=resource_id,
+            metadata_json=metadata or {},
+            ip_address=request.client.host if request.client else None,
+        )
+    )
+
+
+# ---------------------------------------------------------------------------
+# 1. Independent Directories (Partners, Collaborators, Sponsors)
+# ---------------------------------------------------------------------------
+class DirectoryEntityUpsertRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+    slug: str | None = Field(default=None, max_length=120)
+    tagline: str = Field(default="", max_length=240)
+    description: str = Field(default="", max_length=5000)
+    products_services: str = Field(default="", max_length=3000)
+    logo_url: str = Field(default="", max_length=512)
+    website_url: str | None = Field(default=None, max_length=512)
+    instagram_url: str | None = Field(default=None, max_length=512)
+    youtube_url: str | None = Field(default=None, max_length=512)
+    discord_url: str | None = Field(default=None, max_length=512)
+    category_or_tier: str = Field(default="", max_length=80)
+    campaign_title: str | None = Field(default=None, max_length=200)
+    campaign_description: str = Field(default="", max_length=3000)
+    is_featured: bool = False
+    is_published: bool = False
+    sort_order: int = 0
+
+
+def _serialize_directory_entity(entity: Any, kind: str) -> dict[str, Any]:
+    extra = (
+        {"partner_category": entity.partner_category}
+        if kind == "partner"
+        else {"collaborator_type": entity.collaborator_type}
+        if kind == "collaborator"
+        else {
+            "tier": entity.tier,
+            "campaign_title": entity.campaign_title,
+            "campaign_description": entity.campaign_description,
+        }
+    )
+    return {
+        "id": entity.id,
+        "slug": entity.slug,
+        "name": entity.name,
+        "tagline": entity.tagline,
+        "description": entity.description,
+        "products_services": entity.products_services,
+        "logo_url": entity.logo_url,
+        "website_url": entity.website_url,
+        "instagram_url": entity.instagram_url,
+        "youtube_url": entity.youtube_url,
+        "discord_url": entity.discord_url,
+        "is_featured": entity.is_featured,
+        "is_published": entity.is_published,
+        "sort_order": entity.sort_order,
+        **extra,
+    }
+
+
+def _register_directory_crud(prefix: str, model_cls: type, kind: str):
+    @router.get(f"/{prefix}")
+    async def _list(
+        db: AsyncSession = Depends(get_db),
+        _u: User = Depends(require_roles("owner", "admin", "editor")),
+    ):
+        rows = (
+            await db.execute(select(model_cls).order_by(model_cls.sort_order.asc(), model_cls.name.asc()))
+        ).scalars().all()
+        return [_serialize_directory_entity(r, kind) for r in rows]
+
+    @router.post(f"/{prefix}", status_code=status.HTTP_201_CREATED)
+    async def _create(
+        payload: DirectoryEntityUpsertRequest,
+        request: Request,
+        db: AsyncSession = Depends(get_db),
+        current_user: User = Depends(require_roles("owner", "admin", "editor")),
+    ):
+        slug = make_slug(payload.slug or payload.name)
+        dup = (await db.execute(select(model_cls.id).where(model_cls.slug == slug))).scalar_one_or_none()
+        if dup:
+            raise HTTPException(status_code=409, detail=f"{kind.title()} slug '{slug}' already exists.")
+        kwargs: dict[str, Any] = {
+            "slug": slug,
+            "name": payload.name.strip(),
+            "tagline": payload.tagline.strip(),
+            "description": payload.description.strip(),
+            "products_services": payload.products_services.strip(),
+            "logo_url": safe_http_url(payload.logo_url) or payload.logo_url.strip(),
+            "website_url": safe_http_url(payload.website_url) or None,
+            "instagram_url": safe_http_url(payload.instagram_url) or None,
+            "youtube_url": safe_http_url(payload.youtube_url) or None,
+            "discord_url": safe_http_url(payload.discord_url) or None,
+            "is_featured": payload.is_featured,
+            "is_published": payload.is_published,
+            "sort_order": payload.sort_order,
+        }
+        if kind == "partner":
+            kwargs["partner_category"] = payload.category_or_tier or "Business Partner"
+        elif kind == "collaborator":
+            kwargs["collaborator_type"] = payload.category_or_tier or "community"
+        else:
+            kwargs["tier"] = payload.category_or_tier or "Official Sponsor"
+            kwargs["campaign_title"] = payload.campaign_title
+            kwargs["campaign_description"] = payload.campaign_description
+
+        obj = model_cls(**kwargs)
+        db.add(obj)
+        await db.flush()
+        _audit(
+            db,
+            actor=current_user,
+            action=f"admin.{kind}.create",
+            resource_type=kind,
+            resource_id=obj.id,
+            request=request,
+            metadata={"slug": obj.slug, "is_published": obj.is_published},
+        )
+        await db.commit()
+        await db.refresh(obj)
+        return _serialize_directory_entity(obj, kind)
+
+    @router.patch(f"/{prefix}/{{item_id}}")
+    async def _update(
+        item_id: str,
+        payload: dict[str, Any],
+        request: Request,
+        db: AsyncSession = Depends(get_db),
+        current_user: User = Depends(require_roles("owner", "admin", "editor")),
+    ):
+        obj = (await db.execute(select(model_cls).where(model_cls.id == item_id))).scalar_one_or_none()
+        if obj is None:
+            raise HTTPException(status_code=404, detail=f"{kind.title()} not found.")
+        allowed = {
+            "name",
+            "tagline",
+            "description",
+            "products_services",
+            "logo_url",
+            "website_url",
+            "instagram_url",
+            "youtube_url",
+            "discord_url",
+            "is_featured",
+            "is_published",
+            "sort_order",
+            "partner_category",
+            "collaborator_type",
+            "tier",
+            "campaign_title",
+            "campaign_description",
+        }
+        for k, v in payload.items():
+            if k in allowed and hasattr(obj, k):
+                setattr(obj, k, v)
+        _audit(
+            db,
+            actor=current_user,
+            action=f"admin.{kind}.update",
+            resource_type=kind,
+            resource_id=obj.id,
+            request=request,
+            metadata={"fields": list(payload.keys())},
+        )
+        await db.commit()
+        await db.refresh(obj)
+        return _serialize_directory_entity(obj, kind)
+
+    @router.delete(f"/{prefix}/{{item_id}}")
+    async def _delete(
+        item_id: str,
+        request: Request,
+        db: AsyncSession = Depends(get_db),
+        current_user: User = Depends(require_roles("owner", "admin")),
+    ):
+        obj = (await db.execute(select(model_cls).where(model_cls.id == item_id))).scalar_one_or_none()
+        if obj is None:
+            raise HTTPException(status_code=404, detail=f"{kind.title()} not found.")
+        await db.delete(obj)
+        _audit(
+            db,
+            actor=current_user,
+            action=f"admin.{kind}.delete",
+            resource_type=kind,
+            resource_id=item_id,
+            request=request,
+        )
+        await db.commit()
+        return {"status": "deleted", "id": item_id}
+
+
+_register_directory_crud("partners", Partner, "partner")
+_register_directory_crud("collaborators", Collaborator, "collaborator")
+_register_directory_crud("sponsors", Sponsor, "sponsor")
+
+
+# ---------------------------------------------------------------------------
+# 2. Racing Events & Verified Results
+# ---------------------------------------------------------------------------
+class RacingEventUpsertRequest(BaseModel):
+    title: str = Field(min_length=3, max_length=200)
+    slug: str | None = Field(default=None, max_length=140)
+    championship_name: str | None = Field(default=None, max_length=160)
+    simulator: str = Field(pattern=r"^(acc|lmu|iracing|ac|multi)$")
+    track_name: str = Field(default="", max_length=160)
+    car_class: str = Field(default="", max_length=120)
+    status: str = Field(
+        default="draft",
+        pattern=r"^(draft|upcoming|registration_open|live|completed|cancelled)$",
+    )
+    starts_at: datetime | None = None
+    max_entries: int | None = Field(default=None, ge=1, le=500)
+    briefing_markdown: str = Field(default="", max_length=20_000)
+    is_featured: bool = False
+
+
+class RaceResultCreateRequest(BaseModel):
+    driver_id: str
+    position: int = Field(ge=1, le=500)
+    laps_completed: int = Field(default=0, ge=0)
+    points_awarded: int = Field(default=0, ge=0)
+    status_flag: str = Field(default="finished", pattern=r"^(finished|dnf|dsq|dns)$")
+
+
+@router.get("/racing/events")
+async def admin_list_racing_events(
+    db: AsyncSession = Depends(get_db),
+    _u: User = Depends(require_roles("owner", "admin", "steward")),
+):
+    rows = (
+        await db.execute(
+            select(RacingEvent)
+            .options(selectinload(RacingEvent.entries), selectinload(RacingEvent.results))
+            .order_by(RacingEvent.created_at.desc())
+            .limit(100)
+        )
+    ).scalars().unique().all()
+    return [
+        {
+            "id": e.id,
+            "slug": e.slug,
+            "title": e.title,
+            "championship_name": e.championship_name,
+            "simulator": e.simulator,
+            "track_name": e.track_name,
+            "car_class": e.car_class,
+            "status": e.status,
+            "starts_at": e.starts_at.isoformat() if e.starts_at else None,
+            "max_entries": e.max_entries,
+            "briefing_markdown": e.briefing_markdown,
+            "is_featured": e.is_featured,
+            "entries_count": len([en for en in e.entries if en.status != "withdrawn"]),
+            "results_count": len(e.results),
+        }
+        for e in rows
+    ]
+
+
+@router.post("/racing/events", status_code=status.HTTP_201_CREATED)
+async def admin_create_racing_event(
+    payload: RacingEventUpsertRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles("owner", "admin", "steward")),
+):
+    slug = make_slug(payload.slug or payload.title)
+    dup = (await db.execute(select(RacingEvent.id).where(RacingEvent.slug == slug))).scalar_one_or_none()
+    if dup:
+        raise HTTPException(status_code=409, detail=f"Event slug '{slug}' already exists.")
+    evt = RacingEvent(
+        slug=slug,
+        title=payload.title.strip(),
+        championship_name=payload.championship_name,
+        simulator=payload.simulator,
+        track_name=payload.track_name.strip(),
+        car_class=payload.car_class.strip(),
+        status=payload.status,
+        starts_at=payload.starts_at,
+        max_entries=payload.max_entries,
+        briefing_markdown=payload.briefing_markdown,
+        is_featured=payload.is_featured,
+    )
+    db.add(evt)
+    await db.flush()
+    _audit(
+        db,
+        actor=current_user,
+        action="admin.racing.event.create",
+        resource_type="racing_event",
+        resource_id=evt.id,
+        request=request,
+        metadata={"title": evt.title, "status": evt.status},
+    )
+    await db.commit()
+    return {"id": evt.id, "slug": evt.slug, "status": evt.status}
+
+
+@router.patch("/racing/events/{event_id}")
+async def admin_update_racing_event(
+    event_id: str,
+    payload: dict[str, Any],
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles("owner", "admin", "steward")),
+):
+    evt = (await db.execute(select(RacingEvent).where(RacingEvent.id == event_id))).scalar_one_or_none()
+    if evt is None:
+        raise HTTPException(status_code=404, detail="Racing event not found.")
+    for k in ("title", "championship_name", "simulator", "track_name", "car_class", "status", "max_entries", "briefing_markdown", "is_featured"):
+        if k in payload:
+            setattr(evt, k, payload[k])
+    _audit(
+        db,
+        actor=current_user,
+        action="admin.racing.event.update",
+        resource_type="racing_event",
+        resource_id=evt.id,
+        request=request,
+        metadata={"status": evt.status},
+    )
+    await db.commit()
+    return {"id": evt.id, "status": evt.status}
+
+
+@router.post("/racing/events/{event_id}/results", status_code=status.HTTP_201_CREATED)
+async def admin_record_verified_race_result(
+    event_id: str,
+    payload: RaceResultCreateRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles("owner", "admin", "steward")),
+):
+    evt = (await db.execute(select(RacingEvent).where(RacingEvent.id == event_id))).scalar_one_or_none()
+    if evt is None:
+        raise HTTPException(status_code=404, detail="Racing event not found.")
+    res = RaceResult(
+        event_id=evt.id,
+        driver_id=payload.driver_id,
+        position=payload.position,
+        laps_completed=payload.laps_completed,
+        points_awarded=payload.points_awarded,
+        status_flag=payload.status_flag,
+        verified_by_user_id=current_user.id,
+    )
+    db.add(res)
+    await db.flush()
+    _audit(
+        db,
+        actor=current_user,
+        action="admin.racing.result.record",
+        resource_type="race_result",
+        resource_id=res.id,
+        request=request,
+        metadata={"event_id": evt.id, "position": res.position},
+    )
+    await db.commit()
+    return {"id": res.id, "position": res.position}
+
+
+# ---------------------------------------------------------------------------
+# 3. Newsroom CRUD (Draft / Scheduled / Published / Archived)
+# ---------------------------------------------------------------------------
+class NewsArticleCreateRequest(BaseModel):
+    title: str = Field(min_length=3, max_length=220)
+    slug: str | None = Field(default=None, max_length=160)
+    excerpt: str = Field(default="", max_length=400)
+    body_markdown: str = Field(default="", max_length=50_000)
+    category: str = Field(default="ASRT Announcements", max_length=64)
+    cover_image_url: str = Field(default="", max_length=512)
+    status: str = Field(default="draft", pattern=r"^(draft|scheduled|published|archived)$")
+    scheduled_publish_at: datetime | None = None
+    is_featured: bool = False
+
+
+@router.get("/news")
+async def admin_list_news(
+    db: AsyncSession = Depends(get_db),
+    _u: User = Depends(require_roles("owner", "admin", "editor")),
+):
+    rows = (
+        await db.execute(select(NewsArticle).order_by(NewsArticle.created_at.desc()).limit(100))
+    ).scalars().all()
+    return [
+        {
+            "id": n.id,
+            "slug": n.slug,
+            "title": n.title,
+            "excerpt": n.excerpt,
+            "body_markdown": n.body_markdown,
+            "category": n.category,
+            "cover_image_url": n.cover_image_url,
+            "status": n.status,
+            "is_featured": n.is_featured,
+            "published_at": n.published_at.isoformat() if n.published_at else None,
+            "scheduled_publish_at": n.scheduled_publish_at.isoformat() if n.scheduled_publish_at else None,
+        }
+        for n in rows
+    ]
+
+
+@router.post("/news", status_code=status.HTTP_201_CREATED)
+async def admin_create_news(
+    payload: NewsArticleCreateRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles("owner", "admin", "editor")),
+):
+    slug = make_slug(payload.slug or payload.title)
+    dup = (await db.execute(select(NewsArticle.id).where(NewsArticle.slug == slug))).scalar_one_or_none()
+    if dup:
+        raise HTTPException(status_code=409, detail=f"News slug '{slug}' already exists.")
+    art = NewsArticle(
+        slug=slug,
+        title=payload.title.strip(),
+        excerpt=payload.excerpt.strip(),
+        body_markdown=payload.body_markdown,
+        category=payload.category.strip(),
+        cover_image_url=payload.cover_image_url.strip(),
+        status=payload.status,
+        scheduled_publish_at=payload.scheduled_publish_at,
+        published_at=datetime.now(timezone.utc) if payload.status == "published" else None,
+        is_featured=payload.is_featured,
+        author_user_id=current_user.id,
+    )
+    db.add(art)
+    await db.flush()
+    _audit(
+        db,
+        actor=current_user,
+        action="admin.news.create",
+        resource_type="news_article",
+        resource_id=art.id,
+        request=request,
+        metadata={"slug": art.slug, "status": art.status},
+    )
+    await db.commit()
+    return {"id": art.id, "slug": art.slug, "status": art.status}
+
+
+@router.patch("/news/{article_id}")
+async def admin_update_news(
+    article_id: str,
+    payload: dict[str, Any],
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles("owner", "admin", "editor")),
+):
+    art = (await db.execute(select(NewsArticle).where(NewsArticle.id == article_id))).scalar_one_or_none()
+    if art is None:
+        raise HTTPException(status_code=404, detail="News article not found.")
+    for k in ("title", "excerpt", "body_markdown", "category", "cover_image_url", "status", "is_featured"):
+        if k in payload:
+            setattr(art, k, payload[k])
+    if art.status == "published" and art.published_at is None:
+        art.published_at = datetime.now(timezone.utc)
+    _audit(
+        db,
+        actor=current_user,
+        action="admin.news.update",
+        resource_type="news_article",
+        resource_id=art.id,
+        request=request,
+        metadata={"status": art.status},
+    )
+    await db.commit()
+    return {"id": art.id, "status": art.status}
+
+
+@router.delete("/news/{article_id}")
+async def admin_delete_news(
+    article_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles("owner", "admin")),
+):
+    art = (await db.execute(select(NewsArticle).where(NewsArticle.id == article_id))).scalar_one_or_none()
+    if art is None:
+        raise HTTPException(status_code=404, detail="News article not found.")
+    await db.delete(art)
+    _audit(
+        db,
+        actor=current_user,
+        action="admin.news.delete",
+        resource_type="news_article",
+        resource_id=article_id,
+        request=request,
+    )
+    await db.commit()
+    return {"status": "deleted", "id": article_id}
+
+
+# ---------------------------------------------------------------------------
+# 4. Contact Enquiries Management
+# ---------------------------------------------------------------------------
+@router.get("/enquiries")
+async def admin_list_enquiries(
+    status_filter: str | None = Query(default=None, alias="status"),
+    db: AsyncSession = Depends(get_db),
+    _u: User = Depends(require_roles("owner", "admin")),
+):
+    query = select(ContactEnquiry).order_by(ContactEnquiry.created_at.desc())
+    if status_filter:
+        query = query.where(ContactEnquiry.status == status_filter)
+    rows = (await db.execute(query.limit(200))).scalars().all()
+    return [
+        {
+            "id": e.id,
+            "enquiry_type": e.enquiry_type,
+            "sender_name": e.sender_name,
+            "sender_email": e.sender_email,
+            "organization": e.organization,
+            "discord_handle": e.discord_handle,
+            "subject": e.subject,
+            "message": e.message,
+            "status": e.status,
+            "created_at": e.created_at.isoformat(),
+        }
+        for e in rows
+    ]
+
+
+@router.patch("/enquiries/{enquiry_id}")
+async def admin_update_enquiry_status(
+    enquiry_id: str,
+    payload: dict[str, str],
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles("owner", "admin")),
+):
+    enq = (await db.execute(select(ContactEnquiry).where(ContactEnquiry.id == enquiry_id))).scalar_one_or_none()
+    if enq is None:
+        raise HTTPException(status_code=404, detail="Enquiry not found.")
+    new_status = payload.get("status", "")
+    if new_status not in ("new", "reviewed", "replied", "archived"):
+        raise HTTPException(status_code=400, detail="Invalid enquiry status.")
+    enq.status = new_status
+    _audit(
+        db,
+        actor=current_user,
+        action="admin.enquiry.status",
+        resource_type="contact_enquiry",
+        resource_id=enq.id,
+        request=request,
+        metadata={"status": new_status},
+    )
+    await db.commit()
+    return {"id": enq.id, "status": enq.status}
+
+
+# ---------------------------------------------------------------------------
+# 5. Media Library (Magic-Byte Validated, Originals Preserved)
+# ---------------------------------------------------------------------------
+@router.get("/media")
+async def admin_list_media(
+    db: AsyncSession = Depends(get_db),
+    _u: User = Depends(require_roles("owner", "admin", "editor")),
+):
+    rows = (
+        await db.execute(select(MediaAsset).order_by(MediaAsset.created_at.desc()).limit(100))
+    ).scalars().all()
+    return [
+        {
+            "id": m.id,
+            "filename": m.filename,
+            "original_filename": m.original_filename,
+            "mime_type": m.mime_type,
+            "byte_size": m.byte_size,
+            "public_url": m.public_url,
+            "folder": m.folder,
+            "alt_text": m.alt_text,
+            "created_at": m.created_at.isoformat(),
+        }
+        for m in rows
+    ]
+
+
+@router.post("/media/upload", status_code=status.HTTP_201_CREATED)
+async def admin_upload_media(
+    request: Request,
+    file: UploadFile = File(...),
+    folder: str = Query(default="cms"),
+    alt_text: str = Query(default=""),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles("owner", "admin", "editor")),
+):
+    content = await file.read()
+    safe_name, _ext = validate_upload(
+        filename=file.filename or "upload.png",
+        content_type=file.content_type or "",
+        content=content,
+        allow_video=True,
+    )
+    safe_folder = re.sub(r"[^a-z0-9_-]+", "", folder.lower())[:32] or "cms"
+    settings = get_settings()
+    target_dir = Path(settings.media_local_root) / safe_folder
+    target_dir.mkdir(parents=True, exist_ok=True)
+    target = target_dir / safe_name
+    target.write_bytes(content)
+
+    public_url = f"/api/v1/public/media/{safe_folder}/{safe_name}"
+    asset = MediaAsset(
+        filename=safe_name,
+        original_filename=Path(file.filename or safe_name).name[:255],
+        mime_type=(file.content_type or "application/octet-stream")[:100],
+        byte_size=len(content),
+        storage_path=str(target),
+        public_url=public_url,
+        folder=safe_folder,
+        alt_text=alt_text[:255],
+        is_original_preserved=True,
+        uploaded_by_user_id=current_user.id,
+    )
+    db.add(asset)
+    await db.flush()
+    _audit(
+        db,
+        actor=current_user,
+        action="admin.media.upload",
+        resource_type="media_asset",
+        resource_id=asset.id,
+        request=request,
+        metadata={"filename": safe_name, "bytes": len(content)},
+    )
+    await db.commit()
+    return {"id": asset.id, "public_url": public_url, "original_filename": asset.original_filename}
+
+
+@router.get("/cms/pages/{slug}/versions")
+async def admin_list_page_versions(
+    slug: str,
+    db: AsyncSession = Depends(get_db),
+    _u: User = Depends(require_roles("owner", "admin", "editor")),
+):
+    page = (await db.execute(select(SitePage).where(SitePage.slug == slug))).scalar_one_or_none()
+    if page is None:
+        raise HTTPException(status_code=404, detail="Page not found.")
+    versions = (
+        await db.execute(
+            select(PageVersion)
+            .where(PageVersion.page_id == page.id)
+            .order_by(PageVersion.version_number.desc())
+            .limit(20)
+        )
+    ).scalars().all()
+    return [
+        {
+            "id": v.id,
+            "version_number": v.version_number,
+            "change_summary": v.change_summary,
+            "created_at": v.created_at.isoformat(),
+        }
+        for v in versions
+    ]
+
+
+@router.post("/cms/pages/{slug}/rollback/{version_number}")
+async def admin_rollback_page_version(
+    slug: str,
+    version_number: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles("owner", "admin")),
+):
+    page = (
+        await db.execute(
+            select(SitePage).options(selectinload(SitePage.sections)).where(SitePage.slug == slug)
+        )
+    ).scalar_one_or_none()
+    if page is None:
+        raise HTTPException(status_code=404, detail="Page not found.")
+    ver = (
+        await db.execute(
+            select(PageVersion).where(
+                PageVersion.page_id == page.id, PageVersion.version_number == version_number
+            )
+        )
+    ).scalar_one_or_none()
+    if ver is None:
+        raise HTTPException(status_code=404, detail="Version snapshot not found.")
+
+    snap_by_key = {s["section_key"]: s for s in (ver.snapshot_json or {}).get("sections", [])}
+    for sec in page.sections:
+        snap = snap_by_key.get(sec.section_key)
+        if snap:
+            sec.title = snap.get("title", sec.title)
+            sec.sort_order = snap.get("sort_order", sec.sort_order)
+            sec.is_visible = snap.get("is_visible", sec.is_visible)
+            sec.content_json = snap.get("content_json", sec.content_json)
+
+    _audit(
+        db,
+        actor=current_user,
+        action="cms.page.rollback",
+        resource_type="site_page",
+        resource_id=page.id,
+        request=request,
+        metadata={"slug": slug, "rolled_back_to_version": version_number},
+    )
+    await db.commit()
+    return {"status": "rolled_back", "version_number": version_number}
+
+
+# ---------------------------------------------------------------------------
+# 6. Staff & Granular Permissions (Strict Owner Lock-Out Protection!)
+# ---------------------------------------------------------------------------
+class StaffInviteRequest(BaseModel):
+    email: EmailStr
+    display_name: str = Field(min_length=2, max_length=120)
+    password: str = Field(min_length=10, max_length=128)
+    role: str = Field(pattern=r"^(admin|editor|steward)$")
+    permissions: list[str] = Field(default_factory=list)
+
+
+class StaffUpdateRequest(BaseModel):
+    role: str | None = Field(default=None, pattern=r"^(admin|editor|steward|driver)$")
+    permissions: list[str] | None = None
+    is_active: bool | None = None
+
+
+@router.get("/staff")
+async def admin_list_staff(
+    db: AsyncSession = Depends(get_db),
+    _u: User = Depends(require_roles("owner", "admin")),
+):
+    rows = (
+        await db.execute(
+            select(User)
+            .where(User.role.in_(["owner", "admin", "editor", "steward"]))
+            .order_by(User.created_at.asc())
+        )
+    ).scalars().all()
+    return {
+        "available_permissions": ALL_STAFF_PERMISSIONS,
+        "staff": [
+            {
+                "id": u.id,
+                "email": u.email,
+                "display_name": u.display_name,
+                "role": u.role,
+                "permissions": u.permissions_json or [],
+                "is_active": u.is_active,
+                "last_login_at": u.last_login_at.isoformat() if u.last_login_at else None,
+            }
+            for u in rows
+        ],
+    }
+
+
+@router.post("/staff/invite", status_code=status.HTTP_201_CREATED)
+async def owner_invite_staff(
+    payload: StaffInviteRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles("owner")),
+):
+    """Only the Owner can invite new staff members with granular permissions."""
+    email_norm = payload.email.lower().strip()
+    dup = (await db.execute(select(User.id).where(User.email == email_norm))).scalar_one_or_none()
+    if dup:
+        raise HTTPException(status_code=409, detail="A user with this email already exists.")
+    valid_perms = [p for p in payload.permissions if p in ALL_STAFF_PERMISSIONS]
+    staff = User(
+        email=email_norm,
+        password_hash=hash_password(payload.password),
+        display_name=payload.display_name.strip(),
+        role=payload.role,
+        permissions_json=valid_perms,
+        invited_by_user_id=current_user.id,
+        is_active=True,
+    )
+    db.add(staff)
+    await db.flush()
+    _audit(
+        db,
+        actor=current_user,
+        action="owner.staff.invite",
+        resource_type="user",
+        resource_id=staff.id,
+        request=request,
+        metadata={"role": staff.role, "permissions": valid_perms},
+    )
+    await db.commit()
+    return {"id": staff.id, "role": staff.role, "permissions": valid_perms}
+
+
+@router.patch("/staff/{user_id}")
+async def admin_update_staff(
+    user_id: str,
+    payload: StaffUpdateRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles("owner", "admin")),
+):
+    """Strictly protects Owner accounts: NO admin can ever demote, alter, or deactivate an Owner."""
+    target = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+    if target is None:
+        raise HTTPException(status_code=404, detail="Staff user not found.")
+    if target.role == "owner":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Owner accounts are permanently protected and cannot be demoted or locked out.",
+        )
+    if payload.role is not None:
+        target.role = payload.role
+    if payload.permissions is not None:
+        target.permissions_json = [p for p in payload.permissions if p in ALL_STAFF_PERMISSIONS]
+    if payload.is_active is not None:
+        target.is_active = payload.is_active
+    _audit(
+        db,
+        actor=current_user,
+        action="admin.staff.update",
+        resource_type="user",
+        resource_id=target.id,
+        request=request,
+        metadata={"role": target.role, "is_active": target.is_active},
+    )
+    await db.commit()
+    return {"id": target.id, "role": target.role, "is_active": target.is_active}
+
+
+# ---------------------------------------------------------------------------
+# 7. ARC Service Tokens, Webhooks & System Health / Backups Overview
+# ---------------------------------------------------------------------------
+@router.get("/system/health")
+async def admin_system_health_and_integrations(
+    db: AsyncSession = Depends(get_db),
+    _u: User = Depends(require_roles("owner", "admin")),
+):
+    settings = get_settings()
+    tokens = (
+        await db.execute(select(ApiServiceToken).order_by(ApiServiceToken.created_at.desc()))
+    ).scalars().all()
+    webhooks = (
+        await db.execute(select(WebhookEndpoint).order_by(WebhookEndpoint.created_at.desc()))
+    ).scalars().all()
+    media_count = (await db.execute(select(func.count(MediaAsset.id)))).scalar_one() or 0
+    return {
+        "environment": settings.asrt_env,
+        "database_mode": "sqlite-local-dev" if settings.is_sqlite else "postgresql",
+        "providers": {
+            "steam_openid": True,
+            "steam_web_api_key_set": bool(settings.steam_web_api_key),
+            "discord_oauth_configured": bool(settings.discord_client_id and settings.discord_client_secret),
+            "iracing_oauth_configured": bool(settings.iracing_client_id),
+        },
+        "media_assets_count": int(media_count),
+        "arc_service_tokens": [
+            {
+                "id": t.id,
+                "name": t.name,
+                "service_type": t.service_type,
+                "token_prefix": t.token_prefix,
+                "scopes": t.scopes_json or [],
+                "is_active": t.is_active,
+                "last_used_at": t.last_used_at.isoformat() if t.last_used_at else None,
+            }
+            for t in tokens
+        ],
+        "webhooks": [
+            {
+                "id": w.id,
+                "name": w.name,
+                "target_url": w.target_url,
+                "subscribed_events": w.subscribed_events_json or [],
+                "is_active": w.is_active,
+            }
+            for w in webhooks
+        ],
+        "backup_note": (
+            "Local dev database is stored at apps/api/asrt_dev.db. Production automated "
+            "PostgreSQL backup & restore scripts are ready in infra/scripts/backup.sh and restore-verify.sh."
+        ),
+    }

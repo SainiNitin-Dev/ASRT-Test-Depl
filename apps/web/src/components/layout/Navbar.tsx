@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import React, { useEffect, useRef, useState } from "react";
-import { ChevronDown, LogIn, Menu, Shield, UserCheck, X } from "lucide-react";
+import { ChevronDown, LogIn, Menu, Shield, ShoppingBag, UserCheck, X } from "lucide-react";
 
+import { PublicSignInModal } from "@/components/layout/PublicSignInModal";
 import { AsrtBrandMark } from "@/components/ui/AsrtBrandMark";
+import { PitShopBrandMark } from "@/components/ui/PitShopBrandMark";
 import { driverApi } from "@/lib/driver-api";
 import type { BrandSettings, NavigationItem } from "@/types/platform";
 
@@ -20,9 +22,11 @@ export function Navbar({ brand, navigation }: NavbarProps) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [partnersOpen, setPartnersOpen] = useState(false);
+  const [signInOpen, setSignInOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [signedInDriver, setSignedInDriver] = useState<string | null>(null);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
+  const isPitShopRoute = pathname.startsWith("/pit-shop") || pathname.startsWith("/pit-stop");
 
   useEffect(() => {
     driverApi
@@ -106,6 +110,7 @@ export function Navbar({ brand, navigation }: NavbarProps) {
   const discordExternal = Boolean(brand.discord_invite_url);
 
   return (
+    <>
     <header
       className={`sticky top-0 z-50 border-b transition-all duration-200 ${
         scrolled
@@ -222,37 +227,52 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                 key={item.id}
                 href={item.href}
                 aria-current={active ? "page" : undefined}
-                className={`relative px-3 py-2 font-mono text-xs uppercase tracking-[0.14em] transition-colors ${
+                className={`relative px-2.5 py-2 font-mono text-xs uppercase tracking-[0.13em] transition-colors ${
                   active ? "text-white" : "text-asrt-muted hover:text-asrt-text"
                 }`}
               >
                 {item.label}
                 {active && (
-                  <span className="absolute inset-x-3 -bottom-[1px] h-[2px] bg-asrt-accent" />
+                  <span className="absolute inset-x-2.5 -bottom-[1px] h-[2px] bg-asrt-accent" />
                 )}
               </Link>
             );
           })}
+
+          {/* Distinct Destination: ASRT.co PIT SHOP */}
+          <Link
+            href="/pit-shop"
+            aria-current={isPitShopRoute ? "page" : undefined}
+            className={`ml-2 inline-flex items-center gap-2 border px-3 py-1.5 transition-colors ${
+              isPitShopRoute
+                ? "border-asrt-accent bg-asrt-accent/20"
+                : "border-white/15 bg-white/[0.03] hover:border-asrt-accent/70"
+            }`}
+          >
+            <ShoppingBag className="h-3.5 w-3.5 text-asrt-accent" />
+            <PitShopBrandMark size="nav" />
+          </Link>
         </nav>
 
         {/* Action Cluster: Driver Sign-In (Steam) / Driver Portal + Join Discord + Owner Admin */}
-        <div className="hidden items-center gap-2.5 lg:flex">
+        <div className="hidden items-center gap-2 lg:flex">
           {signedInDriver ? (
             <Link
               href="/drivers/portal"
-              className="inline-flex items-center gap-1.5 border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 font-mono text-[11px] uppercase tracking-[0.14em] text-emerald-200 transition-colors hover:border-emerald-400 hover:text-white"
+              className="inline-flex items-center gap-1.5 border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 font-mono text-[11px] uppercase tracking-[0.12em] text-emerald-200 transition-colors hover:border-emerald-400 hover:text-white"
             >
               <UserCheck className="h-3.5 w-3.5 text-emerald-400" />
-              <span>Driver Portal</span>
+              <span>Portal</span>
             </Link>
           ) : (
-            <Link
-              href="/drivers#steam-login"
-              className="inline-flex items-center gap-1.5 border border-white/15 bg-white/[0.03] px-3.5 py-2 font-mono text-[11px] uppercase tracking-[0.14em] text-asrt-text transition-colors hover:border-white/35 hover:bg-white/[0.08]"
+            <button
+              type="button"
+              onClick={() => setSignInOpen(true)}
+              className="inline-flex items-center gap-1.5 border border-white/15 bg-white/[0.03] px-3 py-2 font-mono text-[11px] uppercase tracking-[0.12em] text-asrt-text transition-colors hover:border-white/35 hover:bg-white/[0.08]"
             >
               <LogIn className="h-3.5 w-3.5 text-asrt-accent" />
-              <span>Driver Sign In</span>
-            </Link>
+              <span>Sign In</span>
+            </button>
           )}
 
           {discordExternal ? (
@@ -299,7 +319,9 @@ export function Navbar({ brand, navigation }: NavbarProps) {
       {mobileOpen && (
         <div className="border-t border-white/10 bg-asrt-surface px-4 pb-6 pt-4 lg:hidden">
           <nav aria-label="Mobile navigation" className="flex flex-col gap-1">
-            {visibleNav.map((item) => {
+            {visibleNav
+              .filter((item) => item.href !== "/pit-stop" && item.href !== "/pit-shop")
+              .map((item) => {
               const active = pathname === item.href;
               return (
                 <Link
@@ -317,17 +339,45 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                 </Link>
               );
             })}
+            <Link
+              href="/pit-shop"
+              onClick={() => setMobileOpen(false)}
+              className={`mt-2 flex items-center justify-between border px-3 py-2.5 ${
+                isPitShopRoute
+                  ? "border-asrt-accent bg-asrt-accent/15"
+                  : "border-white/15 bg-black/40"
+              }`}
+            >
+              <PitShopBrandMark size="nav" />
+              <span className="font-mono text-[10px] uppercase tracking-wider text-asrt-accent">
+                India Marketplace →
+              </span>
+            </Link>
           </nav>
 
           <div className="mt-5 grid grid-cols-2 gap-3 border-t border-white/10 pt-5">
-            <Link
-              href="/drivers#steam-login"
-              onClick={() => setMobileOpen(false)}
-              className="inline-flex items-center justify-center gap-2 border border-white/15 bg-white/[0.03] px-3 py-3 font-mono text-xs uppercase tracking-wider text-white"
-            >
-              <LogIn className="h-3.5 w-3.5 text-asrt-accent" />
-              <span>Driver Sign In</span>
-            </Link>
+            {signedInDriver ? (
+              <Link
+                href="/drivers/portal"
+                onClick={() => setMobileOpen(false)}
+                className="inline-flex items-center justify-center gap-2 border border-emerald-500/40 bg-emerald-500/10 px-3 py-3 font-mono text-xs uppercase tracking-wider text-emerald-200"
+              >
+                <UserCheck className="h-3.5 w-3.5 text-emerald-400" />
+                <span>Driver Portal</span>
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  setSignInOpen(true);
+                }}
+                className="inline-flex items-center justify-center gap-2 border border-white/15 bg-white/[0.03] px-3 py-3 font-mono text-xs uppercase tracking-wider text-white"
+              >
+                <LogIn className="h-3.5 w-3.5 text-asrt-accent" />
+                <span>Driver Sign In</span>
+              </button>
+            )}
             {discordExternal ? (
               <a
                 href={discordHref}
@@ -361,5 +411,12 @@ export function Navbar({ brand, navigation }: NavbarProps) {
         </div>
       )}
     </header>
+    <PublicSignInModal
+      open={signInOpen}
+      onClose={() => setSignInOpen(false)}
+      discordHref={discordHref}
+      discordExternal={discordExternal}
+    />
+    </>
   );
 }

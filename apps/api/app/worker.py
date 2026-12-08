@@ -18,6 +18,7 @@ from app.core.config import get_settings
 from app.core.database import AsyncSessionLocal
 from app.models.cms import SitePage
 from app.models.content import NewsArticle
+from app.services.email_service import run_due_email_campaigns_pass
 from app.services.sim_sync import run_staggered_simulator_sync_pass
 
 logging.basicConfig(
@@ -78,6 +79,9 @@ async def worker_loop(interval_seconds: int = 60) -> None:
                 synced = await run_staggered_simulator_sync_pass(db, batch_size=5)
                 if synced:
                     logger.info("Staggered Steam simulator sync refreshed %d driver(s).", synced)
+                dispatched = await run_due_email_campaigns_pass(db)
+                if dispatched:
+                    logger.info("Dispatched %d scheduled email campaign(s).", dispatched)
         except Exception:
             logger.exception("Error during background worker cycle.")
         await asyncio.sleep(interval_seconds)

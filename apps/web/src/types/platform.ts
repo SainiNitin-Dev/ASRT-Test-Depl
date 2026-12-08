@@ -97,6 +97,9 @@ export interface DriverCard {
   sim_shepherd_role: string | null;
   steam_verified: boolean;
   discord_linked: boolean;
+  discord_user_id?: string | null;
+  discord_username?: string | null;
+  discord_server_member_verified?: boolean;
   simulators: DriverSimulator[];
 }
 

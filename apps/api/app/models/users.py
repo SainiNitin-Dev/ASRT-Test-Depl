@@ -15,6 +15,10 @@ class User(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     display_name: Mapped[str] = mapped_column(String(120), nullable=False)
     # owner | admin | editor | steward | driver
     role: Mapped[str] = mapped_column(String(32), default="driver", nullable=False, index=True)
+    permissions_json: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    invited_by_user_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 

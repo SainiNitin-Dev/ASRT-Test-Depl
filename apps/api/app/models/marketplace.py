@@ -129,6 +129,7 @@ class RetailerOffer(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     availability_status: Mapped[str] = mapped_column(
         String(32), default="check_retailer", nullable=False, index=True
     )
+    shipping_info: Mapped[str] = mapped_column(String(240), default="", nullable=False)
     retailer_product_url: Mapped[str] = mapped_column(String(512), nullable=False)
     affiliate_url: Mapped[str] = mapped_column(String(512), default="", nullable=False)
     is_affiliate_approved: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 
 import { MotorsportButton } from "@/components/ui/MotorsportButton";
-import { SectionHeader } from "@/components/ui/SectionHeader";
+import { PitShopBrandMark } from "@/components/ui/PitShopBrandMark";
 import { sectionReveal, staggerContainer, staggerItem } from "@/lib/motion";
 import type { PageSection, PitStopDealCard } from "@/types/platform";
 
@@ -59,18 +59,29 @@ export function PitStopPreviewSection({
           whileInView="visible"
           viewport={{ once: true, amount: 0.05 }}
         >
-          <SectionHeader
-            sector={sectorLabel}
-            eyebrow={c.eyebrow || "INDIA SIM-RACING HARDWARE"}
-            heading={c.heading || "ASRT PIT STOP"}
-            description={c.description}
-            action={
-              <MotorsportButton href={c.cta?.href || "/pit-stop"} variant="secondary">
-                <span>{c.cta?.label || "Open ASRT Pit Stop"}</span>
+          <div className="mb-10 flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+            <div>
+              <div className="mb-4 inline-flex items-center gap-3 font-mono text-xs uppercase tracking-[0.22em] text-asrt-muted">
+                <span className="text-asrt-accent">SEC {sectorLabel}</span>
+                <span className="h-px w-6 bg-white/15" />
+                <span>{c.eyebrow || "INDIA SIM-RACING MARKETPLACE"}</span>
+              </div>
+              <div>
+                <PitShopBrandMark size="section" />
+              </div>
+              {c.description && (
+                <p className="mt-4 max-w-2xl text-sm leading-relaxed text-asrt-muted sm:text-base">
+                  {c.description}
+                </p>
+              )}
+            </div>
+            <div className="max-w-full lg:shrink-0">
+              <MotorsportButton href="/pit-shop" variant="secondary">
+                <span>Visit ASRT.co Pit Shop</span>
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
               </MotorsportButton>
-            }
-          />
+            </div>
+          </div>
         </motion.div>
 
         {/* All 10 Supported Indian Hardware Categories (including 3D-Printed Products) */}

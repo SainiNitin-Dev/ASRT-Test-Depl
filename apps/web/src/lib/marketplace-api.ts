@@ -11,6 +11,7 @@ export interface PitStopOfferItem {
   mrp_inr: number | null;
   currency: string;
   availability_status: string;
+  shipping_info?: string;
   is_affiliate_approved: boolean;
   link_disclosure: string;
   redirect_url: string;

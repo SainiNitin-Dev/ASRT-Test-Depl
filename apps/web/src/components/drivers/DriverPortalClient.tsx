@@ -31,6 +31,7 @@ import {
 
 import {
   driverApi,
+  getDiscordLinkStartUrl,
   resolveApiMediaUrl,
   type DriverDashboardPayload,
 } from "@/lib/driver-api";
@@ -687,30 +688,48 @@ export function DriverPortalClient() {
                       <div>
                         <p className="font-display text-2xl font-bold uppercase text-white">Discord</p>
                         <p className="mt-1 text-xs text-asrt-muted">
-                          {dash.connected_accounts.discord.discord_username
-                            ? `Handle on file: ${dash.connected_accounts.discord.discord_username}`
+                          {dash.connected_accounts.discord.connected
+                            ? `Linked via OAuth: @${dash.connected_accounts.discord.discord_username} (ID: ${dash.connected_accounts.discord.discord_user_id})`
+                            : dash.connected_accounts.discord.discord_username
+                            ? `Handle on file: ${dash.connected_accounts.discord.discord_username} (not OAuth-linked yet)`
                             : "No Discord account linked yet."}
                         </p>
+                        <p className="mt-1 font-mono text-[10px] uppercase text-indigo-300">
+                          {dash.connected_accounts.discord.discord_server_member_verified
+                            ? "ASRT Discord Server Membership: VERIFIED (Badge Active)"
+                            : "ASRT Discord Server Membership: Not yet verified by ARC bot (linking Discord alone does not grant the Member badge)"}
+                        </p>
                       </div>
-                      {dash.connected_accounts.discord.discord_username ? (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await driverApi.unlinkDiscord();
-                            await loadDashboard();
-                            notify("success", "Discord details unlinked.");
-                          }}
-                          className="border border-white/20 px-3 py-1.5 font-mono text-xs uppercase text-asrt-muted hover:text-white"
-                        >
-                          Unlink
-                        </button>
-                      ) : (
-                        <span className="border border-white/15 px-2.5 py-1 font-mono text-[10px] uppercase text-asrt-muted">
-                          {dash.connected_accounts.discord.oauth_configured
-                            ? "OAuth Ready"
-                            : "Configure Discord OAuth in .env"}
-                        </span>
-                      )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        {dash.connected_accounts.discord.oauth_configured ? (
+                          <a
+                            href={getDiscordLinkStartUrl()}
+                            className="border border-indigo-400/50 bg-indigo-500/20 px-3 py-1.5 font-mono text-xs uppercase text-white hover:bg-indigo-500/35"
+                          >
+                            {dash.connected_accounts.discord.connected
+                              ? "Relink Discord OAuth"
+                              : "Link Discord (OAuth)"}
+                          </a>
+                        ) : (
+                          <span className="border border-white/15 px-2.5 py-1 font-mono text-[10px] uppercase text-asrt-muted">
+                            Add DISCORD_CLIENT_ID/SECRET in .env to enable OAuth
+                          </span>
+                        )}
+                        {(dash.connected_accounts.discord.connected ||
+                          dash.connected_accounts.discord.discord_username) && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await driverApi.unlinkDiscord();
+                              await loadDashboard();
+                              notify("success", "Discord details unlinked.");
+                            }}
+                            className="border border-white/20 px-3 py-1.5 font-mono text-xs uppercase text-asrt-muted hover:text-white"
+                          >
+                            Unlink
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>

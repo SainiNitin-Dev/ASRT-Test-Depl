@@ -23,6 +23,7 @@ import {
   UserX,
 } from "lucide-react";
 
+import { DiscordConnectActions } from "@/components/drivers/DiscordConnectActions";
 import {
   driverApi,
   resolveApiMediaUrl,
@@ -432,6 +433,13 @@ export function DriverPublicProfileClient({ slug }: { slug: string }) {
               {driver.bio}
             </p>
           )}
+
+          <DiscordConnectActions
+            discordUserId={driver.discord_user_id}
+            discordUsername={driver.discord_username}
+            discordLinked={driver.discord_linked}
+            discordServerMemberVerified={driver.discord_server_member_verified}
+          />
 
           {showReport && (
             <form

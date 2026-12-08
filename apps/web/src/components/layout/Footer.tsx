@@ -85,8 +85,8 @@ export function Footer({ brand }: FooterProps) {
                 </Link>
               </li>
               <li>
-                <Link href="/pit-stop" className="transition-colors hover:text-white">
-                  ASRT Pit Stop
+                <Link href="/pit-shop" className="transition-colors hover:text-white">
+                  ASRT.co PIT SHOP
                 </Link>
               </li>
               <li>

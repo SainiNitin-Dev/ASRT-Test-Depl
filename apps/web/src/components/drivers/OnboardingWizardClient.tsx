@@ -24,7 +24,7 @@ import {
 
 const STEPS = [
   { num: 1, title: "Identity & Photo" },
-  { num: 2, title: "Simulators & Classes" },
+  { num: 2, title: "Simulator Reflection & Classes" },
   { num: 3, title: "Accounts & Socials" },
   { num: 4, title: "History & Achievements" },
   { num: 5, title: "Privacy & Consent" },
@@ -457,84 +457,45 @@ export function OnboardingWizardClient() {
 
           {step === 2 && (
             <div className="space-y-6">
-              <div>
-                <p className="font-mono text-xs uppercase tracking-wider text-white">
-                  Select Your Simulators (Self-Declared)
+              <div className="border border-emerald-500/30 bg-emerald-500/[0.06] p-5">
+                <p className="font-mono text-xs uppercase tracking-wider text-emerald-300">
+                  Automatic Authorised Simulator Detection (No Manual Selection Required)
                 </p>
-                <div className="mt-3 space-y-3">
-                  {Object.entries(selectedSims).map(([key, cfg]) => {
-                    const known = DEFAULT_SIMS.find((d) => d.key === key);
-                    return (
-                      <div key={key} className="border border-white/10 bg-black/40 p-4">
-                        <label className="flex items-center gap-3">
-                          <input
-                            type="checkbox"
-                            checked={cfg.enabled}
-                            onChange={(e) =>
-                              setSelectedSims((prev) => ({
-                                ...prev,
-                                [key]: { ...cfg, enabled: e.target.checked },
-                              }))
-                            }
-                            className="h-4 w-4 accent-[#E10600]"
-                          />
-                          <span className="font-display text-xl font-bold uppercase text-white">
-                            {known ? known.label : key.toUpperCase()}
-                          </span>
-                          <span className="font-mono text-[10px] uppercase text-asrt-muted">
-                            Self-Declared
-                          </span>
-                        </label>
-                        {cfg.enabled && (
-                          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                            <input
-                              type="text"
-                              value={cfg.in_game_name}
-                              onChange={(e) =>
-                                setSelectedSims((prev) => ({
-                                  ...prev,
-                                  [key]: { ...cfg, in_game_name: e.target.value },
-                                }))
-                              }
-                              placeholder="In-game Driver Name"
-                              className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white"
-                            />
-                            <input
-                              type="text"
-                              value={cfg.primary_class}
-                              onChange={(e) =>
-                                setSelectedSims((prev) => ({
-                                  ...prev,
-                                  [key]: { ...cfg, primary_class: e.target.value },
-                                }))
-                              }
-                              placeholder="Primary Class (e.g. GT3, Hypercar)"
-                              className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white"
-                            />
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Future / Additional Simulator Entry */}
-                <div className="mt-3 flex gap-2">
-                  <input
-                    type="text"
-                    value={customSimKey}
-                    onChange={(e) => setCustomSimKey(e.target.value)}
-                    placeholder="Add another simulator code (e.g. rfactor2, ams2)"
-                    className="flex-1 border border-white/15 bg-black/50 px-3 py-2 text-xs text-white"
-                  />
+                <p className="mt-2 text-sm leading-relaxed text-asrt-muted">
+                  ASRT reflects your supported simulators — <strong>ACC</strong>,{" "}
+                  <strong>Assetto Corsa</strong> (including No Hesi),{" "}
+                  <strong>Le Mans Ultimate</strong>, and Steam-linked <strong>iRacing</strong> —
+                  automatically from official Steam Web API data whenever your Steam Game Details
+                  are set to Public. You do not need to manually pick simulators to complete
+                  onboarding.
+                </p>
+                <div className="mt-4 flex flex-wrap items-center gap-3">
                   <button
                     type="button"
-                    onClick={addCustomSimulator}
-                    className="inline-flex items-center gap-1 border border-white/20 px-3 py-2 font-mono text-xs uppercase text-white hover:border-asrt-accent"
+                    onClick={async () => {
+                      setStatusMsg(null);
+                      try {
+                        const res = await driverApi.syncSteamSimulators();
+                        setStatusMsg({
+                          type: res.job.status === "synced" ? "success" : "error",
+                          text:
+                            res.job.error_message ||
+                            `Steam reflection sync complete (${res.job.games_detected} simulator(s) detected).`,
+                        });
+                      } catch (err) {
+                        setStatusMsg({
+                          type: "error",
+                          text: err instanceof Error ? err.message : "Steam sync unavailable.",
+                        });
+                      }
+                    }}
+                    className="border border-emerald-400/50 bg-emerald-500/20 px-4 py-2 font-mono text-xs font-semibold uppercase text-emerald-200 hover:bg-emerald-500/30"
                   >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>Add Sim</span>
+                    Sync Steam Simulators Now
                   </button>
+                  <span className="font-mono text-[10px] uppercase text-asrt-muted">
+                    If your Steam games are private, ASRT displays &ldquo;Private / Unavailable&rdquo; — never 0 hours.
+                  </span>
                 </div>
               </div>
 

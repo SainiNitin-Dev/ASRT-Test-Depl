@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Barlow_Condensed, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import React from "react";
 
+import { EmailSubscribePopup } from "@/components/layout/EmailSubscribePopup";
 import { Footer } from "@/components/layout/Footer";
 import { MotionConfigWrapper } from "@/components/layout/MotionConfigWrapper";
 import { Navbar } from "@/components/layout/Navbar";
@@ -71,6 +72,7 @@ export default async function RootLayout({
           <Navbar brand={b} navigation={data.navigation} />
           <main id="main-content">{children}</main>
           <Footer brand={b} />
+          <EmailSubscribePopup />
         </MotionConfigWrapper>
       </body>
     </html>
