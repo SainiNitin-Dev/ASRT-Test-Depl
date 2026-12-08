@@ -16,23 +16,59 @@ class DriverProfile(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     slug: Mapped[str] = mapped_column(String(120), unique=True, nullable=False, index=True)
     racing_name: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
     real_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    show_real_name_publicly: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     bio: Mapped[str] = mapped_column(Text, default="", nullable=False)
     country_code: Mapped[str] = mapped_column(String(8), default="", nullable=False)
     show_country_publicly: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     car_number: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
 
-    # Visibility & team membership
+    # Onboarding & Self-Declared Racing Background
+    # not_started | in_progress | completed
+    onboarding_status: Mapped[str] = mapped_column(
+        String(32), default="not_started", nullable=False, index=True
+    )
+    onboarding_step: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    experience_level: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    preferred_classes_json: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    social_links_json: Mapped[dict[str, str]] = mapped_column(JSON, default=dict, nullable=False)
+    achievements_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+
+    # Privacy, Display Consent & Admin Approval
     is_public: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
+    show_stats_publicly: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    profile_display_consent: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    stats_display_consent: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    consent_recorded_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    # pending | approved | changes_requested | rejected
+    approval_status: Mapped[str] = mapped_column(
+        String(32), default="pending", nullable=False, index=True
+    )
+    approval_notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    approved_by_user_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    # Visibility & team membership
     is_featured: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
     featured_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     is_sim_shepherd: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
     sim_shepherd_role: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
 
-    # Verified identity links (never fabricated)
+    # Verified Steam Identity & Official Public Profile Import (never fabricated)
     steam_id_64: Mapped[Optional[str]] = mapped_column(String(32), unique=True, nullable=True, index=True)
     steam_verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     steam_profile_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    steam_display_name: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    steam_avatar_url: Mapped[str] = mapped_column(String(512), default="", nullable=False)
+    steam_profile_imported_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # steam_openid | steam_web_api | simulated_local_test | ""
+    steam_import_source: Mapped[str] = mapped_column(String(64), default="", nullable=False)
 
+    # Optional Discord Link
     discord_user_id: Mapped[Optional[str]] = mapped_column(String(64), unique=True, nullable=True, index=True)
     discord_username: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     discord_linked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -55,6 +91,14 @@ class DriverProfile(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         back_populates="driver",
         cascade="all, delete-orphan",
     )
+    team_requests: Mapped[list["TeamMembershipRequest"]] = relationship(
+        back_populates="driver",
+        cascade="all, delete-orphan",
+    )
+    notifications: Mapped[list["DriverNotification"]] = relationship(
+        back_populates="driver",
+        cascade="all, delete-orphan",
+    )
 
 
 class DriverSimulatorProfile(Base, UUIDPrimaryKeyMixin, TimestampMixin):
@@ -65,7 +109,7 @@ class DriverSimulatorProfile(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     driver_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("driver_profiles.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    # acc | lmu | iracing
+    # acc | lmu | iracing | custom admin-supported simulator keys
     simulator: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     in_game_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     primary_class: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
@@ -103,3 +147,45 @@ class DriverPortraitJob(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     driver: Mapped[DriverProfile] = relationship(back_populates="portrait_jobs")
+
+
+class TeamMembershipRequest(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """Driver applications to join Sim Shepherds (reviewed by authorised admins with audit logging)."""
+
+    __tablename__ = "team_membership_requests"
+
+    driver_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("driver_profiles.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    team_name: Mapped[str] = mapped_column(String(120), default="Sim Shepherds", nullable=False)
+    requested_simulators_json: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    preferred_role: Mapped[str] = mapped_column(String(80), default="Driver", nullable=False)
+    motivation: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    # pending | approved | rejected | withdrawn
+    status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False, index=True)
+    reviewed_by_user_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    review_notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    driver: Mapped[DriverProfile] = relationship(back_populates="team_requests")
+
+
+class DriverNotification(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """In-platform notifications for drivers (onboarding, team approvals, racing, security)."""
+
+    __tablename__ = "driver_notifications"
+
+    driver_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("driver_profiles.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # system | onboarding | team | racing | security | admin
+    category: Mapped[str] = mapped_column(String(32), default="system", nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(180), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    link_href: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    is_read: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
+    read_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    driver: Mapped[DriverProfile] = relationship(back_populates="notifications")

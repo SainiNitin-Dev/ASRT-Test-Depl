@@ -1,17 +1,162 @@
 from datetime import datetime, timezone
+import re
+import secrets
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.core.security import create_access_token, verify_password
+from app.core.security import (
+    STEAM_STATE_COOKIE_NAME,
+    clear_session_cookie,
+    create_access_token,
+    create_signed_state_token,
+    get_optional_current_user,
+    set_session_cookie,
+    verify_password,
+    verify_signed_state_token,
+)
+from app.models.drivers import DriverNotification, DriverProfile
 from app.models.users import User
 from app.schemas.auth import AuthCapabilitiesResponse, LoginRequest, TokenResponse
+from app.services.steam import (
+    SteamAuthError,
+    build_steam_openid_redirect_url,
+    fetch_steam_public_profile,
+    verify_steam_openid_callback,
+)
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+
+def _make_unique_slug(base_name: str, steam_id_64: str) -> str:
+    cleaned = re.sub(r"[^a-z0-9]+", "-", base_name.lower()).strip("-")[:48]
+    suffix = steam_id_64[-6:]
+    return f"{cleaned or 'driver'}-{suffix}"
+
+
+async def _find_or_create_steam_driver(
+    db: AsyncSession,
+    *,
+    steam_id_64: str,
+    profile_url: str,
+    display_name: str,
+    avatar_url: str,
+    country_code: str,
+    import_source: str,
+) -> tuple[User, DriverProfile, bool]:
+    """
+    Atomically finds an existing verified Steam driver (preventing duplicates)
+    or creates a new User + DriverProfile on first login.
+    Returns (user, driver_profile, is_new_account).
+    """
+    now = datetime.now(timezone.utc)
+    existing_res = await db.execute(
+        select(DriverProfile).where(DriverProfile.steam_id_64 == steam_id_64)
+    )
+    driver = existing_res.scalar_one_or_none()
+
+    if driver is not None:
+        # Recognise existing account & refresh permitted Steam public fields without overwriting user edits
+        driver.steam_verified_at = driver.steam_verified_at or now
+        driver.steam_profile_url = profile_url or driver.steam_profile_url
+        if display_name:
+            driver.steam_display_name = display_name
+        if avatar_url:
+            driver.steam_avatar_url = avatar_url
+        if import_source:
+            driver.steam_import_source = import_source
+            driver.steam_profile_imported_at = now
+
+        user: User | None = None
+        if driver.user_id:
+            user = (
+                await db.execute(select(User).where(User.id == driver.user_id))
+            ).scalar_one_or_none()
+        if user is None:
+            user = User(
+                display_name=driver.racing_name,
+                role="driver",
+                is_active=True,
+                last_login_at=now,
+            )
+            db.add(user)
+            await db.flush()
+            driver.user_id = user.id
+        else:
+            if not user.is_active:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="This ASRT account has been deactivated.",
+                )
+            user.last_login_at = now
+
+        await db.commit()
+        await db.refresh(user)
+        await db.refresh(driver)
+        return user, driver, False
+
+    # First-time Steam login: create User + DriverProfile automatically
+    initial_name = display_name or f"Driver {steam_id_64[-4:]}"
+    user = User(
+        display_name=initial_name,
+        role="driver",
+        is_active=True,
+        last_login_at=now,
+    )
+    db.add(user)
+    await db.flush()
+
+    base_slug = _make_unique_slug(initial_name, steam_id_64)
+    slug_exists = (
+        await db.execute(select(DriverProfile.id).where(DriverProfile.slug == base_slug))
+    ).scalar_one_or_none()
+    slug = f"{base_slug}-{secrets.token_hex(2)}" if slug_exists else base_slug
+
+    driver = DriverProfile(
+        user_id=user.id,
+        slug=slug,
+        racing_name=initial_name,
+        country_code=country_code,
+        show_country_publicly=False,
+        is_public=False,
+        onboarding_status="in_progress",
+        onboarding_step=1,
+        approval_status="pending",
+        steam_id_64=steam_id_64,
+        steam_verified_at=now,
+        steam_profile_url=profile_url,
+        steam_display_name=display_name,
+        steam_avatar_url=avatar_url,
+        steam_profile_imported_at=now,
+        steam_import_source=import_source,
+        avatar_url=avatar_url,
+    )
+    db.add(driver)
+    await db.flush()
+
+    db.add(
+        DriverNotification(
+            driver_id=driver.id,
+            category="onboarding",
+            title="Welcome to ASRT — Complete Your Driver Profile",
+            message=(
+                "Your Steam account ownership has been verified. Complete your driver onboarding "
+                "wizard whenever you are ready to select simulators, configure privacy controls, "
+                "and apply for public grid listing."
+            ),
+            link_href="/drivers/onboarding",
+        )
+    )
+    await db.commit()
+    await db.refresh(user)
+    await db.refresh(driver)
+    return user, driver, True
 
 
 @router.get("/capabilities", response_model=AuthCapabilitiesResponse)
@@ -19,13 +164,17 @@ async def get_auth_capabilities():
     """Transparently reports which external authentication credentials are configured."""
     settings = get_settings()
     notes: list[str] = [
-        "Steam OpenID verifies SteamID64 ownership only; it does not grant unrestricted game library access.",
+        "Steam OpenID 2.0 verifies SteamID64 ownership server-side without ever requesting Steam passwords.",
+        "Steam login does not automatically grant private profile access, verified game ownership, or sim racing skill ratings.",
         "Website and API operate independently of the future ARC Discord bot.",
     ]
     if not settings.discord_client_id:
         notes.append("Discord OAuth2 credentials (DISCORD_CLIENT_ID/SECRET) not yet configured in .env.")
     if not settings.steam_web_api_key:
-        notes.append("STEAM_WEB_API_KEY not set; server-side Steam OpenID identity check can still verify SteamID64 ownership.")
+        notes.append(
+            "STEAM_WEB_API_KEY not set in .env; Steam OpenID login still verifies SteamID64 ownership, "
+            "while public display name & avatar import activates once a free Steam Web API key is added."
+        )
 
     return AuthCapabilitiesResponse(
         owner_login_enabled=True,
@@ -38,7 +187,11 @@ async def get_auth_capabilities():
 
 
 @router.post("/owner/login", response_model=TokenResponse)
-async def owner_login(payload: LoginRequest, db: AsyncSession = Depends(get_db)):
+async def owner_login(
+    payload: LoginRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+):
     result = await db.execute(select(User).where(User.email == payload.email.lower()))
     user = result.scalar_one_or_none()
     if (
@@ -56,6 +209,7 @@ async def owner_login(payload: LoginRequest, db: AsyncSession = Depends(get_db))
     await db.commit()
 
     token = create_access_token(subject=user.id, role=user.role)
+    set_session_cookie(response, token)
     return TokenResponse(
         access_token=token,
         role=user.role,
@@ -65,17 +219,196 @@ async def owner_login(payload: LoginRequest, db: AsyncSession = Depends(get_db))
 
 @router.get("/steam/login-url")
 async def get_steam_openid_url():
-    """Returns a spec-compliant Steam OpenID 2.0 redirect URL for server-side verification."""
+    """Returns the official Steam OpenID 2.0 login start endpoint and verification scope."""
     settings = get_settings()
-    params = {
-        "openid.ns": "http://specs.openid.net/auth/2.0",
-        "openid.mode": "checkid_setup",
-        "openid.return_to": settings.steam_openid_return_url,
-        "openid.realm": settings.steam_openid_realm,
-        "openid.identity": "http://specs.openid.net/auth/2.0/identifier_select",
-        "openid.claimed_id": "http://specs.openid.net/auth/2.0/identifier_select",
-    }
     return {
-        "authorization_url": f"https://steamcommunity.com/openid/login?{urlencode(params)}",
+        "login_endpoint": f"{settings.backend_url}/api/v1/auth/steam/login",
+        "authorization_url": build_steam_openid_redirect_url(
+            return_to=settings.steam_openid_return_url,
+            realm=settings.steam_openid_realm,
+        ),
         "verification_scope": "SteamID64 account ownership via server-side check_authentication",
+        "steam_web_api_import_enabled": bool(settings.steam_web_api_key),
+    }
+
+
+@router.get("/steam/login")
+async def steam_openid_login():
+    """Starts official Steam OpenID 2.0 browser redirect with signed CSRF state cookie."""
+    settings = get_settings()
+    nonce, signed_state = create_signed_state_token("steam_openid", ttl_seconds=600)
+    return_to = f"{settings.steam_openid_return_url}?{urlencode({'state': nonce})}"
+    redirect_url = build_steam_openid_redirect_url(
+        return_to=return_to,
+        realm=settings.steam_openid_realm,
+    )
+    response = RedirectResponse(url=redirect_url, status_code=status.HTTP_302_FOUND)
+    response.set_cookie(
+        key=STEAM_STATE_COOKIE_NAME,
+        value=signed_state,
+        httponly=True,
+        secure=settings.is_production,
+        samesite="lax",
+        max_age=600,
+        path="/",
+    )
+    return response
+
+
+@router.get("/steam/callback")
+async def steam_openid_callback(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Validates Steam OpenID 2.0 response server-side, imports permitted public Steam metadata,
+    creates or recognises the ASRT driver account, sets an HttpOnly session cookie, and redirects.
+    """
+    settings = get_settings()
+    frontend_base = settings.frontend_url.rstrip("/")
+
+    # 1. Verify CSRF state nonce cookie
+    state_param = request.query_params.get("state")
+    state_cookie = request.cookies.get(STEAM_STATE_COOKIE_NAME)
+
+    def _error_redirect(auth_status: str, reason: str) -> RedirectResponse:
+        resp = RedirectResponse(
+            url=f"{frontend_base}/drivers?{urlencode({'auth_status': auth_status, 'reason': reason})}#steam-login",
+            status_code=status.HTTP_302_FOUND,
+        )
+        resp.delete_cookie(STEAM_STATE_COOKIE_NAME, path="/")
+        return resp
+
+    if not verify_signed_state_token(state_cookie, state_param, "steam_openid"):
+        return _error_redirect("error", "invalid_state")
+
+    # 2. Verify cryptographic Steam OpenID 2.0 signature server-to-server
+    try:
+        steam_id_64 = await verify_steam_openid_callback(request.query_params)
+    except SteamAuthError as exc:
+        if exc.code == "cancelled":
+            return _error_redirect("cancelled", "user_cancelled")
+        return _error_redirect("error", exc.code)
+
+    # 3. Import permitted public Steam profile fields via official Steam Web API (if key set)
+    steam_profile = await fetch_steam_public_profile(
+        steam_id_64,
+        steam_web_api_key=settings.steam_web_api_key,
+    )
+
+    # 4. Find existing account (no duplicates) or create first-time ASRT Driver account
+    try:
+        user, driver, is_new = await _find_or_create_steam_driver(
+            db,
+            steam_id_64=steam_profile.steam_id_64,
+            profile_url=steam_profile.profile_url,
+            display_name=steam_profile.display_name,
+            avatar_url=steam_profile.avatar_url,
+            country_code=steam_profile.country_code,
+            import_source=steam_profile.import_source,
+        )
+    except HTTPException:
+        return _error_redirect("error", "account_deactivated")
+
+    # 5. Issue HttpOnly session cookie & route to Onboarding (new/incomplete) or Driver Portal
+    token = create_access_token(subject=user.id, role=user.role)
+    target_path = (
+        "/drivers/onboarding?welcome=1"
+        if (is_new or driver.onboarding_status != "completed")
+        else "/drivers/portal"
+    )
+    response = RedirectResponse(
+        url=f"{frontend_base}{target_path}",
+        status_code=status.HTTP_302_FOUND,
+    )
+    response.delete_cookie(STEAM_STATE_COOKIE_NAME, path="/")
+    set_session_cookie(response, token, settings)
+    return response
+
+
+@router.get("/me")
+async def get_current_session(
+    user: User | None = Depends(get_optional_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if user is None:
+        return {"authenticated": False, "user": None, "driver": None}
+
+    driver_res = await db.execute(select(DriverProfile).where(DriverProfile.user_id == user.id))
+    driver = driver_res.scalar_one_or_none()
+
+    return {
+        "authenticated": True,
+        "user": {
+            "id": user.id,
+            "display_name": user.display_name,
+            "role": user.role,
+            "last_login_at": user.last_login_at.isoformat() if user.last_login_at else None,
+        },
+        "driver": (
+            {
+                "id": driver.id,
+                "slug": driver.slug,
+                "racing_name": driver.racing_name,
+                "onboarding_status": driver.onboarding_status,
+                "onboarding_step": driver.onboarding_step,
+                "approval_status": driver.approval_status,
+                "steam_verified": driver.steam_verified_at is not None,
+                "steam_import_source": driver.steam_import_source,
+                "is_public": driver.is_public,
+                "is_sim_shepherd": driver.is_sim_shepherd,
+            }
+            if driver
+            else None
+        ),
+    }
+
+
+@router.post("/logout")
+async def logout(response: Response):
+    clear_session_cookie(response)
+    return {"status": "logged_out", "message": "Your ASRT session has been signed out."}
+
+
+class SimulatedLocalTestRequest(BaseModel):
+    racing_name: str = Field(default="Local QA Driver", min_length=2, max_length=80)
+    steam_id_suffix: str = Field(default="990001", pattern=r"^\d{6}$")
+
+
+@router.post("/dev/simulated-driver-session")
+async def create_simulated_local_test_session(
+    payload: SimulatedLocalTestRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    LOCAL DEVELOPMENT / AUTOMATED QA ONLY (strictly disabled in production -> HTTP 404).
+    Creates a clearly labelled SIMULATED test session for local onboarding & Driver Portal testing
+    without ever representing it as real Steam OpenID authentication.
+    """
+    settings = get_settings()
+    if settings.is_production or settings.asrt_env.lower() not in ("development", "test"):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found.")
+
+    simulated_steam_id = f"76561199999{payload.steam_id_suffix}"
+    user, driver, is_new = await _find_or_create_steam_driver(
+        db,
+        steam_id_64=simulated_steam_id,
+        profile_url=f"https://steamcommunity.com/profiles/{simulated_steam_id}",
+        display_name=payload.racing_name,
+        avatar_url="",
+        country_code="",
+        import_source="simulated_local_test",
+    )
+    token = create_access_token(subject=user.id, role=user.role)
+    set_session_cookie(response, token, settings)
+    return {
+        "authenticated": True,
+        "simulated_local_test": True,
+        "warning": "SIMULATED LOCAL TEST ACCOUNT — NOT REAL STEAM OPENID AUTHENTICATION.",
+        "is_new_account": is_new,
+        "driver_id": driver.id,
+        "slug": driver.slug,
+        "onboarding_status": driver.onboarding_status,
+        "access_token": token,
     }

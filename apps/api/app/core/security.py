@@ -3,15 +3,18 @@ import hashlib
 import secrets
 from typing import Any, Optional
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.database import get_db
+
+SESSION_COOKIE_NAME = "asrt_session"
+STEAM_STATE_COOKIE_NAME = "asrt_steam_state"
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -47,10 +50,51 @@ def create_access_token(
     payload: dict[str, Any] = {
         "sub": subject,
         "role": role,
+        "type": "session",
         "exp": expire,
         "iat": datetime.now(timezone.utc),
     }
     return jwt.encode(payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
+
+
+def create_signed_state_token(purpose: str, ttl_seconds: int = 600) -> tuple[str, str]:
+    """Returns (nonce, signed_jwt) for CSRF/OpenID state verification."""
+    settings = get_settings()
+    nonce = secrets.token_urlsafe(24)
+    expire = datetime.now(timezone.utc) + timedelta(seconds=ttl_seconds)
+    signed = jwt.encode(
+        {
+            "nonce": nonce,
+            "purpose": purpose,
+            "exp": expire,
+            "iat": datetime.now(timezone.utc),
+        },
+        settings.jwt_secret_key,
+        algorithm=settings.jwt_algorithm,
+    )
+    return nonce, signed
+
+
+def verify_signed_state_token(
+    signed_token: str | None,
+    expected_nonce: str | None,
+    expected_purpose: str,
+) -> bool:
+    if not signed_token or not expected_nonce:
+        return False
+    settings = get_settings()
+    try:
+        payload = jwt.decode(
+            signed_token,
+            settings.jwt_secret_key,
+            algorithms=[settings.jwt_algorithm],
+        )
+        return (
+            payload.get("purpose") == expected_purpose
+            and secrets.compare_digest(str(payload.get("nonce", "")), expected_nonce)
+        )
+    except JWTError:
+        return False
 
 
 def decode_access_token(token: str) -> dict[str, Any]:
@@ -68,19 +112,79 @@ def decode_access_token(token: str) -> dict[str, Any]:
         ) from exc
 
 
-async def get_current_user(
+def set_session_cookie(response: Response, token: str, settings: Settings | None = None) -> None:
+    cfg = settings or get_settings()
+    max_age = cfg.jwt_access_token_expire_minutes * 60
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=token,
+        httponly=True,
+        secure=cfg.is_production,
+        samesite="lax",
+        max_age=max_age,
+        path="/",
+    )
+
+
+def clear_session_cookie(response: Response, settings: Settings | None = None) -> None:
+    cfg = settings or get_settings()
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        path="/",
+        httponly=True,
+        secure=cfg.is_production,
+        samesite="lax",
+    )
+
+
+def _extract_raw_token(
+    request: Request,
+    credentials: Optional[HTTPAuthorizationCredentials],
+) -> Optional[str]:
+    if credentials is not None and credentials.scheme.lower() == "bearer":
+        return credentials.credentials
+    return request.cookies.get(SESSION_COOKIE_NAME)
+
+
+async def get_optional_current_user(
+    request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
     db: AsyncSession = Depends(get_db),
 ):
     from app.models.users import User
 
-    if credentials is None or credentials.scheme.lower() != "bearer":
+    raw_token = _extract_raw_token(request, credentials)
+    if not raw_token:
+        return None
+    try:
+        payload = decode_access_token(raw_token)
+    except HTTPException:
+        return None
+    user_id = payload.get("sub")
+    if not user_id:
+        return None
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+    if user is None or not user.is_active:
+        return None
+    return user
+
+
+async def get_current_user(
+    request: Request,
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+    db: AsyncSession = Depends(get_db),
+):
+    from app.models.users import User
+
+    raw_token = _extract_raw_token(request, credentials)
+    if not raw_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication required.",
         )
 
-    payload = decode_access_token(credentials.credentials)
+    payload = decode_access_token(raw_token)
     user_id = payload.get("sub")
     if not user_id:
         raise HTTPException(

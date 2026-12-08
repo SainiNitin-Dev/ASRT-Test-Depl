@@ -306,7 +306,7 @@ def test_clean_alembic_migration_all_25_tables_and_isolated_backup_restore(tmp_p
             "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name != 'alembic_version';"
         ).fetchall()
     }
-    assert len(tables) == 25, f"Expected 25 tables, found {len(tables)}: {sorted(tables)}"
+    assert len(tables) == 27, f"Expected 27 tables, found {len(tables)}: {sorted(tables)}"
 
     # Insert test marker row & dump SQL backup
     now_iso = datetime.now(timezone.utc).isoformat()

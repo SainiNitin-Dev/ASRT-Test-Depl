@@ -15,9 +15,11 @@ from app.models.content import (
 )
 from app.models.directory import Collaborator, Partner, Sponsor
 from app.models.drivers import (
+    DriverNotification,
     DriverPortraitJob,
     DriverProfile,
     DriverSimulatorProfile,
+    TeamMembershipRequest,
 )
 from app.models.integrations import WebhookDelivery, WebhookEndpoint
 from app.models.racing import (
@@ -42,6 +44,8 @@ __all__ = [
     "DriverProfile",
     "DriverSimulatorProfile",
     "DriverPortraitJob",
+    "TeamMembershipRequest",
+    "DriverNotification",
     "Partner",
     "Collaborator",
     "Sponsor",

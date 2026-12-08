@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import React, { useEffect, useRef, useState } from "react";
-import { ChevronDown, LogIn, Menu, Shield, X } from "lucide-react";
+import { ChevronDown, LogIn, Menu, Shield, UserCheck, X } from "lucide-react";
 
 import { AsrtBrandMark } from "@/components/ui/AsrtBrandMark";
+import { driverApi } from "@/lib/driver-api";
 import type { BrandSettings, NavigationItem } from "@/types/platform";
 
 interface NavbarProps {
@@ -20,7 +21,21 @@ export function Navbar({ brand, navigation }: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [partnersOpen, setPartnersOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [signedInDriver, setSignedInDriver] = useState<string | null>(null);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    driverApi
+      .getSession()
+      .then((res) => {
+        if (res.authenticated && res.driver) {
+          setSignedInDriver(res.driver.racing_name);
+        } else {
+          setSignedInDriver(null);
+        }
+      })
+      .catch(() => setSignedInDriver(null));
+  }, [pathname]);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
@@ -220,15 +235,25 @@ export function Navbar({ brand, navigation }: NavbarProps) {
           })}
         </nav>
 
-        {/* Action Cluster: Driver Sign-In (Steam) + Join Discord + Owner Admin */}
+        {/* Action Cluster: Driver Sign-In (Steam) / Driver Portal + Join Discord + Owner Admin */}
         <div className="hidden items-center gap-2.5 lg:flex">
-          <Link
-            href="/drivers#steam-login"
-            className="inline-flex items-center gap-1.5 border border-white/15 bg-white/[0.03] px-3.5 py-2 font-mono text-[11px] uppercase tracking-[0.14em] text-asrt-text transition-colors hover:border-white/35 hover:bg-white/[0.08]"
-          >
-            <LogIn className="h-3.5 w-3.5 text-asrt-accent" />
-            <span>Driver Sign In</span>
-          </Link>
+          {signedInDriver ? (
+            <Link
+              href="/drivers/portal"
+              className="inline-flex items-center gap-1.5 border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 font-mono text-[11px] uppercase tracking-[0.14em] text-emerald-200 transition-colors hover:border-emerald-400 hover:text-white"
+            >
+              <UserCheck className="h-3.5 w-3.5 text-emerald-400" />
+              <span>Driver Portal</span>
+            </Link>
+          ) : (
+            <Link
+              href="/drivers#steam-login"
+              className="inline-flex items-center gap-1.5 border border-white/15 bg-white/[0.03] px-3.5 py-2 font-mono text-[11px] uppercase tracking-[0.14em] text-asrt-text transition-colors hover:border-white/35 hover:bg-white/[0.08]"
+            >
+              <LogIn className="h-3.5 w-3.5 text-asrt-accent" />
+              <span>Driver Sign In</span>
+            </Link>
+          )}
 
           {discordExternal ? (
             <a

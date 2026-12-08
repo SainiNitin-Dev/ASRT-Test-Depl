@@ -2,8 +2,8 @@
 
 **Last Updated:** 2026-12-09  
 **Project Root:** `E:\ASRT-Platform`  
-**Current Milestone:** Page 01 — Complete Homepage Implementation (Implemented & Browser-Verified across Desktop/Tablet/Mobile; Awaiting Owner Review)  
-**Next Milestone:** Page 02 (`Sim Shepherds`) once Homepage is reviewed, OR live Oracle Always Free audit/deployment as soon as SSH (`arv-pas`) is reachable.
+**Current Milestone:** Local Experience Milestone — Official Steam OpenID, 5-Step Driver Onboarding, 13-Module Driver Portal & Admin Review APIs (Implemented & Verified Locally; Oracle Deployment Postponed Until Full Local Approval)  
+**Next Milestone:** Awaiting your hands-on local review of Page 01 Homepage & the new Steam Sign-In / Driver Onboarding / Driver Portal before moving to the next public page or Owner Admin Control Centre UI.
 
 ---
 

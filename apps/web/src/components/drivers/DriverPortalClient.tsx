@@ -1,0 +1,1259 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Award,
+  BadgeCheck,
+  Bell,
+  Calendar,
+  CheckCircle2,
+  Download,
+  ExternalLink,
+  Flag,
+  Gamepad2,
+  Link2,
+  Lock,
+  LogOut,
+  Plus,
+  Shield,
+  Trash2,
+  Upload,
+  User,
+  Users,
+} from "lucide-react";
+
+import {
+  driverApi,
+  resolveApiMediaUrl,
+  type DriverDashboardPayload,
+} from "@/lib/driver-api";
+
+type PortalTab =
+  | "overview"
+  | "profile"
+  | "accounts"
+  | "simulators"
+  | "stats"
+  | "team"
+  | "events"
+  | "results"
+  | "notifications"
+  | "privacy"
+  | "security"
+  | "data";
+
+const TABS: { key: PortalTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { key: "overview", label: "Dashboard", icon: Flag },
+  { key: "profile", label: "Edit Profile", icon: User },
+  { key: "accounts", label: "Connected Accounts", icon: Link2 },
+  { key: "simulators", label: "Simulators", icon: Gamepad2 },
+  { key: "stats", label: "Stats & Achievements", icon: Award },
+  { key: "team", label: "Team Membership", icon: Users },
+  { key: "events", label: "Events & Registration", icon: Calendar },
+  { key: "results", label: "Race Results", icon: Award },
+  { key: "notifications", label: "Notifications", icon: Bell },
+  { key: "privacy", label: "Privacy & Visibility", icon: Shield },
+  { key: "security", label: "Account Security", icon: Lock },
+  { key: "data", label: "Export & Deletion", icon: Download },
+];
+
+export function DriverPortalClient() {
+  const router = useRouter();
+  const [tab, setTab] = useState<PortalTab>("overview");
+  const [loading, setLoading] = useState(true);
+  const [authRequired, setAuthRequired] = useState(false);
+  const [dash, setDash] = useState<DriverDashboardPayload | null>(null);
+  const [toast, setToast] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  // Editable Profile fields
+  const [racingName, setRacingName] = useState("");
+  const [realName, setRealName] = useState("");
+  const [countryCode, setCountryCode] = useState("");
+  const [carNumber, setCarNumber] = useState("");
+  const [bio, setBio] = useState("");
+  const [experienceLevel, setExperienceLevel] = useState("");
+
+  // Simulator add form
+  const [newSimKey, setNewSimKey] = useState("acc");
+  const [newSimIgn, setNewSimIgn] = useState("");
+  const [newSimClass, setNewSimClass] = useState("GT3");
+
+  // Achievement add form
+  const [achTitle, setAchTitle] = useState("");
+  const [achSim, setAchSim] = useState("ACC");
+  const [achYear, setAchYear] = useState("");
+
+  // Team Membership Request form
+  const [teamSims, setTeamSims] = useState<string[]>(["acc"]);
+  const [teamRole, setTeamRole] = useState("Endurance Driver");
+  const [teamMotivation, setTeamMotivation] = useState("");
+
+  // Deletion confirmation
+  const [deletePhrase, setDeletePhrase] = useState("");
+
+  const loadDashboard = useCallback(async () => {
+    try {
+      const payload = await driverApi.getDashboard();
+      setDash(payload);
+      setRacingName(payload.profile.racing_name || "");
+      setRealName(payload.profile.real_name || "");
+      setCountryCode(payload.profile.country_code || "");
+      setCarNumber(payload.profile.car_number || "");
+      setBio(payload.profile.bio || "");
+      setExperienceLevel(payload.profile.experience_level || "");
+      setAuthRequired(false);
+    } catch {
+      setAuthRequired(true);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadDashboard();
+  }, [loadDashboard]);
+
+  function notify(type: "success" | "error", text: string) {
+    setToast({ type, text });
+  }
+
+  async function handleSaveProfile(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await driverApi.updateProfile({
+        racing_name: racingName,
+        real_name: realName,
+        country_code: countryCode,
+        car_number: carNumber,
+        bio,
+        experience_level: experienceLevel,
+      });
+      await loadDashboard();
+      notify("success", "Driver profile updated and saved.");
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "Profile update failed.");
+    }
+  }
+
+  async function handleAvatarUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      await driverApi.uploadAvatar(file);
+      await loadDashboard();
+      notify("success", "Profile photo updated (original upload preserved).");
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "Upload failed.");
+    }
+  }
+
+  async function handleAddSimulator(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await driverApi.upsertSimulator({
+        simulator: newSimKey,
+        in_game_name: newSimIgn || undefined,
+        primary_class: newSimClass || undefined,
+      });
+      setNewSimIgn("");
+      await loadDashboard();
+      notify("success", `Saved ${newSimKey.toUpperCase()} simulator profile (Self-Declared).`);
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "Could not save simulator.");
+    }
+  }
+
+  async function handleDeleteSimulator(simKey: string) {
+    try {
+      await driverApi.deleteSimulator(simKey);
+      await loadDashboard();
+      notify("success", `Removed ${simKey.toUpperCase()} simulator profile.`);
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "Could not remove simulator.");
+    }
+  }
+
+  async function handleAddAchievement(e: React.FormEvent) {
+    e.preventDefault();
+    if (!dash || achTitle.trim().length < 2) return;
+    try {
+      const next = [
+        ...dash.profile.achievements_json,
+        {
+          title: achTitle.trim(),
+          simulator: achSim.trim(),
+          year: achYear ? Number(achYear) : null,
+          notes: "",
+          verification_status: "self_declared",
+        },
+      ];
+      await driverApi.updateProfile({ achievements: next });
+      setAchTitle("");
+      setAchYear("");
+      await loadDashboard();
+      notify("success", "Self-declared achievement added.");
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "Failed to save achievement.");
+    }
+  }
+
+  async function handleSubmitTeamRequest(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await driverApi.submitTeamRequest({
+        team_name: "Sim Shepherds",
+        requested_simulators: teamSims,
+        preferred_role: teamRole,
+        motivation: teamMotivation,
+      });
+      setTeamMotivation("");
+      await loadDashboard();
+      notify("success", "Sim Shepherds team membership request submitted for staff review.");
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "Could not submit request.");
+    }
+  }
+
+  async function handlePrivacyToggle(field: string, value: boolean) {
+    try {
+      await driverApi.updatePrivacy({ [field]: value });
+      await loadDashboard();
+      notify("success", "Privacy and visibility preference saved.");
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "Could not update privacy setting.");
+    }
+  }
+
+  async function handleExportJson() {
+    try {
+      const exported = await driverApi.exportData();
+      const blob = new Blob([JSON.stringify(exported, null, 2)], {
+        type: "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `asrt-driver-data-${dash?.profile.slug || "export"}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      notify("success", "Personal ASRT driver data exported as JSON.");
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "Export failed.");
+    }
+  }
+
+  async function handleDeleteAccount(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await driverApi.deleteAccount(deletePhrase);
+      router.push("/drivers?auth_status=deleted");
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "Account deletion failed.");
+    }
+  }
+
+  async function handleLogout() {
+    await driverApi.logout();
+    router.push("/drivers");
+  }
+
+  if (loading) {
+    return (
+      <div className="flex min-h-[70vh] items-center justify-center bg-asrt-bg font-mono text-xs uppercase tracking-widest text-asrt-muted">
+        Loading ASRT Driver Portal...
+      </div>
+    );
+  }
+
+  if (authRequired || !dash) {
+    return (
+      <section className="flex min-h-[70vh] items-center justify-center bg-asrt-bg px-4 py-20">
+        <div className="asrt-panel asrt-panel-chamfer max-w-lg p-8 text-center">
+          <h1 className="font-display text-4xl font-bold uppercase text-white">
+            Driver Portal Sign-In Required
+          </h1>
+          <p className="mt-3 text-sm text-asrt-muted">
+            Sign in with Steam on the Drivers page to access your personal ASRT Driver Portal.
+          </p>
+          <Link
+            href="/drivers#steam-login"
+            className="asrt-panel-chamfer mt-6 inline-flex items-center gap-2 bg-asrt-accent px-6 py-3 font-mono text-xs font-semibold uppercase tracking-wider text-white"
+          >
+            <span>Sign in with Steam</span>
+            <ArrowRight className="h-4 w-4" />
+          </Link>
+        </div>
+      </section>
+    );
+  }
+
+  const p = dash.profile;
+  const registeredEventIds = new Set(dash.registrations.map((r) => r.event_id));
+
+  return (
+    <section className="min-h-screen bg-asrt-bg py-10 lg:py-14">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        {/* Top Driver Header Strip */}
+        <div className="asrt-panel asrt-panel-chamfer mb-8 flex flex-wrap items-center justify-between gap-4 p-6">
+          <div className="flex items-center gap-4">
+            {p.avatar_url || p.steam_avatar_url ? (
+              <img
+                src={resolveApiMediaUrl(p.avatar_url || p.steam_avatar_url)}
+                alt={p.racing_name}
+                className="h-16 w-16 rounded-sm border border-white/20 object-cover"
+              />
+            ) : (
+              <div className="flex h-16 w-16 items-center justify-center border border-white/15 bg-black/50 text-asrt-muted">
+                <User className="h-7 w-7" />
+              </div>
+            )}
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-display text-3xl font-extrabold uppercase text-white sm:text-4xl">
+                  {p.racing_name}
+                </h1>
+                {p.car_number && (
+                  <span className="font-display text-2xl font-bold text-asrt-accent">
+                    #{p.car_number}
+                  </span>
+                )}
+                {p.steam_import_source === "simulated_local_test" ? (
+                  <span className="border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] uppercase text-amber-300">
+                    Simulated Local Test Account
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] uppercase text-emerald-300">
+                    <BadgeCheck className="h-3 w-3" />
+                    Steam Verified
+                  </span>
+                )}
+              </div>
+              <p className="mt-1 font-mono text-[11px] uppercase tracking-wider text-asrt-muted">
+                Visibility: {p.is_public ? "Public" : "Private"} · Staff Review:{" "}
+                {p.approval_status.replace("_", " ")} · Team:{" "}
+                {p.is_sim_shepherd ? `Sim Shepherds (${p.sim_shepherd_role || "Driver"})` : "Independent"}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            {p.onboarding_status !== "completed" && (
+              <Link
+                href="/drivers/onboarding"
+                className="border border-asrt-accent bg-asrt-accent/15 px-4 py-2 font-mono text-xs uppercase tracking-wider text-white"
+              >
+                Resume Onboarding
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex items-center gap-2 border border-white/15 px-4 py-2 font-mono text-xs uppercase tracking-wider text-asrt-muted hover:text-white"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Sign Out</span>
+            </button>
+          </div>
+        </div>
+
+        {toast && (
+          <div
+            role="status"
+            className={`mb-6 flex items-center justify-between border px-4 py-3 text-xs ${
+              toast.type === "success"
+                ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
+                : "border-red-500/35 bg-red-500/10 text-red-300"
+            }`}
+          >
+            <span>{toast.text}</span>
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              className="font-mono text-[10px] uppercase underline"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        <div className="grid gap-8 lg:grid-cols-12">
+          {/* Sidebar Navigation */}
+          <aside className="lg:col-span-3">
+            <nav aria-label="Driver Portal Sections" className="asrt-panel p-2">
+              {TABS.map((item) => {
+                const Icon = item.icon;
+                const active = tab === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => setTab(item.key)}
+                    className={`flex w-full items-center justify-between px-3.5 py-2.5 text-left font-mono text-xs uppercase tracking-wider transition-colors ${
+                      active
+                        ? "border-l-2 border-asrt-accent bg-asrt-accent/15 text-white"
+                        : "text-asrt-muted hover:bg-white/[0.04] hover:text-white"
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2.5">
+                      <Icon className="h-3.5 w-3.5 text-asrt-accent" />
+                      <span>{item.label}</span>
+                    </span>
+                    {item.key === "notifications" && dash.unread_notifications_count > 0 && (
+                      <span className="rounded-full bg-asrt-accent px-1.5 py-0.5 text-[10px] font-bold text-white">
+                        {dash.unread_notifications_count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          </aside>
+
+          {/* Main Active Module Panel */}
+          <div className="lg:col-span-9">
+            <div className="asrt-panel p-6 sm:p-8">
+              {/* 1. DASHBOARD OVERVIEW */}
+              {tab === "overview" && (
+                <div className="space-y-6">
+                  <h2 className="font-display text-3xl font-bold uppercase text-white">
+                    Driver Dashboard
+                  </h2>
+                  <div className="grid gap-4 sm:grid-cols-4">
+                    <div className="border border-white/10 bg-black/40 p-4">
+                      <p className="font-mono text-[10px] uppercase text-asrt-muted">Simulators</p>
+                      <p className="mt-1 font-display text-3xl font-bold text-white">
+                        {dash.simulators.length}
+                      </p>
+                    </div>
+                    <div className="border border-white/10 bg-black/40 p-4">
+                      <p className="font-mono text-[10px] uppercase text-asrt-muted">Active Entries</p>
+                      <p className="mt-1 font-display text-3xl font-bold text-white">
+                        {dash.registrations.length}
+                      </p>
+                    </div>
+                    <div className="border border-white/10 bg-black/40 p-4">
+                      <p className="font-mono text-[10px] uppercase text-asrt-muted">Verified Races</p>
+                      <p className="mt-1 font-display text-3xl font-bold text-white">
+                        {dash.race_history.length}
+                      </p>
+                    </div>
+                    <div className="border border-white/10 bg-black/40 p-4">
+                      <p className="font-mono text-[10px] uppercase text-asrt-muted">Unread Alerts</p>
+                      <p className="mt-1 font-display text-3xl font-bold text-asrt-accent">
+                        {dash.unread_notifications_count}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="border border-white/10 bg-black/35 p-5">
+                      <p className="font-mono text-xs uppercase text-asrt-accent">Account Provenance</p>
+                      <ul className="mt-3 space-y-2 text-xs text-asrt-muted">
+                        <li>
+                          SteamID64: <code className="text-white">{p.steam_id_64 || "None"}</code>
+                        </li>
+                        <li>
+                          Profile Import Source: <strong className="text-white">{p.steam_import_source || "steam_openid"}</strong>
+                        </li>
+                        <li>
+                          Onboarding Status: <strong className="text-white">{p.onboarding_status}</strong>
+                        </li>
+                        <li>
+                          Staff Approval: <strong className="text-white">{p.approval_status}</strong>
+                        </li>
+                      </ul>
+                    </div>
+
+                    <div className="border border-white/10 bg-black/35 p-5">
+                      <p className="font-mono text-xs uppercase text-asrt-accent">Quick Actions</p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setTab("profile")}
+                          className="border border-white/15 px-3 py-1.5 font-mono text-[11px] uppercase text-white hover:border-asrt-accent"
+                        >
+                          Edit Profile
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTab("simulators")}
+                          className="border border-white/15 px-3 py-1.5 font-mono text-[11px] uppercase text-white hover:border-asrt-accent"
+                        >
+                          Manage Simulators
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTab("team")}
+                          className="border border-white/15 px-3 py-1.5 font-mono text-[11px] uppercase text-white hover:border-asrt-accent"
+                        >
+                          Sim Shepherds Application
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTab("privacy")}
+                          className="border border-white/15 px-3 py-1.5 font-mono text-[11px] uppercase text-white hover:border-asrt-accent"
+                        >
+                          Privacy Controls
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 2. EDITABLE DRIVER PROFILE */}
+              {tab === "profile" && (
+                <form onSubmit={handleSaveProfile} className="space-y-5">
+                  <h2 className="font-display text-3xl font-bold uppercase text-white">
+                    Editable Driver Profile
+                  </h2>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label className="block font-mono text-xs uppercase text-asrt-muted">
+                        Racing Name *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        minLength={2}
+                        value={racingName}
+                        onChange={(e) => setRacingName(e.target.value)}
+                        className="mt-1.5 w-full border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-mono text-xs uppercase text-asrt-muted">
+                        Real Name (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={realName}
+                        onChange={(e) => setRealName(e.target.value)}
+                        className="mt-1.5 w-full border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-mono text-xs uppercase text-asrt-muted">
+                        Country Code
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={8}
+                        value={countryCode}
+                        onChange={(e) => setCountryCode(e.target.value.toUpperCase())}
+                        className="mt-1.5 w-full border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-mono text-xs uppercase text-asrt-muted">
+                        Car Number
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={16}
+                        value={carNumber}
+                        onChange={(e) => setCarNumber(e.target.value)}
+                        className="mt-1.5 w-full border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block font-mono text-xs uppercase text-asrt-muted">
+                      Experience Level
+                    </label>
+                    <select
+                      value={experienceLevel}
+                      onChange={(e) => setExperienceLevel(e.target.value)}
+                      className="mt-1.5 w-full border border-white/15 bg-black/60 px-3.5 py-2.5 text-sm text-white"
+                    >
+                      <option value="">Not specified</option>
+                      <option value="rookie">Rookie</option>
+                      <option value="intermediate">Intermediate</option>
+                      <option value="experienced">Experienced</option>
+                      <option value="competitive">Competitive</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-mono text-xs uppercase text-asrt-muted">
+                      Biography
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={bio}
+                      onChange={(e) => setBio(e.target.value)}
+                      className="mt-1.5 w-full border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <button
+                      type="submit"
+                      className="asrt-panel-chamfer bg-asrt-accent px-6 py-3 font-mono text-xs font-semibold uppercase tracking-wider text-white"
+                    >
+                      Save Profile Changes
+                    </button>
+                    <label className="inline-flex cursor-pointer items-center gap-2 border border-white/20 px-4 py-3 font-mono text-xs uppercase text-white hover:border-asrt-accent">
+                      <Upload className="h-3.5 w-3.5 text-asrt-accent" />
+                      <span>Upload New Photo</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={handleAvatarUpload}
+                        className="sr-only"
+                      />
+                    </label>
+                  </div>
+                </form>
+              )}
+
+              {/* 3. CONNECTED ACCOUNTS */}
+              {tab === "accounts" && (
+                <div className="space-y-5">
+                  <h2 className="font-display text-3xl font-bold uppercase text-white">
+                    Connected Accounts
+                  </h2>
+                  <div className="border border-white/10 bg-black/40 p-5">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="font-display text-2xl font-bold uppercase text-white">Steam</p>
+                        <p className="mt-1 font-mono text-xs text-asrt-muted">
+                          SteamID64: {dash.connected_accounts.steam.steam_id_64} · Source:{" "}
+                          {dash.connected_accounts.steam.import_source}
+                        </p>
+                      </div>
+                      <span className="border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 font-mono text-[10px] uppercase text-emerald-300">
+                        Verified Ownership
+                      </span>
+                    </div>
+                    {dash.connected_accounts.steam.steam_profile_url && (
+                      <a
+                        href={dash.connected_accounts.steam.steam_profile_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-3 inline-flex items-center gap-1.5 font-mono text-xs text-asrt-accent hover:underline"
+                      >
+                        <span>View Steam Community Profile</span>
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    )}
+                  </div>
+
+                  <div className="border border-white/10 bg-black/40 p-5">
+                    <div className="flex items-center justify-between gap-4">
+                      <div>
+                        <p className="font-display text-2xl font-bold uppercase text-white">Discord</p>
+                        <p className="mt-1 text-xs text-asrt-muted">
+                          {dash.connected_accounts.discord.discord_username
+                            ? `Handle on file: ${dash.connected_accounts.discord.discord_username}`
+                            : "No Discord account linked yet."}
+                        </p>
+                      </div>
+                      {dash.connected_accounts.discord.discord_username ? (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await driverApi.unlinkDiscord();
+                            await loadDashboard();
+                            notify("success", "Discord details unlinked.");
+                          }}
+                          className="border border-white/20 px-3 py-1.5 font-mono text-xs uppercase text-asrt-muted hover:text-white"
+                        >
+                          Unlink
+                        </button>
+                      ) : (
+                        <span className="border border-white/15 px-2.5 py-1 font-mono text-[10px] uppercase text-asrt-muted">
+                          {dash.connected_accounts.discord.oauth_configured
+                            ? "OAuth Ready"
+                            : "Configure Discord OAuth in .env"}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 4. SIMULATORS */}
+              {tab === "simulators" && (
+                <div className="space-y-6">
+                  <h2 className="font-display text-3xl font-bold uppercase text-white">
+                    Simulator Management
+                  </h2>
+                  <form onSubmit={handleAddSimulator} className="grid gap-3 border border-white/10 bg-black/40 p-4 sm:grid-cols-12">
+                    <select
+                      value={newSimKey}
+                      onChange={(e) => setNewSimKey(e.target.value)}
+                      className="border border-white/15 bg-black/70 px-3 py-2 text-xs text-white sm:col-span-3"
+                    >
+                      <option value="acc">ACC</option>
+                      <option value="lmu">Le Mans Ultimate</option>
+                      <option value="iracing">iRacing</option>
+                      <option value="ams2">Automobilista 2</option>
+                      <option value="rfactor2">rFactor 2</option>
+                    </select>
+                    <input
+                      type="text"
+                      value={newSimIgn}
+                      onChange={(e) => setNewSimIgn(e.target.value)}
+                      placeholder="In-game Driver Name"
+                      className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white sm:col-span-4"
+                    />
+                    <input
+                      type="text"
+                      value={newSimClass}
+                      onChange={(e) => setNewSimClass(e.target.value)}
+                      placeholder="Class (GT3)"
+                      className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white sm:col-span-3"
+                    />
+                    <button
+                      type="submit"
+                      className="inline-flex items-center justify-center gap-1 bg-asrt-accent px-3 py-2 font-mono text-xs font-semibold uppercase text-white sm:col-span-2"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Save</span>
+                    </button>
+                  </form>
+
+                  {dash.simulators.length > 0 ? (
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {dash.simulators.map((sim) => (
+                        <div
+                          key={sim.simulator}
+                          className="flex items-center justify-between border border-white/10 bg-black/40 p-4"
+                        >
+                          <div>
+                            <p className="font-display text-2xl font-bold uppercase text-white">
+                              {sim.simulator.toUpperCase()}
+                            </p>
+                            <p className="text-xs text-asrt-muted">
+                              {sim.in_game_name || "No in-game name"} · {sim.primary_class || "Any class"}
+                            </p>
+                            <span className="mt-1.5 inline-block border border-white/15 px-2 py-0.5 font-mono text-[10px] uppercase text-asrt-accent">
+                              {sim.verification_status === "verified" ? "Verified" : "Self-Declared"}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSimulator(sim.simulator)}
+                            aria-label={`Remove ${sim.simulator}`}
+                            className="text-asrt-muted hover:text-red-400"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="border border-dashed border-white/15 p-6 text-center text-xs text-asrt-muted">
+                      No simulators added yet. Add ACC, Le Mans Ultimate, iRacing, or another simulator above.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* 5. STATS & ACHIEVEMENTS */}
+              {tab === "stats" && (
+                <div className="space-y-6">
+                  <h2 className="font-display text-3xl font-bold uppercase text-white">
+                    Statistics &amp; Achievements
+                  </h2>
+                  <div className="border border-white/10 bg-black/40 p-5 text-sm text-asrt-muted">
+                    <p className="font-mono text-xs uppercase text-emerald-400">
+                      Verified ASRT Race Statistics
+                    </p>
+                    {dash.race_history.length > 0 ? (
+                      <p className="mt-2 text-white">
+                        Completed ASRT Races: {dash.race_history.length} · Total Points:{" "}
+                        {dash.race_history.reduce((acc, r) => acc + r.points_awarded, 0)}
+                      </p>
+                    ) : (
+                      <p className="mt-2 text-xs">
+                        No verified ASRT race results recorded yet. ASRT never fabricates statistics or external rankings.
+                      </p>
+                    )}
+                  </div>
+
+                  <form onSubmit={handleAddAchievement} className="grid gap-3 sm:grid-cols-12">
+                    <input
+                      type="text"
+                      value={achTitle}
+                      onChange={(e) => setAchTitle(e.target.value)}
+                      placeholder="Add self-declared achievement..."
+                      className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white sm:col-span-6"
+                    />
+                    <input
+                      type="text"
+                      value={achSim}
+                      onChange={(e) => setAchSim(e.target.value)}
+                      placeholder="Sim"
+                      className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white sm:col-span-2"
+                    />
+                    <input
+                      type="number"
+                      value={achYear}
+                      onChange={(e) => setAchYear(e.target.value)}
+                      placeholder="Year"
+                      className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white sm:col-span-2"
+                    />
+                    <button
+                      type="submit"
+                      className="bg-asrt-accent px-3 py-2 font-mono text-xs font-semibold uppercase text-white sm:col-span-2"
+                    >
+                      Add
+                    </button>
+                  </form>
+
+                  {p.achievements_json.length > 0 ? (
+                    <ul className="space-y-2.5">
+                      {p.achievements_json.map((a, idx) => (
+                        <li
+                          key={`${a.title}-${idx}`}
+                          className="border border-white/10 bg-black/40 px-4 py-3 text-sm"
+                        >
+                          <p className="font-semibold text-white">{a.title}</p>
+                          <p className="font-mono text-[10px] uppercase text-asrt-muted">
+                            {a.simulator} {a.year ? `· ${a.year}` : ""} · Self-Declared
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-xs text-asrt-muted">No self-declared achievements listed yet.</p>
+                  )}
+                </div>
+              )}
+
+              {/* 6. TEAM MEMBERSHIP REQUESTS */}
+              {tab === "team" && (
+                <div className="space-y-6">
+                  <h2 className="font-display text-3xl font-bold uppercase text-white">
+                    Sim Shepherds Team Membership
+                  </h2>
+                  {p.is_sim_shepherd ? (
+                    <div className="border border-emerald-500/35 bg-emerald-500/10 p-5">
+                      <p className="font-mono text-xs uppercase text-emerald-300">
+                        Active Sim Shepherds Member
+                      </p>
+                      <p className="mt-1 text-sm text-white">
+                        Approved Role: {p.sim_shepherd_role || "Driver"}
+                      </p>
+                    </div>
+                  ) : (
+                    <form onSubmit={handleSubmitTeamRequest} className="space-y-4 border border-white/10 bg-black/40 p-5">
+                      <p className="font-mono text-xs uppercase text-asrt-accent">
+                        Apply to Join Sim Shepherds
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {["acc", "lmu", "iracing"].map((sim) => {
+                          const on = teamSims.includes(sim);
+                          return (
+                            <button
+                              key={sim}
+                              type="button"
+                              onClick={() =>
+                                setTeamSims((prev) =>
+                                  on ? prev.filter((x) => x !== sim) : [...prev, sim]
+                                )
+                              }
+                              className={`border px-3 py-1.5 font-mono text-xs uppercase ${
+                                on
+                                  ? "border-asrt-accent bg-asrt-accent/20 text-white"
+                                  : "border-white/15 text-asrt-muted"
+                              }`}
+                            >
+                              {sim}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <input
+                        type="text"
+                        required
+                        value={teamRole}
+                        onChange={(e) => setTeamRole(e.target.value)}
+                        placeholder="Preferred Role (e.g. Endurance Driver, GT3 Specialist)"
+                        className="w-full border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white"
+                      />
+                      <textarea
+                        rows={3}
+                        required
+                        minLength={10}
+                        value={teamMotivation}
+                        onChange={(e) => setTeamMotivation(e.target.value)}
+                        placeholder="Why would you like to represent Sim Shepherds?"
+                        className="w-full border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white"
+                      />
+                      <button
+                        type="submit"
+                        disabled={teamSims.length === 0}
+                        className="asrt-panel-chamfer bg-asrt-accent px-5 py-3 font-mono text-xs font-semibold uppercase text-white disabled:opacity-50"
+                      >
+                        Submit Team Application
+                      </button>
+                    </form>
+                  )}
+
+                  {dash.team_requests.length > 0 && (
+                    <div className="space-y-3">
+                      <p className="font-mono text-xs uppercase text-asrt-muted">Application History</p>
+                      {dash.team_requests.map((req) => (
+                        <div
+                          key={req.id}
+                          className="flex flex-wrap items-center justify-between gap-3 border border-white/10 bg-black/40 p-4 text-sm"
+                        >
+                          <div>
+                            <p className="font-semibold text-white">
+                              {req.team_name} · {req.preferred_role}
+                            </p>
+                            <p className="font-mono text-[10px] uppercase text-asrt-muted">
+                              Status: {req.status} · Simulators:{" "}
+                              {req.requested_simulators_json.join(", ").toUpperCase()}
+                            </p>
+                            {req.review_notes && (
+                              <p className="mt-1 text-xs text-asrt-muted">Staff note: {req.review_notes}</p>
+                            )}
+                          </div>
+                          {req.status === "pending" && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await driverApi.withdrawTeamRequest(req.id);
+                                await loadDashboard();
+                                notify("success", "Team application withdrawn.");
+                              }}
+                              className="border border-white/20 px-3 py-1.5 font-mono text-[11px] uppercase text-asrt-muted hover:text-white"
+                            >
+                              Withdraw
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* 7. EVENTS & REGISTRATION */}
+              {tab === "events" && (
+                <div className="space-y-6">
+                  <h2 className="font-display text-3xl font-bold uppercase text-white">
+                    Event Discovery &amp; Registration
+                  </h2>
+                  {dash.upcoming_events.length > 0 ? (
+                    <div className="space-y-3">
+                      {dash.upcoming_events.map((evt) => {
+                        const registered = registeredEventIds.has(evt.id);
+                        return (
+                          <div
+                            key={evt.id}
+                            className="flex flex-wrap items-center justify-between gap-4 border border-white/10 bg-black/40 p-5"
+                          >
+                            <div>
+                              <p className="font-mono text-[10px] uppercase text-asrt-accent">
+                                {evt.simulator.toUpperCase()} · {evt.status.replace("_", " ")}
+                              </p>
+                              <p className="font-display text-2xl font-bold uppercase text-white">
+                                {evt.title}
+                              </p>
+                              <p className="text-xs text-asrt-muted">
+                                {evt.track_name} {evt.car_class ? `· ${evt.car_class}` : ""}
+                              </p>
+                            </div>
+                            {registered ? (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await driverApi.withdrawEvent(evt.id);
+                                  await loadDashboard();
+                                  notify("success", `Withdrew from ${evt.title}.`);
+                                }}
+                                className="border border-white/20 px-4 py-2 font-mono text-xs uppercase text-asrt-muted hover:text-white"
+                              >
+                                Withdraw Entry
+                              </button>
+                            ) : evt.status === "registration_open" ? (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await driverApi.registerEvent(evt.id, {
+                                    car_number: p.car_number || undefined,
+                                  });
+                                  await loadDashboard();
+                                  notify("success", `Registered for ${evt.title}.`);
+                                }}
+                                className="asrt-panel-chamfer bg-asrt-accent px-5 py-2.5 font-mono text-xs font-semibold uppercase text-white"
+                              >
+                                Register Now
+                              </button>
+                            ) : (
+                              <span className="font-mono text-xs uppercase text-asrt-muted">
+                                Registration Not Open
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="border border-dashed border-white/15 p-8 text-center text-sm text-asrt-muted">
+                      No upcoming ASRT racing events have been published yet. Events will appear here automatically once scheduled by administrators.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* 8. RACE RESULTS & HISTORY */}
+              {tab === "results" && (
+                <div className="space-y-5">
+                  <h2 className="font-display text-3xl font-bold uppercase text-white">
+                    Race Results &amp; History
+                  </h2>
+                  {dash.race_history.length > 0 ? (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-sm">
+                        <thead className="border-b border-white/10 font-mono text-[11px] uppercase text-asrt-muted">
+                          <tr>
+                            <th className="py-2 pr-4">Event</th>
+                            <th className="py-2 pr-4">Sim</th>
+                            <th className="py-2 pr-4">Pos</th>
+                            <th className="py-2 pr-4">Pts</th>
+                            <th className="py-2">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/[0.06]">
+                          {dash.race_history.map((r) => (
+                            <tr key={r.result_id}>
+                              <td className="py-3 pr-4 text-white">{r.event_title}</td>
+                              <td className="py-3 pr-4 font-mono text-xs uppercase text-asrt-accent">
+                                {r.simulator}
+                              </td>
+                              <td className="py-3 pr-4 font-mono text-white">P{r.position}</td>
+                              <td className="py-3 pr-4 font-mono text-white">{r.points_awarded}</td>
+                              <td className="py-3 font-mono text-xs uppercase text-asrt-muted">
+                                {r.status_flag}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <p className="border border-dashed border-white/15 p-8 text-center text-sm text-asrt-muted">
+                      No official race results recorded for your account yet. Verified results appear here after steward publication.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* 9. NOTIFICATIONS */}
+              {tab === "notifications" && (
+                <div className="space-y-5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="font-display text-3xl font-bold uppercase text-white">
+                      Notifications
+                    </h2>
+                    {dash.unread_notifications_count > 0 && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await driverApi.markAllNotificationsRead();
+                          await loadDashboard();
+                        }}
+                        className="font-mono text-xs uppercase text-asrt-accent hover:underline"
+                      >
+                        Mark All Read
+                      </button>
+                    )}
+                  </div>
+                  {dash.notifications.length > 0 ? (
+                    <div className="space-y-3">
+                      {dash.notifications.map((n) => (
+                        <div
+                          key={n.id}
+                          className={`flex items-start justify-between gap-4 border p-4 ${
+                            n.is_read
+                              ? "border-white/[0.07] bg-black/30"
+                              : "border-asrt-accent/40 bg-asrt-accent/5"
+                          }`}
+                        >
+                          <div>
+                            <p className="font-mono text-[10px] uppercase text-asrt-accent">
+                              {n.category} {!n.is_read ? "· UNREAD" : ""}
+                            </p>
+                            <p className="mt-1 font-semibold text-white">{n.title}</p>
+                            <p className="mt-1 text-xs text-asrt-muted">{n.message}</p>
+                          </div>
+                          {!n.is_read && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await driverApi.markNotificationRead(n.id);
+                                await loadDashboard();
+                              }}
+                              className="shrink-0 border border-white/15 px-2.5 py-1 font-mono text-[10px] uppercase text-white"
+                            >
+                              Mark Read
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-asrt-muted">No notifications yet.</p>
+                  )}
+                </div>
+              )}
+
+              {/* 10. PRIVACY & VISIBILITY */}
+              {tab === "privacy" && (
+                <div className="space-y-4">
+                  <h2 className="font-display text-3xl font-bold uppercase text-white">
+                    Privacy &amp; Profile Visibility
+                  </h2>
+                  {[
+                    {
+                      field: "profile_display_consent",
+                      label: "Profile Display Consent (required for public listing)",
+                      checked: p.profile_display_consent,
+                    },
+                    {
+                      field: "is_public",
+                      label: "Public Profile Listing on ASRT Drivers Directory",
+                      checked: p.is_public,
+                    },
+                    {
+                      field: "show_country_publicly",
+                      label: "Display Country Code Publicly",
+                      checked: p.show_country_publicly,
+                    },
+                    {
+                      field: "show_real_name_publicly",
+                      label: "Display Real Name Publicly (off by default)",
+                      checked: p.show_real_name_publicly,
+                    },
+                    {
+                      field: "stats_display_consent",
+                      label: "Statistics Display Consent",
+                      checked: p.stats_display_consent,
+                    },
+                    {
+                      field: "show_stats_publicly",
+                      label: "Display Verified Statistics Publicly",
+                      checked: p.show_stats_publicly,
+                    },
+                  ].map((item) => (
+                    <label
+                      key={item.field}
+                      className="flex cursor-pointer items-center justify-between border border-white/10 bg-black/40 p-4 text-sm text-white"
+                    >
+                      <span>{item.label}</span>
+                      <input
+                        type="checkbox"
+                        checked={item.checked}
+                        onChange={(e) => handlePrivacyToggle(item.field, e.target.checked)}
+                        className="h-4 w-4 accent-[#E10600]"
+                      />
+                    </label>
+                  ))}
+                </div>
+              )}
+
+              {/* 11. ACCOUNT SECURITY */}
+              {tab === "security" && (
+                <div className="space-y-5">
+                  <h2 className="font-display text-3xl font-bold uppercase text-white">
+                    Account Security
+                  </h2>
+                  <div className="space-y-3 border border-white/10 bg-black/40 p-5 text-sm">
+                    <p className="text-white">
+                      <strong>Authentication Method:</strong> {dash.security.auth_method}
+                    </p>
+                    <p className="text-asrt-muted">
+                      <strong>Steam Password Stored by ASRT:</strong> Never (False)
+                    </p>
+                    <p className="text-asrt-muted">
+                      <strong>Session Cookie:</strong> HttpOnly + SameSite=Lax (expires after{" "}
+                      {dash.security.session_expiry_minutes} minutes)
+                    </p>
+                    <p className="text-asrt-muted">
+                      <strong>Last Login:</strong>{" "}
+                      {dash.security.last_login_at
+                        ? new Date(dash.security.last_login_at).toLocaleString()
+                        : "Current session"}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="inline-flex items-center gap-2 border border-white/20 px-5 py-3 font-mono text-xs uppercase text-white hover:border-asrt-accent"
+                  >
+                    <LogOut className="h-4 w-4 text-asrt-accent" />
+                    <span>Sign Out of Current Session</span>
+                  </button>
+                </div>
+              )}
+
+              {/* 12 & 13. DATA EXPORT & ACCOUNT DELETION */}
+              {tab === "data" && (
+                <div className="space-y-6">
+                  <h2 className="font-display text-3xl font-bold uppercase text-white">
+                    Data Export &amp; Account Deletion
+                  </h2>
+
+                  <div className="border border-white/10 bg-black/40 p-5">
+                    <h3 className="font-display text-2xl font-bold uppercase text-white">
+                      Export Personal Data (JSON)
+                    </h3>
+                    <p className="mt-1 text-xs text-asrt-muted">
+                      Download a complete portable JSON archive of your profile, Steam verification metadata, simulators, team requests, event entries, race results, and notifications.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleExportJson}
+                      className="mt-4 inline-flex items-center gap-2 border border-white/20 bg-white/5 px-5 py-2.5 font-mono text-xs uppercase text-white hover:border-asrt-accent"
+                    >
+                      <Download className="h-4 w-4 text-asrt-accent" />
+                      <span>Download JSON Data Export</span>
+                    </button>
+                  </div>
+
+                  <form
+                    onSubmit={handleDeleteAccount}
+                    className="space-y-4 border border-red-500/35 bg-red-500/5 p-5"
+                  >
+                    <div className="flex items-center gap-2 text-red-400">
+                      <AlertTriangle className="h-5 w-5" />
+                      <h3 className="font-display text-2xl font-bold uppercase text-white">
+                        Delete &amp; Anonymize ASRT Account
+                      </h3>
+                    </div>
+                    <p className="text-xs text-red-200/85">
+                      This immediately removes public profile visibility, clears personal details, unlinks Steam/Discord identifiers, and deactivates your ASRT login. Type{" "}
+                      <code className="font-mono font-bold text-white">DELETE MY ACCOUNT</code> to confirm.
+                    </p>
+                    <input
+                      type="text"
+                      value={deletePhrase}
+                      onChange={(e) => setDeletePhrase(e.target.value)}
+                      placeholder="Type DELETE MY ACCOUNT"
+                      className="w-full border border-red-500/40 bg-black/60 px-3.5 py-2.5 text-sm text-white"
+                    />
+                    <button
+                      type="submit"
+                      disabled={deletePhrase.trim() !== "DELETE MY ACCOUNT"}
+                      className="bg-red-700 px-5 py-2.5 font-mono text-xs font-semibold uppercase text-white hover:bg-red-600 disabled:opacity-40"
+                    >
+                      Permanently Deactivate &amp; Anonymize Account
+                    </button>
+                  </form>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
