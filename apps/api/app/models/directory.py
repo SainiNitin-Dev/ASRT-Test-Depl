@@ -17,6 +17,7 @@ class _DirectoryEntityMixin:
     logo_media_id: Mapped[Optional[str]] = mapped_column(
         String(36), ForeignKey("media_assets.id", ondelete="SET NULL"), nullable=True
     )
+    logo_url: Mapped[str] = mapped_column(String(512), default="", nullable=False)
     banner_media_id: Mapped[Optional[str]] = mapped_column(
         String(36), ForeignKey("media_assets.id", ondelete="SET NULL"), nullable=True
     )

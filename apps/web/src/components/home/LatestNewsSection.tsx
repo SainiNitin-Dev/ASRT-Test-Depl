@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import React, { useState } from "react";
 import { motion } from "framer-motion";
 import { ArrowRight, CheckCircle2, Mail, Newspaper } from "lucide-react";
@@ -13,13 +14,19 @@ import type { NewsCard, PageSection } from "@/types/platform";
 interface LatestNewsSectionProps {
   section: PageSection;
   articles: NewsCard[];
+  sectorLabel?: string;
 }
 
-export function LatestNewsSection({ section, articles }: LatestNewsSectionProps) {
+export function LatestNewsSection({
+  section,
+  articles,
+  sectorLabel = "07",
+}: LatestNewsSectionProps) {
   const c = section.content_json as {
     eyebrow?: string;
     heading?: string;
     description?: string;
+    categories?: string[];
     empty_state_title?: string;
     empty_state_copy?: string;
     cta?: { label: string; href: string };
@@ -32,6 +39,9 @@ export function LatestNewsSection({ section, articles }: LatestNewsSectionProps)
     type: "success" | "error";
     text: string;
   } | null>(null);
+
+  const featuredArticle = articles[0] || null;
+  const secondaryArticles = articles.slice(1);
 
   async function handleSubscribe(e: React.FormEvent) {
     e.preventDefault();
@@ -65,6 +75,7 @@ export function LatestNewsSection({ section, articles }: LatestNewsSectionProps)
   return (
     <section
       id="latest-news"
+      aria-label="Latest News and Announcements"
       className="border-b border-white/[0.08] bg-asrt-surface py-24 lg:py-28"
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -75,13 +86,13 @@ export function LatestNewsSection({ section, articles }: LatestNewsSectionProps)
           viewport={{ once: true, amount: 0.05 }}
         >
           <SectionHeader
-            sector="07"
+            sector={sectorLabel}
             eyebrow={c.eyebrow || "PADDOCK BRIEFING"}
             heading={c.heading || "Latest News & Announcements"}
             description={c.description}
             action={
               <MotorsportButton href={c.cta?.href || "/news"} variant="secondary">
-                <span>{c.cta?.label || "Visit Newsroom"}</span>
+                <span>{c.cta?.label || "View All News"}</span>
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
               </MotorsportButton>
             }
@@ -89,54 +100,122 @@ export function LatestNewsSection({ section, articles }: LatestNewsSectionProps)
         </motion.div>
 
         <div className="grid gap-8 lg:grid-cols-12">
-          {/* Articles / Honest Newsroom Launch State */}
+          {/* Articles / Featured Dispatch / Honest Empty State */}
           <div className="lg:col-span-8">
-            {articles.length > 0 ? (
-              <div className="grid gap-6 sm:grid-cols-2">
-                {articles.map((article) => (
-                  <article
-                    key={article.id}
-                    className="asrt-panel asrt-panel-chamfer flex flex-col justify-between p-6"
-                  >
-                    <div>
-                      <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-asrt-accent">
-                        {article.category}
+            {featuredArticle ? (
+              <div className="space-y-6">
+                {/* Featured Article Card */}
+                <article className="asrt-panel asrt-panel-chamfer overflow-hidden p-7">
+                  {featuredArticle.cover_image_url && (
+                    <img
+                      src={featuredArticle.cover_image_url}
+                      alt={featuredArticle.title}
+                      loading="lazy"
+                      className="mb-5 aspect-[16/7] w-full rounded-sm object-cover"
+                    />
+                  )}
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] uppercase tracking-[0.18em]">
+                    <span className="text-asrt-accent">{featuredArticle.category}</span>
+                    {featuredArticle.published_at && (
+                      <span className="text-asrt-muted">
+                        {new Date(featuredArticle.published_at).toLocaleDateString()}
                       </span>
-                      <h3 className="mt-3 font-display text-2xl font-bold uppercase text-white">
-                        {article.title}
-                      </h3>
-                      <p className="mt-3 text-sm leading-relaxed text-asrt-muted">
-                        {article.excerpt}
-                      </p>
-                    </div>
-                    {article.published_at && (
-                      <p className="mt-6 border-t border-white/[0.08] pt-4 font-mono text-[11px] text-asrt-muted">
-                        {new Date(article.published_at).toLocaleDateString()}
-                      </p>
                     )}
-                  </article>
-                ))}
+                  </div>
+                  <h3 className="mt-3 font-display text-3xl font-bold uppercase text-white sm:text-4xl">
+                    <Link
+                      href={`/news?slug=${featuredArticle.slug}`}
+                      className="transition-colors hover:text-asrt-accent"
+                    >
+                      {featuredArticle.title}
+                    </Link>
+                  </h3>
+                  <p className="mt-3 text-sm leading-relaxed text-asrt-muted sm:text-base">
+                    {featuredArticle.excerpt}
+                  </p>
+                  <div className="mt-5">
+                    <Link
+                      href={`/news?slug=${featuredArticle.slug}`}
+                      className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-[0.16em] text-white hover:text-asrt-accent"
+                    >
+                      <span>Read Dispatch</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
+                  </div>
+                </article>
+
+                {secondaryArticles.length > 0 && (
+                  <div className="grid gap-5 sm:grid-cols-2">
+                    {secondaryArticles.map((article) => (
+                      <article
+                        key={article.id}
+                        className="asrt-panel flex flex-col justify-between p-6"
+                      >
+                        <div>
+                          <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-asrt-accent">
+                            {article.category}
+                          </span>
+                          <h4 className="mt-2 font-display text-2xl font-bold uppercase text-white">
+                            <Link
+                              href={`/news?slug=${article.slug}`}
+                              className="hover:text-asrt-accent"
+                            >
+                              {article.title}
+                            </Link>
+                          </h4>
+                          <p className="mt-2 line-clamp-2 text-sm text-asrt-muted">
+                            {article.excerpt}
+                          </p>
+                        </div>
+                        {article.published_at && (
+                          <p className="mt-5 border-t border-white/[0.08] pt-3 font-mono text-[11px] text-asrt-muted">
+                            {new Date(article.published_at).toLocaleDateString()}
+                          </p>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+                )}
               </div>
             ) : (
               <div className="asrt-panel asrt-panel-chamfer flex h-full flex-col justify-between p-8">
                 <div>
                   <div className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-asrt-accent">
                     <Newspaper className="h-3.5 w-3.5" />
-                    <span>Editorial System Online</span>
+                    <span>Editorial System Online · Published Articles Only</span>
                   </div>
                   <h3 className="mt-4 font-display text-3xl font-bold uppercase text-white">
-                    {c.empty_state_title || "Newsroom Ready for First Dispatch"}
+                    {c.empty_state_title || "Newsroom Ready for First Published Dispatch"}
                   </h3>
                   <p className="mt-3 max-w-xl text-sm leading-relaxed text-asrt-muted sm:text-base">
                     {c.empty_state_copy}
                   </p>
                 </div>
 
-                <div className="mt-8 flex flex-wrap gap-2.5 border-t border-white/[0.08] pt-6 font-mono text-[11px] uppercase tracking-wider text-asrt-muted">
-                  <span className="border border-white/10 bg-black/40 px-3 py-1">Drafts</span>
-                  <span className="border border-white/10 bg-black/40 px-3 py-1">Scheduled Publish</span>
-                  <span className="border border-white/10 bg-black/40 px-3 py-1">Categories</span>
-                  <span className="border border-white/10 bg-black/40 px-3 py-1">Images &amp; Video</span>
+                <div className="mt-8 border-t border-white/[0.08] pt-6">
+                  <p className="mb-3 font-mono text-[10px] uppercase tracking-[0.2em] text-asrt-muted">
+                    Supported News Categories
+                  </p>
+                  <div className="flex flex-wrap gap-2 font-mono text-[10px] uppercase tracking-wider text-asrt-text">
+                    {(
+                      c.categories || [
+                        "ASRT Announcements",
+                        "Community Updates",
+                        "Sim Shepherds",
+                        "Partner Announcements",
+                        "Racing and Championships",
+                        "Media and Highlights",
+                        "Important Updates",
+                      ]
+                    ).map((cat) => (
+                      <span
+                        key={cat}
+                        className="border border-white/10 bg-black/40 px-2.5 py-1"
+                      >
+                        {cat}
+                      </span>
+                    ))}
+                  </div>
                 </div>
               </div>
             )}
@@ -196,9 +275,7 @@ export function LatestNewsSection({ section, articles }: LatestNewsSectionProps)
                   <p
                     role="status"
                     className={`flex items-start gap-2 text-xs ${
-                      statusMessage.type === "success"
-                        ? "text-emerald-400"
-                        : "text-red-400"
+                      statusMessage.type === "success" ? "text-emerald-400" : "text-red-400"
                     }`}
                   >
                     {statusMessage.type === "success" && (

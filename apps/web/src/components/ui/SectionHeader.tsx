@@ -24,7 +24,7 @@ export function SectionHeader({
       className={`mb-12 flex flex-col gap-6 ${
         isCentered
           ? "items-center text-center"
-          : "md:flex-row md:items-end md:justify-between"
+          : "lg:flex-row lg:items-end lg:justify-between"
       }`}
     >
       <div className={isCentered ? "max-w-3xl" : "max-w-2xl"}>
@@ -52,7 +52,7 @@ export function SectionHeader({
         )}
       </div>
 
-      {action && !isCentered && <div className="shrink-0">{action}</div>}
+      {action && !isCentered && <div className="max-w-full lg:shrink-0">{action}</div>}
     </div>
   );
 }

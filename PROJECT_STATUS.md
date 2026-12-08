@@ -2,8 +2,8 @@
 
 **Last Updated:** 2026-12-09  
 **Project Root:** `E:\ASRT-Platform`  
-**Current Milestone:** Milestone 1.5 — Local Security Audit Remediation & Self-Hosted Oracle Always Free Foundation  
-**Next Milestone (Paused Until Infrastructure Approved & Verified):** Page-by-Page Public Website Design (starting with Sim Shepherds after Homepage & Oracle Infrastructure sign-off)
+**Current Milestone:** Page 01 — Complete Homepage Implementation (Implemented & Browser-Verified across Desktop/Tablet/Mobile; Awaiting Owner Review)  
+**Next Milestone:** Page 02 (`Sim Shepherds`) once Homepage is reviewed, OR live Oracle Always Free audit/deployment as soon as SSH (`arv-pas`) is reachable.
 
 ---
 

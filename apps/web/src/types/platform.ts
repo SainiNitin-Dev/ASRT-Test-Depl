@@ -19,7 +19,9 @@ export interface BrandSettings {
   heading_font: string;
   body_font: string;
   mono_font: string;
+  logo_url: string;
   discord_invite_url: string;
+  copyright_text: string;
   social_links_json: SocialLinkItem[];
   public_contact_json: Record<string, string>;
   updated_at?: string;
@@ -59,7 +61,7 @@ export interface SitePage {
 }
 
 export interface DriverSimulator {
-  simulator: "acc" | "lmu" | "iracing" | string;
+  simulator: string;
   in_game_name: string | null;
   primary_class: string | null;
   verification_status: "verified" | "self_declared" | "unavailable" | string;
@@ -74,7 +76,9 @@ export interface DriverCard {
   country_code: string;
   car_number: string | null;
   bio: string;
+  approved_image_url: string;
   is_featured: boolean;
+  featured_order: number;
   is_sim_shepherd: boolean;
   sim_shepherd_role: string | null;
   steam_verified: boolean;
@@ -87,6 +91,7 @@ export interface DirectoryCard {
   slug: string;
   name: string;
   tagline: string;
+  logo_url: string;
   website_url: string | null;
   is_featured: boolean;
   category_label: string;
@@ -98,6 +103,8 @@ export interface NewsCard {
   title: string;
   excerpt: string;
   category: string;
+  cover_image_url: string;
+  is_featured: boolean;
   published_at: string | null;
 }
 
@@ -110,7 +117,19 @@ export interface RacingEventCard {
   track_name: string;
   car_class: string;
   status: string;
+  is_featured: boolean;
   starts_at: string | null;
+}
+
+export interface RecentResultHighlight {
+  event_id: string;
+  event_slug: string;
+  event_title: string;
+  simulator: string;
+  winner_racing_name: string;
+  position: number;
+  points_awarded: number;
+  completed_at: string | null;
 }
 
 export interface PitStopDealCard {
@@ -124,8 +143,21 @@ export interface PitStopDealCard {
   mrp_inr: number | null;
   availability_status: string;
   product_url: string;
+  image_url: string;
   source_type: string;
   last_checked_at: string;
+  is_stale: boolean;
+}
+
+export interface VerifiedPlatformStats {
+  published_drivers: number;
+  published_sim_shepherds: number;
+  active_events: number;
+  published_partners: number;
+  published_collaborators: number;
+  published_sponsors: number;
+  published_news: number;
+  published_pit_stop_deals: number;
 }
 
 export interface HomePagePayload {
@@ -133,10 +165,14 @@ export interface HomePagePayload {
   navigation: NavigationItem[];
   page: SitePage;
   featured_drivers: DriverCard[];
+  featured_sim_shepherds: DriverCard[];
   sim_shepherds_count: number;
   featured_partners: DirectoryCard[];
+  featured_collaborators: DirectoryCard[];
   featured_sponsors: DirectoryCard[];
   latest_news: NewsCard[];
   upcoming_events: RacingEventCard[];
+  recent_verified_results: RecentResultHighlight[];
   featured_pit_stop_deals: PitStopDealCard[];
+  verified_stats: VerifiedPlatformStats;
 }

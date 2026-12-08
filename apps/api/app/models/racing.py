@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, Optional
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -31,6 +31,7 @@ class RacingEvent(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     banner_media_id: Mapped[Optional[str]] = mapped_column(
         String(36), ForeignKey("media_assets.id", ondelete="SET NULL"), nullable=True
     )
+    is_featured: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
 
     entries: Mapped[list["EventEntry"]] = relationship(back_populates="event", cascade="all, delete-orphan")
     results: Mapped[list["RaceResult"]] = relationship(back_populates="event", cascade="all, delete-orphan")

@@ -19,20 +19,25 @@ interface HomePageRendererProps {
 }
 
 /**
- * Renders Homepage sections strictly in CMS sort_order, honoring visibility flags.
- * Reordering, hiding, or editing sections in the Owner Control Centre updates the page automatically.
+ * Renders Homepage sections strictly in CMS sort_order, honoring visibility flags,
+ * and dynamically computes sequential SEC 01..NN telemetry labels.
  */
-export function HomePageRenderer({
-  payload,
-  apiConnected,
-}: HomePageRendererProps) {
+export function HomePageRenderer({ payload, apiConnected }: HomePageRendererProps) {
   const orderedSections = [...payload.page.sections]
     .filter((s) => s.is_visible)
     .sort((a, b) => a.sort_order - b.sort_order);
 
+  let nonHeroCounter = 0;
+
   return (
     <div>
       {orderedSections.map((section) => {
+        const isHero = section.section_type === "cinematic_hero";
+        if (!isHero) {
+          nonHeroCounter += 1;
+        }
+        const sectorLabel = String(nonHeroCounter).padStart(2, "0");
+
         switch (section.section_type) {
           case "cinematic_hero":
             return (
@@ -48,7 +53,8 @@ export function HomePageRenderer({
               <AsrtIntroSection
                 key={section.id}
                 section={section}
-                brand={payload.brand}
+                verifiedStats={payload.verified_stats}
+                sectorLabel={sectorLabel}
               />
             );
           case "sim_shepherds_intro":
@@ -57,6 +63,8 @@ export function HomePageRenderer({
                 key={section.id}
                 section={section}
                 rosterCount={payload.sim_shepherds_count}
+                teamDrivers={payload.featured_sim_shepherds}
+                sectorLabel={sectorLabel}
               />
             );
           case "featured_drivers":
@@ -65,6 +73,7 @@ export function HomePageRenderer({
                 key={section.id}
                 section={section}
                 drivers={payload.featured_drivers}
+                sectorLabel={sectorLabel}
               />
             );
           case "racing_highlights":
@@ -73,14 +82,8 @@ export function HomePageRenderer({
                 key={section.id}
                 section={section}
                 events={payload.upcoming_events}
-              />
-            );
-          case "pit_stop_preview":
-            return (
-              <PitStopPreviewSection
-                key={section.id}
-                section={section}
-                deals={payload.featured_pit_stop_deals}
+                recentResults={payload.recent_verified_results}
+                sectorLabel={sectorLabel}
               />
             );
           case "partners_and_sponsors":
@@ -89,7 +92,18 @@ export function HomePageRenderer({
                 key={section.id}
                 section={section}
                 partners={payload.featured_partners}
+                collaborators={payload.featured_collaborators}
                 sponsors={payload.featured_sponsors}
+                sectorLabel={sectorLabel}
+              />
+            );
+          case "pit_stop_preview":
+            return (
+              <PitStopPreviewSection
+                key={section.id}
+                section={section}
+                deals={payload.featured_pit_stop_deals}
+                sectorLabel={sectorLabel}
               />
             );
           case "latest_news":
@@ -98,6 +112,7 @@ export function HomePageRenderer({
                 key={section.id}
                 section={section}
                 articles={payload.latest_news}
+                sectorLabel={sectorLabel}
               />
             );
           case "community_invitation":

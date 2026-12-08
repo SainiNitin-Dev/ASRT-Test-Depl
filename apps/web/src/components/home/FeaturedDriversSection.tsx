@@ -3,7 +3,7 @@
 import Link from "next/link";
 import React from "react";
 import { motion } from "framer-motion";
-import { ArrowRight, BadgeCheck, Camera, ShieldCheck, UserPlus } from "lucide-react";
+import { ArrowRight, BadgeCheck, Camera, ShieldCheck, User, UserPlus } from "lucide-react";
 
 import { MotorsportButton } from "@/components/ui/MotorsportButton";
 import { SectionHeader } from "@/components/ui/SectionHeader";
@@ -13,11 +13,13 @@ import type { DriverCard, PageSection } from "@/types/platform";
 interface FeaturedDriversSectionProps {
   section: PageSection;
   drivers: DriverCard[];
+  sectorLabel?: string;
 }
 
 export function FeaturedDriversSection({
   section,
   drivers,
+  sectorLabel = "03",
 }: FeaturedDriversSectionProps) {
   const c = section.content_json as {
     eyebrow?: string;
@@ -31,6 +33,7 @@ export function FeaturedDriversSection({
   return (
     <section
       id="featured-drivers"
+      aria-label="Featured ASRT Drivers"
       className="border-b border-white/[0.08] bg-asrt-surface py-24 lg:py-28"
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -41,13 +44,13 @@ export function FeaturedDriversSection({
           viewport={{ once: true, amount: 0.05 }}
         >
           <SectionHeader
-            sector="03"
+            sector={sectorLabel}
             eyebrow={c.eyebrow || "THE GRID"}
             heading={c.heading || "Featured ASRT Drivers"}
             description={c.description}
             action={
               <MotorsportButton href={c.cta?.href || "/drivers"} variant="secondary">
-                <span>{c.cta?.label || "Open Drivers Portal"}</span>
+                <span>{c.cta?.label || "View All Drivers"}</span>
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
               </MotorsportButton>
             }
@@ -66,19 +69,34 @@ export function FeaturedDriversSection({
               <motion.article
                 key={driver.id}
                 variants={staggerItem}
-                className="asrt-panel asrt-panel-chamfer group flex flex-col justify-between p-6 transition-all hover:border-asrt-accent/60"
+                className="asrt-panel asrt-panel-chamfer group flex flex-col justify-between overflow-hidden p-6 transition-all hover:border-asrt-accent/60"
               >
                 <div>
                   <div className="flex items-start justify-between gap-4">
-                    <div>
-                      <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-asrt-muted">
-                        {driver.country_code || "INTL"}
-                        {driver.is_sim_shepherd ? " · SIM SHEPHERDS" : ""}
-                      </span>
-                      <h3 className="mt-1 font-display text-3xl font-bold uppercase text-white">
-                        {driver.racing_name}
-                      </h3>
+                    <div className="flex items-center gap-3.5">
+                      {driver.approved_image_url ? (
+                        <img
+                          src={driver.approved_image_url}
+                          alt={`${driver.racing_name} approved profile portrait`}
+                          loading="lazy"
+                          className="h-14 w-14 rounded-sm border border-white/15 object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-14 w-14 items-center justify-center rounded-sm border border-white/10 bg-black/50 text-asrt-muted">
+                          <User className="h-6 w-6" />
+                        </div>
+                      )}
+                      <div>
+                        <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-asrt-muted">
+                          {driver.country_code || "ASRT DRIVER"}
+                          {driver.is_sim_shepherd ? " · SIM SHEPHERDS" : ""}
+                        </span>
+                        <h3 className="mt-0.5 font-display text-2xl font-bold uppercase text-white">
+                          {driver.racing_name}
+                        </h3>
+                      </div>
                     </div>
+
                     {driver.car_number && (
                       <span className="font-display text-3xl font-extrabold text-asrt-accent">
                         #{driver.car_number}
@@ -86,9 +104,9 @@ export function FeaturedDriversSection({
                     )}
                   </div>
 
-                  <p className="mt-3 line-clamp-2 text-sm text-asrt-muted">
-                    {driver.bio || "Verified ASRT community driver."}
-                  </p>
+                  {driver.bio && (
+                    <p className="mt-4 line-clamp-2 text-sm text-asrt-muted">{driver.bio}</p>
+                  )}
 
                   <div className="mt-5 flex flex-wrap gap-2">
                     {driver.steam_verified && (
@@ -122,7 +140,6 @@ export function FeaturedDriversSection({
             ))}
           </motion.div>
         ) : (
-          /* Honest, Premium Motorsport Onboarding Showcase — Zero Invented Drivers */
           <motion.div
             variants={sectionReveal}
             initial="hidden"
@@ -145,20 +162,20 @@ export function FeaturedDriversSection({
                 </p>
 
                 <div className="mt-8 flex flex-wrap gap-4">
-                  <MotorsportButton href="/drivers" variant="primary">
+                  <MotorsportButton href="/drivers#steam-login" variant="primary">
                     <UserPlus className="h-4 w-4" />
-                    <span>Explore Driver Registration</span>
+                    <span>Sign In With Steam</span>
                   </MotorsportButton>
-                  <MotorsportButton href="/drivers#ai-portrait" variant="secondary">
+                  <MotorsportButton href="/drivers" variant="secondary">
                     <Camera className="h-4 w-4" />
-                    <span>AI Racing Suit Portrait System</span>
+                    <span>View All Drivers</span>
                   </MotorsportButton>
                 </div>
               </div>
 
               <div className="bg-black/35 p-8 lg:col-span-5 lg:p-10">
                 <p className="font-mono text-xs uppercase tracking-[0.2em] text-white">
-                  What Every Driver Profile Includes
+                  Driver Privacy &amp; Verification Guarantees
                 </p>
                 <div className="mt-6 space-y-5">
                   <div className="border-l-2 border-asrt-accent pl-4">
@@ -166,23 +183,23 @@ export function FeaturedDriversSection({
                       Server-Side Steam OpenID Verification
                     </h4>
                     <p className="mt-1 text-xs leading-relaxed text-asrt-muted">
-                      Cryptographic proof of Steam account ownership plus optional Discord linking.
+                      Verifies Steam account ownership without fabricating game ownership or exposing private identifiers.
                     </p>
                   </div>
                   <div className="border-l-2 border-white/25 pl-4">
                     <h4 className="font-display text-lg font-bold uppercase text-white">
-                      Verified vs. Self-Declared Labels
+                      Opt-In Public &amp; Country Controls
                     </h4>
                     <p className="mt-1 text-xs leading-relaxed text-asrt-muted">
-                      Clear separation between verified credentials and self-declared simulator profiles across ACC, LMU, and iRacing.
+                      Drivers control public listing visibility and country display; admins control featured card order.
                     </p>
                   </div>
                   <div className="border-l-2 border-white/25 pl-4">
                     <h4 className="font-display text-lg font-bold uppercase text-white">
-                      Consent-First AI Motorsport Portraits
+                      Consent-First Approved Portraits
                     </h4>
                     <p className="mt-1 text-xs leading-relaxed text-asrt-muted">
-                      Original uploads are preserved untouched; generated ASRT suit portraits require explicit driver preview &amp; approval before publishing.
+                      Original uploads stay preserved; generated portraits never publish without explicit driver approval.
                     </p>
                   </div>
                 </div>

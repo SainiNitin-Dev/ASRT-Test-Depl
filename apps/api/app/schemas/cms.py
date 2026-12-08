@@ -20,7 +20,9 @@ class BrandSettingsOut(BaseModel):
     heading_font: str
     body_font: str
     mono_font: str
+    logo_url: str = ""
     discord_invite_url: str
+    copyright_text: str = ""
     social_links_json: list[dict[str, Any]]
     public_contact_json: dict[str, Any]
     updated_at: datetime
@@ -40,7 +42,9 @@ class BrandSettingsUpdate(BaseModel):
     heading_font: Optional[str] = Field(default=None, max_length=100)
     body_font: Optional[str] = Field(default=None, max_length=100)
     mono_font: Optional[str] = Field(default=None, max_length=100)
+    logo_url: Optional[str] = Field(default=None, max_length=512)
     discord_invite_url: Optional[str] = Field(default=None, max_length=512)
+    copyright_text: Optional[str] = Field(default=None, max_length=255)
     social_links_json: Optional[list[dict[str, Any]]] = None
     public_contact_json: Optional[dict[str, Any]] = None
 
@@ -55,6 +59,15 @@ class NavigationItemOut(BaseModel):
     sort_order: int
     is_visible: bool
     open_in_new_tab: bool
+
+
+class NavigationItemInput(BaseModel):
+    location: str = Field(default="header", pattern=r"^(header|footer_primary|footer_community)$")
+    label: str = Field(min_length=1, max_length=80)
+    href: str = Field(min_length=1, max_length=255)
+    sort_order: int = Field(default=0, ge=0)
+    is_visible: bool = True
+    open_in_new_tab: bool = False
 
 
 class PageSectionOut(BaseModel):
@@ -80,6 +93,15 @@ class PageSectionUpdate(BaseModel):
     style_json: Optional[dict[str, Any]] = None
     animation_json: Optional[dict[str, Any]] = None
     responsive_json: Optional[dict[str, Any]] = None
+
+
+class SectionOrderItem(BaseModel):
+    section_id: str
+    sort_order: int = Field(ge=0)
+
+
+class PageSectionReorderRequest(BaseModel):
+    items: list[SectionOrderItem] = Field(min_length=1)
 
 
 class SitePageOut(BaseModel):

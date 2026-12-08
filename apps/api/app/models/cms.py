@@ -58,10 +58,16 @@ class BrandSettings(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     logo_media_id: Mapped[Optional[str]] = mapped_column(
         String(36), ForeignKey("media_assets.id", ondelete="SET NULL"), nullable=True
     )
+    logo_url: Mapped[str] = mapped_column(String(512), default="", nullable=False)
     favicon_media_id: Mapped[Optional[str]] = mapped_column(
         String(36), ForeignKey("media_assets.id", ondelete="SET NULL"), nullable=True
     )
     discord_invite_url: Mapped[str] = mapped_column(String(512), default="", nullable=False)
+    copyright_text: Mapped[str] = mapped_column(
+        String(255),
+        default="ASRT Platform. All logos, media & styling configurable via Owner Control Centre.",
+        nullable=False,
+    )
     social_links_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
     public_contact_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
 

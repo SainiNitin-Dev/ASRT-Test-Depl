@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -10,14 +10,63 @@ from app.models.users import AdminAuditLog, User
 from app.schemas.cms import (
     BrandSettingsOut,
     BrandSettingsUpdate,
+    NavigationItemInput,
     NavigationItemOut,
     PageSectionOut,
+    PageSectionReorderRequest,
     PageSectionUpdate,
     SiteConfigOut,
     SitePageOut,
 )
 
 router = APIRouter(prefix="/cms", tags=["CMS & Owner Visual Control"])
+
+
+async def _record_page_version(
+    db: AsyncSession,
+    page_id: str,
+    user_id: str,
+    summary: str,
+) -> int:
+    versions_res = await db.execute(
+        select(PageVersion)
+        .where(PageVersion.page_id == page_id)
+        .order_by(PageVersion.version_number.desc())
+        .limit(1)
+    )
+    latest = versions_res.scalar_one_or_none()
+    next_version = (latest.version_number + 1) if latest else 1
+
+    all_sections_res = await db.execute(
+        select(PageSection)
+        .where(PageSection.page_id == page_id)
+        .order_by(PageSection.sort_order.asc())
+    )
+    snapshot_sections = [
+        {
+            "section_key": s.section_key,
+            "section_type": s.section_type,
+            "title": s.title,
+            "sort_order": s.sort_order,
+            "is_visible": s.is_visible,
+            "content_json": s.content_json,
+            "style_json": s.style_json,
+            "animation_json": s.animation_json,
+        }
+        for s in all_sections_res.scalars().all()
+    ]
+
+    db.add(
+        PageVersion(
+            page_id=page_id,
+            version_number=next_version,
+            status="published",
+            change_summary=summary,
+            snapshot_json={"sections": snapshot_sections},
+            created_by_user_id=user_id,
+        )
+    )
+    return next_version
 
 
 @router.get("/site-config", response_model=SiteConfigOut)
@@ -46,6 +95,24 @@ async def get_public_page(slug: str, db: AsyncSession = Depends(get_db)):
         select(SitePage)
         .options(selectinload(SitePage.sections))
         .where(SitePage.slug == slug, SitePage.status == "published")
+    )
+    page = result.scalar_one_or_none()
+    if page is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Page not found.")
+    return SitePageOut.model_validate(page)
+
+
+@router.get("/admin/pages/{slug}/preview", response_model=SitePageOut)
+async def preview_page_admin(
+    slug: str,
+    db: AsyncSession = Depends(get_db),
+    _current_user: User = Depends(require_roles("owner", "admin", "editor")),
+):
+    """Owner/editor preview endpoint returning draft, scheduled, or published page state."""
+    result = await db.execute(
+        select(SitePage)
+        .options(selectinload(SitePage.sections))
+        .where(SitePage.slug == slug)
     )
     page = result.scalar_one_or_none()
     if page is None:
@@ -103,44 +170,8 @@ async def update_page_section(
     for field, value in changes.items():
         setattr(section, field, value)
 
-    # Create a new version snapshot for version history & rollback support
-    versions_res = await db.execute(
-        select(PageVersion)
-        .where(PageVersion.page_id == section.page_id)
-        .order_by(PageVersion.version_number.desc())
-        .limit(1)
-    )
-    latest = versions_res.scalar_one_or_none()
-    next_version = (latest.version_number + 1) if latest else 1
-
-    all_sections_res = await db.execute(
-        select(PageSection)
-        .where(PageSection.page_id == section.page_id)
-        .order_by(PageSection.sort_order.asc())
-    )
-    snapshot_sections = [
-        {
-            "section_key": s.section_key,
-            "section_type": s.section_type,
-            "title": s.title,
-            "sort_order": s.sort_order,
-            "is_visible": s.is_visible,
-            "content_json": s.content_json,
-            "style_json": s.style_json,
-            "animation_json": s.animation_json,
-        }
-        for s in all_sections_res.scalars().all()
-    ]
-
-    db.add(
-        PageVersion(
-            page_id=section.page_id,
-            version_number=next_version,
-            status="published",
-            change_summary=f"Updated section '{section.section_key}'",
-            snapshot_json={"sections": snapshot_sections},
-            created_by_user_id=current_user.id,
-        )
+    next_version = await _record_page_version(
+        db, section.page_id, current_user.id, f"Updated section '{section.section_key}'"
     )
     db.add(
         AdminAuditLog(
@@ -155,3 +186,77 @@ async def update_page_section(
     await db.commit()
     await db.refresh(section)
     return PageSectionOut.model_validate(section)
+
+
+@router.put("/admin/pages/{slug}/sections/reorder", response_model=list[PageSectionOut])
+async def reorder_page_sections(
+    slug: str,
+    payload: PageSectionReorderRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles("owner", "admin", "editor")),
+):
+    page_res = await db.execute(
+        select(SitePage)
+        .options(selectinload(SitePage.sections))
+        .where(SitePage.slug == slug)
+    )
+    page = page_res.scalar_one_or_none()
+    if page is None:
+        raise HTTPException(status_code=404, detail="Page not found.")
+
+    section_map = {s.id: s for s in page.sections}
+    for item in payload.items:
+        if item.section_id not in section_map:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Section '{item.section_id}' does not belong to page '{slug}'.",
+            )
+        section_map[item.section_id].sort_order = item.sort_order
+
+    next_version = await _record_page_version(
+        db, page.id, current_user.id, f"Reordered sections on page '{slug}'"
+    )
+    db.add(
+        AdminAuditLog(
+            actor_user_id=current_user.id,
+            action="cms.sections.reorder",
+            resource_type="site_page",
+            resource_id=page.id,
+            metadata_json={"slug": slug, "version": next_version, "count": len(payload.items)},
+            ip_address=request.client.host if request.client else None,
+        )
+    )
+    await db.commit()
+
+    ordered = sorted(page.sections, key=lambda s: s.sort_order)
+    return [PageSectionOut.model_validate(s) for s in ordered]
+
+
+@router.put("/admin/navigation", response_model=list[NavigationItemOut])
+async def replace_navigation(
+    items: list[NavigationItemInput],
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles("owner", "admin")),
+):
+    await db.execute(delete(NavigationItem))
+    created: list[NavigationItem] = []
+    for item in items:
+        row = NavigationItem(**item.model_dump())
+        db.add(row)
+        created.append(row)
+    await db.flush()
+
+    db.add(
+        AdminAuditLog(
+            actor_user_id=current_user.id,
+            action="cms.navigation.replace",
+            resource_type="navigation_items",
+            resource_id="global",
+            metadata_json={"item_count": len(created)},
+            ip_address=request.client.host if request.client else None,
+        )
+    )
+    await db.commit()
+    return [NavigationItemOut.model_validate(r) for r in sorted(created, key=lambda x: x.sort_order)]

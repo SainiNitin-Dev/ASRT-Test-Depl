@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { ArrowRight, ChevronDown, Radio, ShieldCheck } from "lucide-react";
 
@@ -16,6 +16,16 @@ interface HeroSectionProps {
 }
 
 export function HeroSection({ section, brand, apiConnected }: HeroSectionProps) {
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    setPrefersReducedMotion(mq.matches);
+    const handler = (e: MediaQueryListEvent) => setPrefersReducedMotion(e.matches);
+    mq.addEventListener("change", handler);
+    return () => mq.removeEventListener("change", handler);
+  }, []);
+
   const c = section.content_json as {
     eyebrow?: string;
     headline?: string;
@@ -23,36 +33,75 @@ export function HeroSection({ section, brand, apiConnected }: HeroSectionProps) 
     subheadline?: string;
     primary_cta?: { label: string; href: string };
     secondary_cta?: { label: string; href: string };
+    hero_media_type?: "telemetry" | "image" | "video";
+    hero_image_url?: string;
+    hero_mobile_image_url?: string;
+    hero_video_url?: string;
+    hero_video_poster_url?: string;
     simulators?: { code: string; name: string }[];
     placeholder_media_notice?: string;
   };
 
-  const discordHref = brand.discord_invite_url || c.primary_cta?.href || "/contact#discord";
+  const primaryHref = c.primary_cta?.href || "#asrt-intro";
   const discordExternal = Boolean(brand.discord_invite_url);
+  const secondaryHref = brand.discord_invite_url || c.secondary_cta?.href || "#community-invitation";
+
+  const hasCustomVideo = c.hero_media_type === "video" && Boolean(c.hero_video_url);
+  const hasCustomImage =
+    (c.hero_media_type === "image" && Boolean(c.hero_image_url)) ||
+    (hasCustomVideo && prefersReducedMotion && Boolean(c.hero_video_poster_url || c.hero_image_url));
+
+  const fallbackImage = c.hero_image_url || c.hero_video_poster_url || "";
+  const mobileImage = c.hero_mobile_image_url || fallbackImage;
 
   return (
     <section
       id="hero"
+      aria-label="ASRT Hero"
       className="relative isolate flex min-h-[88vh] items-center overflow-hidden border-b border-white/[0.08] bg-asrt-bg"
     >
-      {/* Subtle Architectural Three.js Racing Telemetry Horizon */}
-      <TelemetryHeroCanvas />
+      {/* CMS-Controlled Background Media: Video (muted, reduced-motion safe) | Responsive Image | Three.js Telemetry */}
+      {hasCustomVideo && !prefersReducedMotion ? (
+        <video
+          autoPlay
+          muted
+          loop
+          playsInline
+          preload="metadata"
+          poster={c.hero_video_poster_url || c.hero_image_url || undefined}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-55"
+        >
+          <source src={c.hero_video_url} type="video/mp4" />
+        </video>
+      ) : hasCustomImage && fallbackImage ? (
+        <picture aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full">
+          {mobileImage && <source media="(max-width: 767px)" srcSet={mobileImage} />}
+          <img
+            src={fallbackImage}
+            alt=""
+            className="h-full w-full object-cover object-center opacity-50"
+          />
+        </picture>
+      ) : (
+        <TelemetryHeroCanvas />
+      )}
 
-      {/* Atmospheric Depth Vignettes */}
+      {/* Readability & Atmospheric Depth Scrims */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-crimson-radial"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-asrt-bg via-asrt-bg/35 to-asrt-bg/65"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-asrt-bg via-asrt-bg/40 to-asrt-bg/70"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-gradient-to-r from-asrt-bg via-asrt-bg/75 to-transparent"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-r from-asrt-bg via-asrt-bg/80 to-transparent"
       />
 
-      <div className="relative z-10 mx-auto w-full max-w-7xl px-4 pb-20 pt-16 sm:px-6 lg:px-8 lg:py-24">
+      <div className="relative z-10 mx-auto w-full max-w-7xl px-4 pb-20 pt-14 sm:px-6 lg:px-8 lg:py-24">
         <div className="grid items-end gap-12 lg:grid-cols-12">
           {/* Primary Editorial Hero Column */}
           <div className="lg:col-span-8">
@@ -93,27 +142,24 @@ export function HeroSection({ section, brand, apiConnected }: HeroSectionProps) 
               {c.subheadline}
             </motion.p>
 
-            {/* Primary & Secondary CTAs */}
+            {/* Primary CTA: Explore ASRT | Secondary CTA: Join Our Discord */}
             <motion.div
               initial={{ opacity: 0, y: 18 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, delay: 0.24, ease: MOTORSPORT_EASE }}
               className="mt-10 flex flex-wrap items-center gap-4"
             >
-              <MotorsportButton
-                href={discordHref}
-                external={discordExternal}
-                variant="primary"
-              >
-                <span>{c.primary_cta?.label || "Join ASRT Discord"}</span>
+              <MotorsportButton href={primaryHref} variant="primary">
+                <span>{c.primary_cta?.label || "Explore ASRT"}</span>
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
               </MotorsportButton>
 
               <MotorsportButton
-                href={c.secondary_cta?.href || "/sim-shepherds"}
+                href={secondaryHref}
+                external={discordExternal}
                 variant="secondary"
               >
-                <span>{c.secondary_cta?.label || "Explore Sim Shepherds"}</span>
+                <span>{c.secondary_cta?.label || "Join Our Discord"}</span>
               </MotorsportButton>
             </motion.div>
           </div>
@@ -132,7 +178,7 @@ export function HeroSection({ section, brand, apiConnected }: HeroSectionProps) 
                   <span>Active Disciplines</span>
                 </div>
                 <span className="font-mono text-[10px] uppercase tracking-widest text-asrt-muted">
-                  3 SIMS
+                  {(c.simulators || []).length} SIMS
                 </span>
               </div>
 
@@ -150,13 +196,15 @@ export function HeroSection({ section, brand, apiConnected }: HeroSectionProps) 
                 ))}
               </div>
 
-              <div className="mt-5 flex items-start gap-2.5 border-t border-white/[0.08] pt-4 text-xs text-asrt-muted">
-                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-asrt-accent" />
-                <span>
-                  {c.placeholder_media_notice ||
-                    "Temporary Hero Visual — Replaceable with ASRT photography or video in Owner Control Centre."}
-                </span>
-              </div>
+              {!hasCustomImage && !hasCustomVideo && (
+                <div className="mt-5 flex items-start gap-2.5 border-t border-white/[0.08] pt-4 text-xs text-asrt-muted">
+                  <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-asrt-accent" />
+                  <span>
+                    {c.placeholder_media_notice ||
+                      "Temporary Hero Visual — Replaceable with ASRT Photo or Video in Owner Media Library."}
+                  </span>
+                </div>
+              )}
             </div>
           </motion.div>
         </div>
@@ -165,9 +213,9 @@ export function HeroSection({ section, brand, apiConnected }: HeroSectionProps) 
         <div className="mt-16 flex items-center justify-between border-t border-white/[0.07] pt-6">
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2 font-mono text-[11px] uppercase tracking-[0.2em] text-asrt-muted">
             <span>INDIA · GLOBAL GRID</span>
-            <span className="hidden sm:inline text-white/20">/</span>
+            <span className="hidden text-white/20 sm:inline">/</span>
             <span>STEAM-VERIFIED IDENTITY</span>
-            <span className="hidden sm:inline text-white/20">/</span>
+            <span className="hidden text-white/20 sm:inline">/</span>
             <span>OWNER CMS POWERED</span>
           </div>
 
@@ -175,7 +223,7 @@ export function HeroSection({ section, brand, apiConnected }: HeroSectionProps) 
             href="#asrt-intro"
             className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-asrt-muted transition-colors hover:text-white"
           >
-            <span className="hidden sm:inline">Scroll</span>
+            <span className="hidden sm:inline">Explore</span>
             <ChevronDown className="h-4 w-4 text-asrt-accent" />
           </a>
         </div>

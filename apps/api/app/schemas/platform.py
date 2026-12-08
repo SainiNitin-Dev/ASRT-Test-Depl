@@ -18,17 +18,21 @@ class DriverSimulatorOut(BaseModel):
 
 
 class DriverCardOut(BaseModel):
+    """Public driver card — never exposes private fields (real_name, email, steam_id_64, unapproved portraits)."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: str
     slug: str
     racing_name: str
-    country_code: str
-    car_number: Optional[str]
-    bio: str
+    country_code: str = ""
+    car_number: Optional[str] = None
+    bio: str = ""
+    approved_image_url: str = ""
     is_featured: bool
+    featured_order: int = 0
     is_sim_shepherd: bool
-    sim_shepherd_role: Optional[str]
+    sim_shepherd_role: Optional[str] = None
     steam_verified: bool = False
     discord_linked: bool = False
     simulators: list[DriverSimulatorOut] = []
@@ -41,7 +45,8 @@ class DirectoryCardOut(BaseModel):
     slug: str
     name: str
     tagline: str
-    website_url: Optional[str]
+    logo_url: str = ""
+    website_url: Optional[str] = None
     is_featured: bool
     category_label: str = ""
 
@@ -54,7 +59,9 @@ class NewsCardOut(BaseModel):
     title: str
     excerpt: str
     category: str
-    published_at: Optional[datetime]
+    cover_image_url: str = ""
+    is_featured: bool = False
+    published_at: Optional[datetime] = None
 
 
 class RacingEventCardOut(BaseModel):
@@ -63,12 +70,24 @@ class RacingEventCardOut(BaseModel):
     id: str
     slug: str
     title: str
-    championship_name: Optional[str]
+    championship_name: Optional[str] = None
     simulator: str
     track_name: str
     car_class: str
     status: str
-    starts_at: Optional[datetime]
+    is_featured: bool = False
+    starts_at: Optional[datetime] = None
+
+
+class RecentResultHighlightOut(BaseModel):
+    event_id: str
+    event_slug: str
+    event_title: str
+    simulator: str
+    winner_racing_name: str
+    position: int
+    points_awarded: int
+    completed_at: Optional[datetime] = None
 
 
 class PitStopDealCardOut(BaseModel):
@@ -81,11 +100,26 @@ class PitStopDealCardOut(BaseModel):
     brand: str
     retailer_name: str
     price_inr: int
-    mrp_inr: Optional[int]
+    mrp_inr: Optional[int] = None
     availability_status: str
     product_url: str
+    image_url: str = ""
     source_type: str
     last_checked_at: datetime
+    is_stale: bool = False
+
+
+class VerifiedPlatformStatsOut(BaseModel):
+    """Real database counts ONLY — never fabricated."""
+
+    published_drivers: int = 0
+    published_sim_shepherds: int = 0
+    active_events: int = 0
+    published_partners: int = 0
+    published_collaborators: int = 0
+    published_sponsors: int = 0
+    published_news: int = 0
+    published_pit_stop_deals: int = 0
 
 
 class HomePagePayload(BaseModel):
@@ -93,12 +127,16 @@ class HomePagePayload(BaseModel):
     navigation: list[NavigationItemOut]
     page: SitePageOut
     featured_drivers: list[DriverCardOut]
+    featured_sim_shepherds: list[DriverCardOut]
     sim_shepherds_count: int
     featured_partners: list[DirectoryCardOut]
+    featured_collaborators: list[DirectoryCardOut]
     featured_sponsors: list[DirectoryCardOut]
     latest_news: list[NewsCardOut]
     upcoming_events: list[RacingEventCardOut]
+    recent_verified_results: list[RecentResultHighlightOut]
     featured_pit_stop_deals: list[PitStopDealCardOut]
+    verified_stats: VerifiedPlatformStatsOut
 
 
 class ContactEnquiryCreate(BaseModel):

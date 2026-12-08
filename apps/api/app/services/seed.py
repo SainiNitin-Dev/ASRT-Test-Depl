@@ -1,11 +1,8 @@
 """
 Structural Platform Seed — ZERO fabricated real people, partners, sponsors, or race results.
 
-Seeds only:
-1. Configurable ASRT brand design tokens (all editable later in Owner Control Centre).
-2. Navigation items (strictly without a separate "About ASRT" page — ASRT intro lives on Home).
-3. Homepage CMS sections & initial PageVersion snapshot so the visual page editor works out of the box.
-4. Optional owner bootstrap account ONLY if BOOTSTRAP_OWNER_EMAIL and BOOTSTRAP_OWNER_PASSWORD are set in env.
+Seeds & non-destructively enriches structural brand tokens, navigation, and homepage CMS sections
+so the entire homepage is editable via the Owner Control Centre without modifying source code.
 """
 
 from datetime import datetime, timezone
@@ -28,12 +25,12 @@ DEFAULT_HEADER_NAV = [
     {"label": "Home", "href": "/", "sort_order": 1},
     {"label": "Sim Shepherds", "href": "/sim-shepherds", "sort_order": 2},
     {"label": "Drivers", "href": "/drivers", "sort_order": 3},
-    {"label": "Racing", "href": "/racing", "sort_order": 4},
-    {"label": "ASRT Pit Stop", "href": "/pit-stop", "sort_order": 5},
-    {"label": "News", "href": "/news", "sort_order": 6},
-    {"label": "Partners", "href": "/partners", "sort_order": 7},
-    {"label": "Collaborators", "href": "/collaborators", "sort_order": 8},
-    {"label": "Sponsors", "href": "/sponsors", "sort_order": 9},
+    {"label": "Partners", "href": "/partners", "sort_order": 4},
+    {"label": "Collaborators", "href": "/collaborators", "sort_order": 5},
+    {"label": "Sponsors", "href": "/sponsors", "sort_order": 6},
+    {"label": "Racing", "href": "/racing", "sort_order": 7},
+    {"label": "ASRT Pit Stop", "href": "/pit-stop", "sort_order": 8},
+    {"label": "News", "href": "/news", "sort_order": 9},
     {"label": "Get in Touch", "href": "/contact", "sort_order": 10},
 ]
 
@@ -49,17 +46,22 @@ DEFAULT_HOME_SECTIONS = [
             "headline_accent": "BUILT FOR RACERS.",
             "subheadline": (
                 "ASRT brings Indian and international sim racers together across endurance, "
-                "GT, and open-wheel competition — uniting clean racing standards, competitive "
-                "teams, and a serious motorsport community."
+                "GT, and road competition — uniting clean racing standards, competitive "
+                "teams, verified driver profiles, and transparent motorsport partnerships."
             ),
-            "primary_cta": {"label": "Join ASRT Discord", "href": "/contact#discord"},
-            "secondary_cta": {"label": "Explore Sim Shepherds", "href": "/sim-shepherds"},
+            "primary_cta": {"label": "Explore ASRT", "href": "#asrt-intro"},
+            "secondary_cta": {"label": "Join Our Discord", "href": "/contact#discord"},
+            "hero_media_type": "telemetry",  # telemetry | image | video
+            "hero_image_url": "",
+            "hero_mobile_image_url": "",
+            "hero_video_url": "",
+            "hero_video_poster_url": "",
             "simulators": [
                 {"code": "ACC", "name": "Assetto Corsa Competizione"},
                 {"code": "LMU", "name": "Le Mans Ultimate"},
                 {"code": "iR", "name": "iRacing"},
             ],
-            "placeholder_media_notice": "Temporary Hero Visual — Replaceable in Owner Control Centre",
+            "placeholder_media_notice": "Temporary Hero Visual — Replaceable with ASRT Photo or Video in Owner Media Library",
         },
         "style_json": {"theme": "obsidian", "enable_telemetry_canvas": True},
         "animation_json": {"preset": "precision_reveal", "duration_ms": 650},
@@ -67,21 +69,31 @@ DEFAULT_HOME_SECTIONS = [
     {
         "section_key": "asrt_intro",
         "section_type": "asrt_introduction",
-        "title": "ASRT Introduction",
+        "title": "Introduction to ASRT",
         "sort_order": 2,
         "content_json": {
             "eyebrow": "THE ORGANISATION",
             "heading": "Where Indian Sim Racing Meets International Standards.",
             "lead": (
-                "ASRT is a dedicated sim-racing community built to connect drivers from India "
-                "and across the globe in structured, respectful, high-calibre competition."
+                "ASRT is a sim-racing organisation and community connecting drivers, competitive "
+                "teams, partners, and motorsport enthusiasts across India and around the world."
             ),
             "body": (
-                "Whether you are preparing for your first endurance stint or competing at the "
-                "front of international splits, ASRT provides a structured home for driver "
-                "development, team racing, verified driver profiles, and transparent hardware guidance."
+                "Built for clean wheel-to-wheel competition and long-term community growth, ASRT "
+                "provides a structured digital home for verified driver profiles, Sim Shepherds "
+                "team operations, organised championships, and honest Indian hardware guidance."
             ),
-            "pillars": [
+            "mission": (
+                "Raise the standard of sim racing across India and international grids through "
+                "disciplined racing etiquette, verified driver identity, and welcoming teamwork."
+            ),
+            "vision": (
+                "Build a sustainable, globally respected motorsport organisation where emerging "
+                "and experienced sim racers progress together without barriers or hype."
+            ),
+            "supporting_image_url": "",
+            "supporting_image_caption": "Temporary Visual Slot — Upload Official ASRT Photography via Media Library",
+            "core_values": [
                 {
                     "code": "01",
                     "title": "Clean Motorsport Ethos",
@@ -94,13 +106,11 @@ DEFAULT_HOME_SECTIONS = [
                 },
                 {
                     "code": "03",
-                    "title": "Verified Platform Identity",
-                    "description": "Steam-verified driver profiles, honest data provenance, and zero fabricated statistics.",
+                    "title": "Verified Platform Integrity",
+                    "description": "Real Steam ownership verification, transparent sourcing, and zero fabricated statistics.",
                 },
             ],
-            "discord_cta_heading": "Enter the Paddock",
-            "discord_cta_copy": "Connect with drivers, engineers, race organisers, and community teammates on the official ASRT Discord.",
-            "discord_cta_label": "Join Discord Community",
+            "show_verified_stats_when_available": True,
         },
         "style_json": {"theme": "charcoal"},
         "animation_json": {"preset": "stagger_fade"},
@@ -108,17 +118,19 @@ DEFAULT_HOME_SECTIONS = [
     {
         "section_key": "sim_shepherds",
         "section_type": "sim_shepherds_intro",
-        "title": "Sim Shepherds Introduction",
+        "title": "Sim Shepherds Feature",
         "sort_order": 3,
         "content_json": {
             "eyebrow": "COMPETITIVE DIVISION",
             "heading": "SIM SHEPHERDS",
-            "tagline": "ASRT's dedicated competitive racing team across three premier simulators.",
+            "tagline": "ASRT's dedicated competitive racing team across premier motorsport simulators.",
             "description": (
-                "Sim Shepherds represents ASRT on track with disciplined preparation, "
-                "endurance teamwork, and multi-simulator versatility. Explore our active "
-                "simulators and team roster."
+                "Sim Shepherds represents ASRT on track with disciplined endurance preparation, "
+                "shared telemetry engineering, and multi-simulator versatility. Drivers may "
+                "compete across multiple simulator divisions."
             ),
+            "team_visual_url": "",
+            "team_visual_caption": "Temporary Sim Shepherds Visual Slot — Replaceable in Owner Media Library",
             "simulators": [
                 {
                     "key": "acc",
@@ -139,7 +151,7 @@ DEFAULT_HOME_SECTIONS = [
                     "summary": "Global split competition across premier endurance classics and seasonal leagues.",
                 },
             ],
-            "cta": {"label": "View Sim Shepherds Directory", "href": "/sim-shepherds"},
+            "cta": {"label": "Explore Sim Shepherds", "href": "/sim-shepherds"},
         },
         "style_json": {"theme": "obsidian_accent"},
         "animation_json": {"preset": "precision_reveal"},
@@ -153,16 +165,16 @@ DEFAULT_HOME_SECTIONS = [
             "eyebrow": "THE GRID",
             "heading": "Featured ASRT Drivers",
             "description": (
-                "Every driver profile on ASRT is backed by real Steam ownership verification, "
-                "explicitly separating verified credentials from self-declared simulator information."
+                "Published driver profiles connected directly to the ASRT Drivers database, "
+                "respecting privacy controls and separating verified credentials from self-declared entries."
             ),
             "empty_state_title": "Driver Roster Onboarding Open",
             "empty_state_copy": (
-                "No real driver profiles have been published yet. ASRT never displays invented "
-                "drivers or fabricated statistics — authentic profiles will appear here once drivers "
-                "verify their Steam accounts and opt in to public listing."
+                "No public featured driver profiles have been published yet. ASRT never invents "
+                "drivers or statistics — approved driver cards will appear here in admin-configured "
+                "order as drivers verify via Steam and opt in to public listing."
             ),
-            "cta": {"label": "Open Drivers Portal", "href": "/drivers"},
+            "cta": {"label": "View All Drivers", "href": "/drivers"},
         },
         "style_json": {"theme": "charcoal"},
         "animation_json": {"preset": "stagger_fade"},
@@ -170,20 +182,19 @@ DEFAULT_HOME_SECTIONS = [
     {
         "section_key": "racing_highlights",
         "section_type": "racing_highlights",
-        "title": "Racing Highlights",
+        "title": "Racing & Championship Highlights",
         "sort_order": 5,
         "content_json": {
             "eyebrow": "TRACK OPERATIONS",
-            "heading": "Racing Events & Highlights",
+            "heading": "Racing & Championship Highlights",
             "description": (
-                "Championship calendars, official entry lists, race briefings, verified standings, "
-                "and endurance event recaps."
+                "Upcoming ASRT events, active championships, live registration status, race "
+                "categories, and verified post-race highlights."
             ),
-            "empty_state_title": "Season Calendar Preparing for Launch",
+            "empty_state_title": "Upcoming Racing Calendar Preparing for Launch",
             "empty_state_copy": (
-                "No official ASRT events or verified race results are published yet. Upcoming "
-                "championships, schedules, and registration links will appear automatically once "
-                "published from the Owner Control Centre."
+                "Upcoming ASRT events, championships, registration links, and verified race results "
+                "will appear here automatically once published by authorised administrators."
             ),
             "cta": {"label": "Go to Racing Centre", "href": "/racing"},
         },
@@ -191,76 +202,92 @@ DEFAULT_HOME_SECTIONS = [
         "animation_json": {"preset": "precision_reveal"},
     },
     {
+        "section_key": "partners_sponsors",
+        "section_type": "partners_and_sponsors",
+        "title": "Partners, Collaborators & Sponsors",
+        "sort_order": 6,
+        "content_json": {
+            "eyebrow": "ECOSYSTEM & SUPPORT",
+            "heading": "Partners, Collaborators & Sponsors",
+            "description": (
+                "ASRT maintains three independently managed directories — Official Partners, "
+                "Collaborators, and Sponsors — displaying only approved relationships."
+            ),
+            "partners_empty_copy": "Approved official business partners will appear here once published.",
+            "collaborators_empty_copy": "Approved creators, communities, and collaborating teams will appear here once published.",
+            "sponsors_empty_copy": "Approved official sponsors and campaign partners will appear here once published.",
+            "partner_cta": {"label": "Official Partners", "href": "/partners"},
+            "collaborator_cta": {"label": "Collaborators", "href": "/collaborators"},
+            "sponsor_cta": {"label": "Sponsors", "href": "/sponsors"},
+            "explore_all_cta": {"label": "Explore All Partnerships", "href": "/partners"},
+            "enquiry_cta": {"label": "Partnership Enquiries", "href": "/contact?type=partnership"},
+        },
+        "style_json": {"theme": "charcoal"},
+        "animation_json": {"preset": "precision_reveal"},
+    },
+    {
         "section_key": "pit_stop_preview",
         "section_type": "pit_stop_preview",
         "title": "ASRT Pit Stop Preview",
-        "sort_order": 6,
+        "sort_order": 7,
         "content_json": {
             "eyebrow": "INDIA SIM-RACING HARDWARE",
             "heading": "ASRT PIT STOP",
             "description": (
-                "Curated Indian sim-racing hardware listings — direct-drive wheelbases, pedals, "
-                "cockpits, seats, and accessories in INR from authorised feeds and approved listings, "
-                "always showing retailer, availability, and last-checked timestamp."
+                "Dedicated sim-racing gear and deals tailored for India — showing verified INR "
+                "pricing, retailer attribution, availability, and last-checked dates exclusively "
+                "from authorised feeds, partner submissions, or owner-approved manual listings."
             ),
             "categories": [
                 "Direct-Drive Wheelbases",
                 "Steering Wheels",
-                "Load-Cell Pedals",
-                "Cockpits & Seats",
-                "Shifters & Handbrakes",
-                "Monitors & Accessories",
+                "Pedals",
+                "Cockpits",
+                "Seats",
+                "Shifters",
+                "Handbrakes",
+                "Monitors",
+                "Sim-Racing Accessories",
+                "3D-Printed Products",
             ],
-            "empty_state_title": "Authorised Indian Hardware Listings Coming Soon",
+            "empty_state_title": "Verified Indian Sim-Racing Listings Launching Soon",
             "empty_state_copy": (
-                "No hardware listings have been published yet. ASRT Pit Stop only publishes verified "
-                "partner feeds, affiliate feeds, or owner-approved manual listings with transparent "
-                "INR pricing and last-checked times."
+                "No approved hardware listings have been published yet. ASRT Pit Stop never fabricates "
+                "prices or discounts — verified Indian retailer listings will appear here with INR "
+                "pricing, live availability, and transparent freshness badges."
             ),
-            "cta": {"label": "Explore ASRT Pit Stop", "href": "/pit-stop"},
-        },
-        "style_json": {"theme": "charcoal"},
-        "animation_json": {"preset": "stagger_fade"},
-    },
-    {
-        "section_key": "partners_sponsors",
-        "section_type": "partners_and_sponsors",
-        "title": "Featured Partners & Sponsors",
-        "sort_order": 7,
-        "content_json": {
-            "eyebrow": "ECOSYSTEM & SUPPORT",
-            "heading": "Partners, Sponsors & Collaborators",
-            "description": (
-                "ASRT maintains separate, independently managed directories for approved Business "
-                "Partners, Sponsors, and Community Collaborators."
-            ),
-            "partners_empty_copy": "Approved business partners will appear here once onboarded via the Owner Control Centre.",
-            "sponsors_empty_copy": "Official campaign sponsors will be showcased here as sponsorships are announced.",
-            "partner_cta": {"label": "Partners Directory", "href": "/partners"},
-            "sponsor_cta": {"label": "Sponsors Directory", "href": "/sponsors"},
-            "enquiry_cta": {"label": "Partnership Enquiries", "href": "/contact?type=partnership"},
+            "cta": {"label": "Open ASRT Pit Stop", "href": "/pit-stop"},
         },
         "style_json": {"theme": "obsidian"},
-        "animation_json": {"preset": "precision_reveal"},
+        "animation_json": {"preset": "stagger_fade"},
     },
     {
         "section_key": "latest_news",
         "section_type": "latest_news",
-        "title": "Latest News",
+        "title": "Latest News & Announcements",
         "sort_order": 8,
         "content_json": {
             "eyebrow": "PADDOCK BRIEFING",
             "heading": "Latest News & Announcements",
             "description": (
-                "Official community updates, championship regulations, team announcements, "
-                "and technical briefings."
+                "Official dispatches, community updates, Sim Shepherds briefings, partner "
+                "announcements, and championship notices."
             ),
-            "empty_state_title": "Newsroom Ready for First Dispatch",
+            "categories": [
+                "ASRT Announcements",
+                "Community Updates",
+                "Sim Shepherds",
+                "Partner Announcements",
+                "Racing and Championships",
+                "Media and Highlights",
+                "Important Updates",
+            ],
+            "empty_state_title": "Newsroom Ready for First Published Dispatch",
             "empty_state_copy": (
-                "No published articles yet. Draft, schedule, and publish official ASRT news "
-                "articles directly from the Owner Control Centre."
+                "No published articles yet. Only published articles appear publicly — drafts and "
+                "scheduled dispatches remain private in the Owner Control Centre until publication."
             ),
-            "cta": {"label": "Visit Newsroom", "href": "/news"},
+            "cta": {"label": "View All News", "href": "/news"},
         },
         "style_json": {"theme": "charcoal"},
         "animation_json": {"preset": "stagger_fade"},
@@ -268,17 +295,23 @@ DEFAULT_HOME_SECTIONS = [
     {
         "section_key": "community_invitation",
         "section_type": "community_invitation",
-        "title": "Community Invitation",
+        "title": "Community & Discord Invitation",
         "sort_order": 9,
         "content_json": {
-            "eyebrow": "TAKE YOUR PLACE ON THE GRID",
-            "heading": "Ready to Race With ASRT?",
+            "eyebrow": "ENTER THE PADDOCK",
+            "heading": "Join the ASRT Sim-Racing Community",
             "description": (
-                "Join drivers across India and around the world building a disciplined, welcoming, "
-                "high-standard sim-racing organisation."
+                "Connect with Indian and international sim racers, find endurance teammates, "
+                "follow race briefings, and stay plugged into ASRT announcements — with a "
+                "platform designed to operate reliably and independently."
             ),
-            "primary_cta": {"label": "Join ASRT Discord", "href": "/contact#discord"},
+            "community_visual_url": "",
+            "community_visual_caption": "Temporary Community Visual Slot — Replaceable in Owner Media Library",
+            "primary_cta": {"label": "Join Our Discord", "href": "/contact#discord"},
             "secondary_cta": {"label": "Get in Touch", "href": "/contact"},
+            "unavailable_discord_notice": (
+                "Official Discord invite URL has not been configured in the Owner Control Centre yet."
+            ),
         },
         "style_json": {"theme": "crimson_band"},
         "animation_json": {"preset": "precision_reveal"},
@@ -287,7 +320,7 @@ DEFAULT_HOME_SECTIONS = [
 
 
 async def ensure_structural_seed(db: AsyncSession) -> None:
-    """Idempotently creates structural brand tokens, navigation, and homepage CMS layout."""
+    """Idempotently creates or safely enriches structural brand tokens, nav, and homepage CMS layout."""
     # 1. Brand Settings
     brand_result = await db.execute(
         select(BrandSettings).where(BrandSettings.singleton_key == "primary")
@@ -297,18 +330,20 @@ async def ensure_structural_seed(db: AsyncSession) -> None:
         brand = BrandSettings(
             singleton_key="primary",
             organization_name="ASRT",
-            full_name="ASRT Sim Racing Community",
+            full_name="ASRT Sim Racing Organisation",
             tagline="Bringing Indian and international sim racers together.",
+            logo_url="",
             discord_invite_url="",
+            copyright_text="ASRT Platform. All logos, media & styling configurable via Owner Control Centre.",
             social_links_json=[
                 {"platform": "Discord", "label": "ASRT Discord", "url": "", "is_configured": False},
-                {"platform": "YouTube", "label": "YouTube", "url": "", "is_configured": False},
                 {"platform": "Instagram", "label": "Instagram", "url": "", "is_configured": False},
+                {"platform": "YouTube", "label": "YouTube", "url": "", "is_configured": False},
                 {"platform": "X", "label": "X / Twitter", "url": "", "is_configured": False},
             ],
             public_contact_json={
-                "general_email_display": "Configurable in Owner Dashboard",
-                "discord_channel_label": "Official ASRT Discord Server (Configure Invite Link)",
+                "approved_public_email": "",
+                "approved_location": "India & International Online Grid",
             },
         )
         db.add(brand)
@@ -372,6 +407,35 @@ async def ensure_structural_seed(db: AsyncSession) -> None:
                 published_at=now,
             )
         )
+    else:
+        # Non-destructively enrich existing seeded sections with newly added default keys
+        existing_secs = (
+            await db.execute(select(PageSection).where(PageSection.page_id == home_page.id))
+        ).scalars().all()
+        by_key = {s.section_key: s for s in existing_secs}
+        for section_def in DEFAULT_HOME_SECTIONS:
+            sec = by_key.get(section_def["section_key"])
+            if sec is None:
+                continue
+            merged = dict(sec.content_json or {})
+            changed = False
+            for k, v in section_def["content_json"].items():
+                if k not in merged:
+                    merged[k] = v
+                    changed = True
+            # Ensure Hero primary CTA uses Explore ASRT & secondary uses Join Our Discord if untouched
+            if section_def["section_key"] == "hero":
+                if merged.get("primary_cta", {}).get("label") == "Join ASRT Discord":
+                    merged["primary_cta"] = section_def["content_json"]["primary_cta"]
+                    merged["secondary_cta"] = section_def["content_json"]["secondary_cta"]
+                    changed = True
+            # Ensure Pit Stop includes all 10 categories including 3D-Printed Products
+            if section_def["section_key"] == "pit_stop_preview":
+                if len(merged.get("categories", [])) < 10:
+                    merged["categories"] = section_def["content_json"]["categories"]
+                    changed = True
+            if changed:
+                sec.content_json = merged
 
     # 4. Optional Owner Bootstrap (ONLY if explicitly configured in environment)
     settings = get_settings()

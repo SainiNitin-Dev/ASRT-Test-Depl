@@ -2,7 +2,15 @@
 
 import React from "react";
 import { motion } from "framer-motion";
-import { ArrowRight, ArrowUpRight, CheckCircle2, Clock, IndianRupee, Wrench } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  ArrowUpRight,
+  CheckCircle2,
+  Clock,
+  IndianRupee,
+  Wrench,
+} from "lucide-react";
 
 import { MotorsportButton } from "@/components/ui/MotorsportButton";
 import { SectionHeader } from "@/components/ui/SectionHeader";
@@ -12,6 +20,7 @@ import type { PageSection, PitStopDealCard } from "@/types/platform";
 interface PitStopPreviewSectionProps {
   section: PageSection;
   deals: PitStopDealCard[];
+  sectorLabel?: string;
 }
 
 function formatINR(amount: number) {
@@ -25,6 +34,7 @@ function formatINR(amount: number) {
 export function PitStopPreviewSection({
   section,
   deals,
+  sectorLabel = "06",
 }: PitStopPreviewSectionProps) {
   const c = section.content_json as {
     eyebrow?: string;
@@ -39,7 +49,8 @@ export function PitStopPreviewSection({
   return (
     <section
       id="pit-stop"
-      className="border-b border-white/[0.08] bg-asrt-surface py-24 lg:py-28"
+      aria-label="ASRT Pit Stop Indian Sim-Racing Hardware"
+      className="border-b border-white/[0.08] bg-asrt-bg py-24 lg:py-28"
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <motion.div
@@ -49,32 +60,32 @@ export function PitStopPreviewSection({
           viewport={{ once: true, amount: 0.05 }}
         >
           <SectionHeader
-            sector="05"
+            sector={sectorLabel}
             eyebrow={c.eyebrow || "INDIA SIM-RACING HARDWARE"}
             heading={c.heading || "ASRT PIT STOP"}
             description={c.description}
             action={
               <MotorsportButton href={c.cta?.href || "/pit-stop"} variant="secondary">
-                <span>{c.cta?.label || "Explore ASRT Pit Stop"}</span>
+                <span>{c.cta?.label || "Open ASRT Pit Stop"}</span>
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
               </MotorsportButton>
             }
           />
         </motion.div>
 
-        {/* Hardware Categories Strip */}
+        {/* All 10 Supported Indian Hardware Categories (including 3D-Printed Products) */}
         <motion.div
           variants={staggerContainer}
           initial="hidden"
           whileInView="visible"
           viewport={{ once: true, amount: 0.05 }}
-          className="mb-8 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6"
+          className="mb-8 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5"
         >
           {(c.categories || []).map((cat) => (
             <motion.div
               key={cat}
               variants={staggerItem}
-              className="border border-white/[0.07] bg-asrt-bg/75 px-4 py-3.5 text-center font-mono text-[11px] uppercase tracking-wider text-asrt-text"
+              className="border border-white/[0.08] bg-asrt-surface/80 px-3.5 py-3 text-center font-mono text-[11px] uppercase tracking-wider text-asrt-text"
             >
               {cat}
             </motion.div>
@@ -86,19 +97,35 @@ export function PitStopPreviewSection({
             {deals.map((deal) => (
               <article
                 key={deal.id}
-                className="asrt-panel asrt-panel-chamfer flex flex-col justify-between p-6"
+                className="asrt-panel asrt-panel-chamfer flex flex-col justify-between overflow-hidden p-6"
               >
                 <div>
-                  <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-asrt-muted">
+                  {deal.image_url && (
+                    <img
+                      src={deal.image_url}
+                      alt={deal.title}
+                      loading="lazy"
+                      className="mb-4 aspect-[16/10] w-full rounded-sm border border-white/10 object-cover"
+                    />
+                  )}
+                  <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-wider text-asrt-muted">
                     <span>{deal.retailer_name}</span>
-                    <span className="text-asrt-accent">{deal.availability_status.replace("_", " ")}</span>
+                    <span className="text-asrt-accent">
+                      {deal.availability_status.replace("_", " ")}
+                    </span>
                   </div>
-                  <h3 className="mt-3 font-display text-2xl font-bold uppercase text-white">
+                  <h3 className="mt-2.5 font-display text-2xl font-bold uppercase text-white">
                     {deal.title}
                   </h3>
                   <p className="mt-3 font-mono text-2xl font-semibold text-white">
                     {formatINR(deal.price_inr)}
                   </p>
+                  {deal.is_stale && (
+                    <p className="mt-2 inline-flex items-center gap-1.5 border border-amber-500/35 bg-amber-500/10 px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-amber-300">
+                      <AlertTriangle className="h-3 w-3" />
+                      <span>Stale · Verify Price</span>
+                    </p>
+                  )}
                 </div>
 
                 <div className="mt-6 border-t border-white/[0.08] pt-4">
@@ -130,10 +157,10 @@ export function PitStopPreviewSection({
             <div className="lg:col-span-7">
               <div className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-asrt-accent">
                 <Wrench className="h-3.5 w-3.5" />
-                <span>INR Verified Listings · Zero Scraping</span>
+                <span>INR Verified Listings · Zero Fabricated Discounts</span>
               </div>
               <h3 className="mt-4 font-display text-3xl font-bold uppercase text-white sm:text-4xl">
-                {c.empty_state_title || "Authorised Indian Hardware Listings Coming Soon"}
+                {c.empty_state_title || "Verified Indian Sim-Racing Listings Launching Soon"}
               </h3>
               <p className="mt-3 text-sm leading-relaxed text-asrt-muted sm:text-base">
                 {c.empty_state_copy}
@@ -147,11 +174,11 @@ export function PitStopPreviewSection({
               </div>
               <div className="flex items-center gap-3 text-sm text-asrt-text">
                 <CheckCircle2 className="h-4 w-4 shrink-0 text-asrt-accent" />
-                <span>Only authorised APIs, partner/affiliate feeds, or approved manual data</span>
+                <span>Authorised feeds, partner submissions, or approved manual data only</span>
               </div>
               <div className="flex items-center gap-3 text-sm text-asrt-text">
                 <Clock className="h-4 w-4 shrink-0 text-asrt-accent" />
-                <span>Every listing displays availability and last-checked timestamp</span>
+                <span>Last-checked date &amp; automatic stale-listing badges on every item</span>
               </div>
             </div>
           </motion.div>

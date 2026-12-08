@@ -18,7 +18,10 @@ class NewsArticle(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     cover_media_id: Mapped[Optional[str]] = mapped_column(
         String(36), ForeignKey("media_assets.id", ondelete="SET NULL"), nullable=True
     )
+    cover_image_url: Mapped[str] = mapped_column(String(512), default="", nullable=False)
     video_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    is_featured: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
+    featured_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     # draft | scheduled | published | archived
     status: Mapped[str] = mapped_column(String(32), default="draft", nullable=False, index=True)
     scheduled_publish_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -74,6 +77,7 @@ class PitStopDeal(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     image_media_id: Mapped[Optional[str]] = mapped_column(
         String(36), ForeignKey("media_assets.id", ondelete="SET NULL"), nullable=True
     )
+    image_url: Mapped[str] = mapped_column(String(512), default="", nullable=False)
     # manual_approved | partner_feed | affiliate_feed | retailer_api
     source_type: Mapped[str] = mapped_column(String(48), default="manual_approved", nullable=False)
     source_reference: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
