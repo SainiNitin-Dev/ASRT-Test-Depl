@@ -2,45 +2,52 @@
 
 **Last Updated:** 2026-12-09  
 **Project Root:** `E:\ASRT-Platform`  
-**Current Milestone:** Master Platform Completion — All Public Destinations, Distinct **ASRT.co PIT SHOP** Marketplace, Discord OAuth/Add-Friend/Chat & Server-Membership Gate, Dual-Sender Email System, Full 25-Module Owner Admin Control Centre & Concurrency Load Benchmark (Verified Locally; Oracle Deployment Postponed Until Owner Approval)  
-**Next Milestone:** Awaiting Owner hands-on local testing (with real Steam account) and explicit approval.
+**Current Milestone:** Final Requirements Audit, Three-State Access Control Enforcement, Global **ASRT.co PIT SHOP** Hidden/Published Visibility Control, Central Discord Invite Validation & Welcome Modal Persistence (Verified Locally; Oracle Deployment Strictly Postponed)  
+**Next Milestone:** Owner hands-on local testing and external credential configuration (Discord invite URL, Steam login/key, Discord OAuth/ARC bot, SMTP senders, Indian retailer partner feeds).
 
 ---
 
-## 1. Completed & Verified Work
+## 1. Completed & Verified Locally
 
-### Milestone 1 & 1.5 (Preserved Intact)
-- Monorepo established at `E:\ASRT-Platform` with clean Git history on `main`.
-- Hardened FastAPI backend + Next.js 15 + React 19 + TypeScript + Tailwind CSS + Framer Motion + Three.js motorsport design system.
-- Production security hardening: fail-fast PostgreSQL/JWT/CORS startup guards, rate limiting, security headers, 1 MB/10 MB payload caps, magic-byte uploads, RBAC + `admin_audit_logs`, ARC scoped service tokens + HMAC webhooks, hardened Docker/Caddy/backup stack, **`0` npm production vulnerabilities**.
+### Milestone 1, 1.5, Page 01 & Driver Portal (Preserved Intact)
+- Hardened FastAPI + Next.js 15 monorepo on `main`, security middleware, fail-fast production guards, Docker/Caddy/backup stack, 9-section CMS Homepage, passwordless Steam OpenID 2.0, 5-step onboarding wizard, 13-module Driver Portal, and **`0` npm production vulnerabilities**.
 
-### Page 01 — Complete Homepage (Preserved Intact)
-- All 9 CMS-driven sections, sticky Navbar with `Partners` dropdown, multi-mode Hero, `/privacy` & `/terms`, Desktop/Tablet/Mobile QA passing (`docs/PAGES/HOMEPAGE_STATUS.md`).
+### Driver Network, Native Social, ASRT.co PIT SHOP, Dual-Sender Email & 25-Module Owner Admin (Preserved Intact)
+- Authorised multi-simulator reflection (`ACC`, `AC`, `LMU`, `iRacing`, No Hesi strictly under AC, honest `None` on private profiles).
+- Website-native Friends & 1-to-1 Private Messaging (`403` non-participant isolation, blocks, reports, WebSocket + REST fallback), kept strictly separate from Discord actions.
+- **ASRT.co PIT SHOP** comparison marketplace (10 composable category filters × retailer filters, conservative canonical matching, JSON/CSV/XML/API/manual feeds, Fernet-encrypted credentials, `302` affiliate redirects, separated analytics).
+- Dual-sender email system (`ASRT.co Pit Shop` & `ASRT / Discord & Events`, double opt-in, unsubscribe, recurring dismissible pop-up, approval-gated campaigns).
+- All 10 public destinations + detail routes live with zero `MilestonePageShell` placeholders and all 12 Owner Admin tabs (25 modules) operational.
 
-### Steam OpenID 2.0, 5-Step Onboarding & 13-Module Driver Portal (Preserved Intact)
-- Official passwordless Steam OpenID 2.0 login/callback with CSRF state & server-side `check_authentication`, official Steam Web API profile importer, `HttpOnly` cookie sessions, 5-step onboarding wizard (`/drivers/onboarding`), 13-module Driver Portal (`/drivers/portal`), and Admin Driver/Team review APIs (`docs/PAGES/DRIVER_PORTAL_STATUS.md`).
-
-### Driver Network, Multi-Simulator Reflection, Native Social System, ASRT Pit Stop & Owner Admin UI (Latest)
-- **Schema expanded to 42 tables** via Alembic migration `51d33c2e83d5_driver_network_social_and_marketplace.py` applied cleanly to `apps/api/asrt_dev.db`.
-- **Authorised Multi-Simulator Reflection:** Targeted Steam Web API `GetOwnedGames` sync across ACC (`805550`), AC (`244210`), LMU (`2399420`), and Steam iRacing (`266410`); **No Hesi** strictly tagged under original Assetto Corsa (`ac`); honest `private_or_unavailable` (`None`, never `0` hours); honest iRacing OAuth2 paused adapter; staggered worker sync & 5-minute manual sync cooldown.
-- **Simulator Directories & Public Profile:** Live deduplicated directory counts on `/drivers`, full public profile at `/drivers/[slug]` separating ASRT membership/events from simulator hours, with live Add Friend / Message / Block / Report / Discord copy actions.
-- **Website-Native Friends & Private Messaging:** Complete friend request workflow, blocks, abuse reports, 1-to-1 private chat with strict participant isolation (`403` for 3rd parties), HTML sanitization, message deletion scrubbing, lightweight WebSocket (`/api/v1/social/ws`) + REST fallback, and audited single-reported-message admin inspection.
-- **ASRT Pit Stop Comparison Marketplace (`/pit-stop`, `/pit-stop/[slug]`):** Conservative canonical matching engine (never merges bundles with standalone items or different wheelbases/pedals), JSON/CSV/XML/API/manual feed adapters, dry-run preview, `ProductMatchingReview` queue, Indian retailer prospects strictly labelled `prospect`, central click redirect (`/api/v1/public/pit-stop/go/{offer_id}`), Fernet-encrypted credentials, and separated views/clicks/conversions/confirmed sales/commission analytics.
-- **Owner Admin Control Centre (`/admin`):** Full 7-tab non-technical UI managing Overview & Audit Logs, Drivers & Sim Sync, Social Moderation, Pit Stop Retailers & Feeds, Matching & Offers, Affiliate Analytics & Commissions, and Homepage CMS.
-- **Verification:** **24/24 backend `pytest` tests passing**, **`0` npm vulnerabilities**, **`tsc --noEmit` + `next build` (17/17 routes) clean**, and **live Desktop (`1440×900`) & Mobile (`390×844`) browser E2E QA passing** (`docs/REPORTS/NETWORK_SOCIAL_MARKETPLACE_REPORT.md`).
+### Final Requirements Audit & Access Control Corrections (Latest)
+- **Database Schema Preserved & Extended (45 tables):** Additive Alembic migration `b7e31a9c4d12_add_pit_shop_public_enabled.py` (`a4f92c1d8e30 -> b7e31a9c4d12`) applied cleanly to `apps/api/asrt_dev.db` with zero data loss.
+- **Exact Three-State Access Policy (`apps/api/app/core/access_policy.py`):**
+  - **State A (Guest):** Public pages only; `401` on all 5 simulator directories, driver search, and driver profiles; member playtime & Discord IDs scrubbed from `/public/home` and `/public/sim-shepherds`.
+  - **State B (Steam Authenticated, Discord Server Membership Unverified — incl. Discord OAuth linked only):** Public pages + own Driver Portal & own profile; `403` on all 5 simulator directories, driver search, and other drivers' profiles.
+  - **State C (Steam + Authorised ASRT Discord Server Member Verified via ARC, or staff):** Full eligible directory & member profile access; immediate `403` revocation when membership is revoked.
+- **Global `ASRT.co PIT SHOP` Published / Hidden Control:** Owner-only toggle in `/admin` Overview; when Hidden, all public marketplace APIs return `403`, nav/homepage/footer hide Pit Shop links, `/pit-shop` and `/pit-stop` show Temporarily Unavailable, Owner retains full preview, and all catalog/retailer/history data stays intact.
+- **Central Official ASRT Discord Invite URL:** Server-side format validation (`400` on invalid URLs), live Configured/Not Configured status + Test Invite link in `/admin`, and zero `/contact` fallback redirects anywhere.
+- **Welcome / Sign-In Modal & Clean Navigation:** Viewport-centered auto-open for unauthenticated Guests with session persistence and Sign-In reopen; zero duplicate Pit Shop links and zero horizontal overflow on Desktop (`1440×900`) and Mobile (`390×844`).
+- **Verification:** **27/27 backend `pytest` tests passing**, **`0` npm production vulnerabilities**, **`tsc --noEmit` + `next build` (27/27 routes) clean**, and **live Desktop & Mobile Browser E2E passing**. Full audit report: `docs/REPORTS/MASTER_PLATFORM_FINAL_REPORT.md`.
 
 ---
 
-## 2. Local Preview Services (Running)
+## 2. Partial / Blocked External Items (Honest Status)
+- **PARTIAL (Awaiting Owner Local Setup / Credentials):** Live real-account Steam API sync (`STEAM_WEB_API_KEY`), live Discord OAuth2 + standalone ARC bot membership sync, live external SMTP inbox delivery test, live signed Indian retailer affiliate feeds, and production PostgreSQL/Redis load testing at 1,000–1,500 simultaneous users (measured local SQLite handles 25–50 users at 100% 200 OK).
+- **BLOCKED (External Provider Policies):** Direct iRacing OAuth2 (new client IDs paused by iRacing), LMU public RaceControl API (unavailable; scraping refused), automated Discord human friend requests (prohibited by Discord).
+
+---
+
+## 3. Local Preview Services (Running)
 - **FastAPI Backend:** `http://127.0.0.1:8000` (`/api/v1/health`, `/api/docs`)
-- **Next.js Website:** `http://127.0.0.1:3000` (`/`, `/drivers`, `/drivers/portal`, `/pit-stop`, `/admin`)
+- **Next.js Website:** `http://127.0.0.1:3000` (`/`, `/sim-shepherds`, `/drivers`, `/drivers/portal`, `/pit-shop`, `/admin`)
 
 ---
 
-## 3. Postponed Until Local Approval
-- **Oracle Cloud Always Free Deployment:** Intentionally paused by Owner until the complete local platform is reviewed and approved.
+## 4. Postponed
+- **Oracle Cloud Always Free Deployment:** Strictly postponed; untouched.
 
 ---
 
-## 4. Exact Monthly Mandatory Cost
+## 5. Exact Monthly Mandatory Cost
 - **\$0.00 / month** (zero paid APIs, subscriptions, or hosting introduced).

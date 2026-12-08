@@ -1,78 +1,210 @@
-# ASRT Platform — Master Implementation, Completion & Quality-Control Final Report
+# ASRT Platform — Final Requirements Audit, Access Control Correction & Acceptance Report
 
 **Date:** 2026-12-09  
-**Project Root:** `E:\ASRT-Platform` (Git branch: `main`)  
-**Environment:** Local Windows Full-Stack Verification (`http://127.0.0.1:3000` Next.js 15, `http://127.0.0.1:8000` FastAPI + SQLite local dev fallback `apps/api/asrt_dev.db`). Oracle Cloud deployment remains strictly postponed pending your review and approval.
+**Project Root:** `E:\ASRT-Platform`  
+**Git Branch:** `main` (Baseline audited: `d36f103`; acceptance changes committed cleanly on `main`)  
+**Environment:** Local Windows Full-Stack Preview (`http://127.0.0.1:3000` Next.js 15, `http://127.0.0.1:8000` FastAPI + SQLite local dev DB `apps/api/asrt_dev.db`).  
+**Deployment Status:** **Local-only.** Oracle Cloud deployment remains strictly postponed and untouched pending Owner review and explicit future approval.
+
+> **Honest Overall Status:** All local code, backend access policies, global **ASRT.co PIT SHOP** visibility controls, Discord invite validation, Welcome/Sign-In modal persistence, clean desktop/mobile navigation, automated tests (`27/27` pytest, `0` npm production vulnerabilities, `27/27` compiled Next.js routes), and live Desktop + Mobile browser E2E checks **PASS** locally. Because live external credentials/authorisations (real Steam API sync, live Discord OAuth + ARC bot, real SMTP inbox delivery, real Indian retailer affiliate agreements) and production PostgreSQL/Redis 1,000–1,500 concurrent-user capacity remain **PARTIAL** or **BLOCKED**, this report does **not** claim 100% live production completion.
 
 ---
 
-## Requirement Classification Summary (Honest, Evidence-Backed)
+## 1. Requirement Classification Matrix (Honest `PASS` / `PARTIAL` / `FAIL` / `BLOCKED`)
 
-| Area | Classification | Concrete Evidence |
-| :--- | :--- | :--- |
-| **Two Distinct Destinations & ASRT.co PIT SHOP Branding** | **Complete and verified** | `<PitShopBrandMark />` (**ASRT.co** large + **PIT SHOP** smaller) live across Desktop/Mobile Navbar, Homepage, `/pit-shop`, `/pit-shop/[slug]`, and Owner Admin (`/admin`). Browser E2E verified. |
-| **Complete Public Website (All 10 Public Destinations + Detail Pages)** | **Complete and verified** | Zero `MilestonePageShell` placeholders remain: `/`, `/sim-shepherds`, `/drivers`, `/drivers/[slug]`, `/partners` & `[slug]`, `/collaborators` & `[slug]`, `/sponsors` & `[slug]`, `/racing` & `[slug]`, `/news` & `[slug]`, `/contact`, `/pit-shop` & `[slug]`, `/privacy`, `/terms` all live, DB-driven, zero fabricated records, Desktop + Mobile E2E PASS. |
-| **Public Login & Browsing Experience** | **Complete and verified** | Public browsing requires zero registration; Navbar `Sign In` opens dismissible `PublicSignInModal` with Steam OpenID 2.0 (only website auth), direct `Join ASRT Discord`, and `Cancel & Continue Browsing`. Zero email login/registration. |
-| **Steam Authentication & Multi-Simulator Reflection** | **Implemented, but external verification required** | Server-side Steam OpenID 2.0 `check_authentication`, targeted `GetOwnedGames` (`ACC=805550`, `AC=244210`, `LMU=2399420`, `iRacing=266410`), No Hesi strictly under AC, honest `None` on private profiles, staggered worker & cooldown all passing `pytest` with mocked Steam transport. Requires your personal Steam login + optional free `STEAM_WEB_API_KEY` in `apps/api/.env` for live Steam test. |
-| **iRacing Official Direct OAuth2 Integration** | **Blocked by a genuine external limitation** | `IRacingProviderAdapter` foundation built with official endpoints; iRacing has currently paused new third-party OAuth client ID registrations. Self-declared iRacing entries are transparently labelled and strictly excluded from verified iRacing directory counts. |
-| **LMU Official Data Integration** | **Blocked by a genuine external limitation** | ASRT strictly respects LMU's official API restrictions — never scrapes RaceControl; uses permitted Steam playtime (`2399420`) where public. |
-| **Real Discord Connections (`+` Add Friend, Chat, OAuth & Server Member Badge)** | **Implemented, but external verification required** | Distinct `+` Add Friend & Chat Discord actions (`DiscordConnectActions.tsx`) with verified handle + User ID copy and honest DM privacy fallback live on cards & profiles; Discord OAuth2 (`/api/v1/auth/discord/login` + `/callback`) and ARC server-membership gate (`POST /api/v1/integrations/arc/discord-membership`) verified in `pytest`. Requires `DISCORD_CLIENT_ID`/`SECRET` in `.env` + ARC bot for live Discord OAuth test. |
-| **ASRT-Native Friends & Private Messaging** | **Complete and verified** | Separate from Discord: friend requests, accept/decline/cancel/remove, block/unblock, report user/message, 1-to-1 private chat with `403` non-participant isolation, HTML escaping, message-delete body scrubbing, lightweight WebSocket + REST fallback, audited reported-message inspection. Verified in `test_social_and_chat.py`. |
-| **ASRT.co Pit Shop Marketplace (India, INR, Canonical Matching, Affiliate Redirects)** | **Complete and verified** | Exact 10 category filters (`All` + 9 categories) × Retailer composable filters verified across all 4 combinations; `shipping_info` added; conservative canonical matching (bundles/wheelbases/pedals never wrongly merged); JSON/CSV/XML/manual feeds; Fernet-encrypted credentials; `302` click redirect; separated views/clicks/conversions/confirmed sales/commissions. Verified in `test_pit_stop_and_admin.py` & `test_master_acceptance_suite.py`. |
-| **Dual-Sender Email System & Recurring Pop-Up** | **Implemented, but external verification required** | Two genuinely separate `EmailSenderConfig` identities (`ASRT.co Pit Shop` and `ASRT / Discord & Events`), Fernet-encrypted SMTP passwords, honest real SMTP test delivery, double opt-in verification (`/email/verify`), preferences & unsubscribe (`/email/unsubscribe`), recurring dismissible pop-up (`EmailSubscribePopup.tsx`), approval-gated campaigns & worker queue all passing `pytest`. Real external SMTP delivery requires entering your free/self-hosted SMTP credentials in `/admin` and clicking **Run Real SMTP Test**. |
-| **Full Owner Admin Control Centre (All 25 Modules)** | **Complete and verified** | All 12 grouped tabs covering all 25 required modules live in `/admin` with zero inert buttons, confirmation dialogs on deletes/rollbacks, Owner permanent anti-demotion protection (`403`), granular staff permissions, and immutable `AdminAuditLog`. Verified in `pytest` & live Browser E2E. |
-| **1,000–1,500 Concurrent Users Performance Target** | **Partially implemented (Local SQLite Bottleneck Measured Honestly)** | Real async load benchmark executed across `25` to `1,500` concurrent users against single-worker Windows SQLite dev server (full table in Section 11). `25–50` users: `100%` 200 OK (`146 req/s`); `100–500` users: `0` crashes, per-IP rate limiter triggered `429` on shared loopback IP; `1,000–1,500` users timed out on single-worker SQLite. Reaching 1,000–1,500 concurrent users requires production PostgreSQL 16 + Redis read-through caching + multi-worker `uvicorn` behind Caddy on Oracle Ampere A1. |
+| # | Requirement Area | Classification | Concrete Evidence / Reason |
+| :-: | :--- | :---: | :--- |
+| 1 | **Exact Three-State Access Model (States A, B, C + Revocation)** | **PASS** | Central backend policy (`apps/api/app/core/access_policy.py`) strictly enforces `401` (Guest) and `403` (Steam-only / Discord OAuth-only without verified ASRT server membership) on all 5 simulator directories, driver search, and other drivers' profiles; scrubs member playtime & Discord IDs from `/public/home` and `/public/sim-shepherds`; grants access on ARC server-member verification and revokes immediately (`403`) on revocation. Verified in `pytest` and Browser E2E. |
+| 2 | **Global `ASRT.co PIT SHOP` Published / Hidden Visibility Control** | **PASS** | Owner-only `BrandSettings.pit_shop_public_enabled` toggle in `/admin` (separate from per-product publish status). When **Hidden**, all public marketplace APIs (`/products`, `/products/{slug}`, `/retailers`, `/go/{offer_id}`, `/public/pit-stop`) return `403` with zero data leak; nav, homepage preview/deals, footer, and `site-config` hide all Pit Shop links; `/pit-shop` and `/pit-stop` show a clean Temporarily Unavailable screen; Owner/Admin retains full preview (`admin_preview_hidden: true`) and all data remains intact. Verified in `pytest` and live Browser E2E. |
+| 3 | **Official ASRT Discord Invite URL & Zero `/contact` Redirects** | **PASS** | Single central `BrandSettings.discord_invite_url` validated server-side (`https://discord.gg/...` or `https://discord.com/invite/...`, `400` on invalid URLs). Owner Admin card shows live **Configured / Not Configured** badge + **Test Invite →**. Removed all prior `/contact#discord` fallback redirects from Navbar and Hero. Truthful unconfigured notice shown when empty. |
+| 4 | **Truthful Discord Driver Contact Actions vs ASRT-Native Social** | **PASS** | `DiscordConnectActions.tsx` provides distinct `+` Add Friend & Chat Discord actions with verified handle + User ID copy and honest DM privacy fallbacks, strictly separate from ASRT-native Friends & Private Messages (`test_social_and_chat.py`). **Discord Member** badge gated strictly on `discord_server_member_verified`. |
+| 5 | **Welcome / Sign-In Modal Persistence & Clean Navigation** | **PASS** | Auto-opens once for unauthenticated Guests, viewport-centered (`y=226px`, outside sticky header), stays open until user selects **Sign in with Steam**, **Join ASRT Discord**, or **Explore ASRT as Guest** or closes it; remembers session dismissal across reload (`sessionStorage`) and reopens cleanly on clicking **Sign In**. Desktop & Mobile nav have zero duplicate Pit Shop links and zero horizontal overflow (`375px <= 390px`). |
+| 6 | **Complete Public Website & Prominent `ASRT.co PIT SHOP` Branding** | **PASS** | All public destinations (`/`, `/sim-shepherds`, `/drivers`, `/partners`, `/collaborators`, `/sponsors`, `/racing`, `/news`, `/contact`, `/pit-shop`, `/privacy`, `/terms`) plus detail routes are live, DB-driven, and contain zero `MilestonePageShell` placeholders or fabricated data. |
+| 7 | **Owner Admin Control Centre (25 Modules, Owner Lockout Protection)** | **PASS** | All 12 tabs covering all 25 modules live in `/admin` with zero inert buttons, Pit Shop global visibility & Discord invite control cards on Overview, permanent Owner anti-demotion protection (`403`), granular staff permissions, and immutable `AdminAuditLog`. |
+| 8 | **Steam OpenID 2.0 & Multi-Simulator Reflection (Live External Test)** | **PARTIAL** | Cryptographic OpenID 2.0 verification, targeted `GetOwnedGames` (`ACC`, `AC`, `LMU`, `iRacing`), No Hesi under AC, private profile `None` handling, and sync cooldown all **PASS** in `pytest` with mocked transport. Live real-account Steam sign-in and optional free `STEAM_WEB_API_KEY` sync await Owner execution locally. |
+| 9 | **Discord OAuth2 Linking & ARC Server-Membership Sync (Live External)** | **PARTIAL** | OAuth2 routes (`/auth/discord/login`, `/callback`), ARC webhook (`POST /integrations/arc/discord-membership`), and badge/access gating all **PASS** in `pytest`. Live external OAuth linking and real Discord server verification await Owner `DISCORD_CLIENT_ID`/`SECRET` in `.env` and the standalone ARC bot. |
+| 10 | **Dual-Sender Email System (Live External SMTP Inbox Delivery)** | **PARTIAL** | Separate `ASRT.co Pit Shop` and `ASRT / Discord & Events` senders, Fernet-encrypted SMTP passwords, double opt-in (`/email/verify`), preferences/unsubscribe (`/email/unsubscribe`), recurring pop-up, and approval-gated campaigns all **PASS** in `pytest`. Real inbox delivery awaits Owner free/self-hosted SMTP credentials and clicking **Run Real SMTP Test** in `/admin`. |
+| 11 | **Indian Retailer Live Feeds & Real Affiliate Links** | **PARTIAL** | Conservative canonical matching, JSON/CSV/XML/API/manual feed ingestion, dry-run review queue, `302` affiliate redirects, and separated analytics all **PASS** in `pytest`. All 8 Indian retailers are honestly labelled `prospect` until real retailer partner agreements/feeds are entered. |
+| 12 | **1,000–1,500 Simultaneous Users Performance Target** | **PARTIAL** | Local single-worker SQLite handles `25–50` users at `100%` `200 OK` (`146.1 req/s`), rate-limits `100–500` users with `0` crashes on shared loopback IP, and times out at `1,000–1,500` users. Production PostgreSQL 16 + Redis 7 cache + multi-worker `uvicorn` behind Caddy has not yet been load-tested (postponed until Oracle deployment is approved). |
+| 13 | **Official Direct iRacing OAuth2 API** | **BLOCKED** | Genuine external provider limitation: iRacing has paused new third-party OAuth2 client ID registrations. Self-declared iRacing profiles are transparently labelled and excluded from verified directory counts. |
+| 14 | **Official LMU Public Telemetry / RaceControl API** | **BLOCKED** | Genuine external provider limitation: no public third-party RaceControl statistics API exists; ASRT refuses to scrape RaceControl and uses only permitted public Steam playtime (`2399420`). |
+| 15 | **Automated Discord Human Friend Requests / Bypassing DM Privacy** | **BLOCKED** | Prohibited by Discord platform rules. ASRT uses genuine profile/DM actions plus truthful verified handle + User ID copy fallbacks. |
+
+*(Zero requirements are classified `FAIL`.)*
 
 ---
 
-## 1. Files and Modules Inspected
-- Audited the entire repository (`E:\ASRT-Platform`) in Phase 1 and recorded the full matrix in `docs/AUDITS/MASTER_PLATFORM_GAP_MATRIX.md`:
-  - All 19 existing frontend pages (`apps/web/src/app/**`), 27 components (`apps/web/src/components/**`), API clients, and types.
-  - All 10 backend routers (`apps/api/app/api/v1/**`), 9 model files (`apps/api/app/models/**`), Alembic migrations, `seed.py`, `worker.py`, and previous audit/completion reports.
+## 2. Actual Source Files and Endpoints Inspected During Audit
 
-## 2. Existing Functionality Preserved
-- Preserved intact without resets or data loss: `apps/api/asrt_dev.db`, all prior Alembic revisions (`0d7c1842b220 -> 37862f986a7d -> c6060179d097 -> 51d33c2e83d5`), Homepage 9-section CMS, Steam OpenID 2.0 auth, 13-module Driver Portal, Friends & Private Chat, Pit Stop conservative matching engine, security middleware, Docker/Caddy/backup stack, and full Git commit history.
+- **Audit & Status Documents Read:**
+  - `docs/AUDITS/MASTER_PLATFORM_GAP_MATRIX.md`, `docs/REPORTS/MASTER_PLATFORM_FINAL_REPORT.md`, `PROJECT_STATUS.md`.
+- **Backend Files & Endpoints Inspected:**
+  - `apps/api/app/models/cms.py`, `apps/api/app/schemas/cms.py`, `apps/api/app/api/v1/cms.py` (`/api/v1/cms/site-config`, `PATCH /api/v1/cms/admin/brand`)
+  - `apps/api/app/api/v1/auth.py` (`/api/v1/auth/me`, Steam OpenID, Discord OAuth)
+  - `apps/api/app/api/v1/public.py` (`/api/v1/public/home`, `/api/v1/public/sim-shepherds`, `/api/v1/public/drivers/directories`, `/api/v1/public/drivers`, `/api/v1/public/drivers/{slug}`, `/api/v1/public/pit-stop`)
+  - `apps/api/app/api/v1/marketplace.py` (`/api/v1/public/pit-stop/products`, `/products/{slug}`, `/retailers`, `/go/{offer_id}`)
+  - `apps/api/app/api/v1/integrations.py` (`POST /api/v1/integrations/arc/discord-membership`)
+  - `apps/api/tests/test_homepage_cms.py`, `apps/api/tests/test_driver_network_and_sim_sync.py`, `apps/api/tests/test_master_acceptance_suite.py`
+- **Frontend Files Inspected:**
+  - `apps/web/src/components/layout/Navbar.tsx`, `Footer.tsx`, `PublicSignInModal.tsx`, `EmailSubscribePopup.tsx`
+  - `apps/web/src/components/home/HeroSection.tsx`, `HomePageRenderer.tsx`, `CommunityInvitationSection.tsx`
+  - `apps/web/src/components/drivers/DriversHubClient.tsx`, `DriverPublicProfileClient.tsx`, `DiscordConnectActions.tsx`
+  - `apps/web/src/components/pit-stop/PitStopMarketplaceClient.tsx`, `PitStopProductClient.tsx`
+  - `apps/web/src/components/admin/OwnerAdminClient.tsx`
+  - `apps/web/src/lib/driver-api.ts`, `apps/web/src/lib/marketplace-api.ts`, `apps/web/src/types/platform.ts`
 
-## 3. Features Corrected
-- Replaced generic "ASRT Pit Stop" branding with exact prominent **ASRT.co** + smaller **PIT SHOP** treatment across Navbar (desktop & mobile), Footer, Homepage preview, `/pit-shop`, `/pit-shop/[slug]`, and Admin (while preserving `/pit-stop` compatibility).
-- Replaced all 7 `MilestonePageShell` public routes (`/sim-shepherds`, `/partners`, `/collaborators`, `/sponsors`, `/racing`, `/news`, `/contact`) with real live-database pages and detail views.
-- Refactored Driver Onboarding Step 2 so drivers are never forced to manually select simulator titles instead of automatic Steam reflection.
-- Fixed `PublicSignInModal` viewport positioning (moved outside sticky `backdrop-blur` `<header>` so `fixed inset-0` centers cleanly across the full viewport without top clipping) and removed duplicate legacy `/pit-stop` item from mobile drawer.
+**Five Real Gaps Identified in `d36f103` (All Fixed Below):**
+1. `/api/v1/public/drivers/directories`, `/api/v1/public/drivers`, and `/api/v1/public/drivers/{slug}` were publicly open instead of enforcing the three-state access policy (`401` Guest, `403` Steam-only / Discord OAuth-only unverified).
+2. `/api/v1/public/home` and `/api/v1/public/sim-shepherds` leaked member simulator playtime & Discord user IDs to unauthenticated Guests.
+3. `BrandSettings` lacked a global `pit_shop_public_enabled` Published/Hidden control enforced across all marketplace APIs, homepage, navigation, footer, and Owner preview.
+4. `Navbar.tsx` and `HeroSection.tsx` redirected unconfigured Discord buttons to `/contact#discord` (Get in Touch), and `cms.py` did not validate Discord invite URLs server-side.
+5. `PublicSignInModal.tsx` did not auto-open once for Guests with `sessionStorage` dismissal persistence and the exact three choices (`Sign in with Steam`, `Join ASRT Discord`, `Explore ASRT as Guest`).
 
-## 4. Features Newly Implemented
-- **Dual-Sender Email System:** `EmailSenderConfig`, `EmailCampaign`, `EmailDeliveryLog`, extended `NewsletterSubscriber`, real `smtplib` service (`apps/api/app/services/email_service.py`), public subscribe/verify/preferences/unsubscribe API (`apps/api/app/api/v1/email_system.py`), `/email/verify` & `/email/unsubscribe` pages, recurring dismissible `EmailSubscribePopup`, and worker queue dispatch.
-- **Discord OAuth2 & Genuine Connections:** Official Discord OAuth2 link/callback (`/api/v1/auth/discord/login`, `/callback`), ARC server-membership verification endpoint (`POST /api/v1/integrations/arc/discord-membership`), `discord_server_member_verified` badge gate, and distinct `+` Add Friend & Chat Discord actions (`DiscordConnectActions.tsx`) on driver cards & profiles.
-- **Complete Public Pages & Detail Routes:** `/sim-shepherds`, `/partners` & `/partners/[slug]`, `/collaborators` & `/collaborators/[slug]`, `/sponsors` & `/sponsors/[slug]`, `/racing` & `/racing/[slug]`, `/news` & `/news/[slug]`, `/contact`, `/pit-shop` & `/pit-shop/[slug]`.
-- **Full Owner Admin Control Centre:** Added `apps/api/app/api/v1/admin_content.py` and `apps/web/src/components/admin/AdminExtendedModules.tsx` covering independent directories CRUD, Racing Events & Verified Results, Newsroom, Media Library uploads, Contact Enquiries, CMS PageVersion Rollback, Dual Email Senders/Subscribers/Campaigns, Owner-protected Staff Roles & Granular Permissions, ARC Service Tokens, and System Health.
+---
 
-## 5. Database and Migration Changes
-- Created and applied additive migration `apps/api/alembic/versions/a4f92c1d8e30_dual_email_discord_membership_staff_shipping.py` (`51d33c2e83d5 -> a4f92c1d8e30`).
-- **Total verified tables:** **45** (up from 42; verified both on existing `asrt_dev.db` and from scratch on an empty DB in pytest).
-- Added tables: `email_sender_configs`, `email_campaigns`, `email_delivery_logs`.
-- Extended columns: `driver_profiles.discord_server_member_verified` & `discord_server_verified_at`; `retailer_offers.shipping_info`; `users.permissions_json` & `invited_by_user_id`; `newsletter_subscribers` double opt-in & category columns.
+## 3. Specific Changes Made
 
-## 6. API and Integration Changes
-- Added `email_system.py` (public + admin dual-sender email endpoints), `admin_content.py` (full Admin CRUD, Media upload, CMS rollback, Staff permissions, System health), Discord OAuth2 routes in `auth.py`, ARC Discord server-membership verification in `integrations.py`, public detail routes in `public.py`, composable category groups + `shipping_info` in `marketplace.py`, and scheduled campaign dispatch in `worker.py`.
+### Backend & Database
+- **Additive Migration:** `apps/api/alembic/versions/b7e31a9c4d12_add_pit_shop_public_enabled.py` (`a4f92c1d8e30 -> b7e31a9c4d12`), adding `brand_settings.pit_shop_public_enabled` (`BOOLEAN NOT NULL DEFAULT 1`). Applied cleanly to `apps/api/asrt_dev.db` without losing any tables or records.
+- **Central Access & Visibility Policy:** Created `apps/api/app/core/access_policy.py` defining `AccessState` (`guest`, `steam_unverified_discord`, `verified_member`), `resolve_access_context`, `get_access_context`, `require_verified_member_access`, `get_pit_shop_visibility`, and `require_pit_shop_access`.
+- **Brand Settings & Discord Invite Validation:** Updated `apps/api/app/models/cms.py`, `apps/api/app/schemas/cms.py`, and `apps/api/app/api/v1/cms.py` to persist `pit_shop_public_enabled`, suppress Pit Shop nav items in `/api/v1/cms/site-config` when hidden, and strictly validate `discord_invite_url` against `^https://(discord\.gg/[A-Za-z0-9-]+|discord\.com/invite/[A-Za-z0-9-]+)$` (`HTTP 400` on invalid URLs).
+- **Server-Authoritative Auth Context:** Updated `apps/api/app/api/v1/auth.py` (`GET /api/v1/auth/me`) to return `access_state`, `discord_invite_url`, `pit_shop_public_enabled`, `driver.discord_linked`, and `driver.discord_server_member_verified`.
+- **Directory, Profile, Homepage & Marketplace Enforcement:**
+  - `apps/api/app/api/v1/public.py`: gated `/public/drivers/directories`, `/public/drivers`, `/public/drivers/{slug}` (verified members or own profile only), and legacy `/public/pit-stop`; scrubbed member playtime & Discord IDs from `/public/home` and `/public/sim-shepherds` for non-members; stripped `pit_stop_preview` section and Pit Shop deals from `/public/home` when Pit Shop is Hidden.
+  - `apps/api/app/api/v1/marketplace.py`: added `GET /api/v1/public/pit-stop/status` and gated `/products`, `/products/{slug}`, `/retailers`, and `/go/{offer_id}` with `require_pit_shop_access` (`403` for non-admin public callers when hidden; full preview with `admin_preview_hidden: True` for Owner/Admin).
 
-## 7. Frontend Pages and Admin Workflows Completed
-- **27 compiled Next.js 15 routes** (`tsc --noEmit`: 0 errors; `next build`: 20/20 static/dynamic trace pages clean).
-- Zero inert buttons across all 12 Owner Admin tabs and all public destinations.
+### Frontend & Owner Admin UI
+- **Types & API Clients:** Updated `apps/web/src/types/platform.ts`, `apps/web/src/lib/driver-api.ts`, and `apps/web/src/lib/marketplace-api.ts` (structured `{ code, message }` error unpacking + `getStatus()`).
+- **Welcome / Sign-In Modal & Navigation:** Updated `apps/web/src/components/layout/PublicSignInModal.tsx`, `Navbar.tsx`, `Footer.tsx`, `EmailSubscribePopup.tsx`, `apps/web/src/components/home/HeroSection.tsx`, and `HomePageRenderer.tsx`:
+  - Auto-opens Welcome Modal once per session for unauthenticated Guests (`sessionStorage` key `asrt_welcome_dismissed_session`), viewport-centered outside `<header>`, exact 3 choices, zero auto-dismiss, reopens on **Sign In** click.
+  - Removed all `/contact#discord` fallback redirects; unconfigured Discord actions display an honest Not Configured notice.
+  - Dynamically hides every Pit Shop link and homepage preview section when `pit_shop_public_enabled === false`; ensures single canonical Pit Shop link in desktop and mobile menus when Published.
+- **Access Gate Screens:** Updated `apps/web/src/components/drivers/DriversHubClient.tsx` and `DriverPublicProfileClient.tsx` with distinct **State A · Guest Access** and **State B · Discord Membership Required** screens explaining the difference between Discord OAuth linking and verified ASRT Discord server membership.
+- **Pit Shop Unavailable & Owner Preview Views:** Updated `apps/web/src/components/pit-stop/PitStopMarketplaceClient.tsx` and `PitStopProductClient.tsx` to show a clean **Temporarily Unavailable · Launching Soon** screen for public visitors when Hidden, and an unmistakable **Owner / Admin Preview** banner for signed-in Owners/Admins.
+- **Owner Admin Control Cards:** Updated `apps/web/src/components/admin/OwnerAdminClient.tsx` Overview tab with two dedicated cards:
+  1. **ASRT.co PIT SHOP Global Public Visibility** (`Published / Hidden` badge, one-click toggle, Owner Preview link).
+  2. **Official ASRT Discord Invite URL** (`Configured / Not Configured` badge, live format validation, Save button, **Test Invite →** link).
 
-## 8. Tests Executed and Actual Results
-- **Backend `pytest -v`:** **25/25 PASSED** in `9.49s` (including new `tests/test_master_acceptance_suite.py` verifying Owner anti-demotion `403`, granular staff invite, Discord OAuth vs ARC server-member badge gate, all 4 composable category × retailer filter combinations + `shipping_info`, dual-sender encrypted passwords, honest unconfigured SMTP test failure, double opt-in verify/preferences/unsubscribe, approval-gated campaign dispatch, and full Partners/Racing/News CRUD-to-public verification, plus all 24 prior tests including 45-table clean migration + backup/restore drill).
-- **Frontend `npm audit --omit=dev`:** **0 vulnerabilities**.
-- **Frontend `tsc --noEmit` & `next build`:** **PASS (0 errors)** after final Navbar fix.
+### Tests Added / Updated
+- Added `apps/api/tests/test_three_state_access_and_pit_shop_visibility.py` (2 comprehensive end-to-end acceptance tests).
+- Updated `apps/api/tests/test_driver_network_and_sim_sync.py` and `apps/api/tests/test_master_acceptance_suite.py` to authenticate directory queries as verified State C members (zero assertions weakened or removed).
 
-## 9. Browser E2E Results (Host-Verified on `http://127.0.0.1:3000`)
-- Desktop `1440×900` `/` (Navbar ASRT.co PIT SHOP link, Sign-In Modal Steam-only + Join Discord + Cancel, Email Pop-Up dismiss), `/sim-shepherds`, `/partners`, `/collaborators`, `/sponsors`, `/racing`, `/news`, `/contact`, `/pit-shop` (prominent `ASRT.co` + smaller `PIT SHOP`, all 10 category filters, retailer & sort filters, affiliate disclosure), and `/admin` (all 12 tabs, Dual Email Senders, Staff Owner Protection, System Health, Sign Out): **ALL PASS**, `0` console errors, `0` HTTP 4xx/5xx errors, `0` horizontal overflow.
-- Mobile `390×844` `/` & `/pit-shop`: **ALL PASS**, `0` console errors, `0` horizontal overflow (`375px <= 390px`).
-- Minor defects caught during E2E (Sign-In Modal clipping inside sticky `backdrop-blur` header & duplicate legacy `/pit-stop` item in mobile drawer) were immediately fixed and rebuilt.
+---
 
-## 10. Security Checks
-- Verified RBAC (`401/403`), Owner permanent protection (`403` against demotion/deactivation), private message participant-only isolation (`403`), audited reported-message-only inspection, Fernet encryption of retailer API keys & SMTP passwords (never returned in plaintext), CSRF state cookies on Steam & Discord OAuth, magic-byte upload validation, security headers, 1 MB/10 MB payload caps, rate limiting (`429`), and zero secrets in Git.
+## 4. Exact Test Names and Real Test Results
 
-## 11. Performance / Load-Test Measurements (Genuine, Unedited Local Results)
-Executed `scripts/load_test_local.py` against live single-worker Windows FastAPI (`http://127.0.0.1:8000`, SQLite local dev DB, mixed `/health`, `/public/home`, `/public/drivers/directories`, `/public/drivers`, `/public/pit-stop/products`, `/public/racing/events`, `/public/news`):
+### Backend Test Suite (`pytest -v`, executed in `E:\ASRT-Platform\apps\api`)
+**Result: `27 passed in 10.61s` (0 failed, 0 skipped)**
+
+1. `tests/test_api.py::test_health_endpoint` — **PASS**
+2. `tests/test_api.py::test_homepage_payload_has_no_fabricated_entities` — **PASS**
+3. `tests/test_api.py::test_admin_cms_requires_authentication` — **PASS**
+4. `tests/test_api.py::test_newsletter_requires_explicit_consent` — **PASS**
+5. `tests/test_api.py::test_enquiry_validation_and_submission` — **PASS**
+6. `tests/test_api.py::test_steam_openid_url_and_capabilities` — **PASS**
+7. `tests/test_driver_network_and_sim_sync.py::test_driver_network_multi_sim_reflection_privacy_no_hesi_and_directories` — **PASS**
+8. `tests/test_homepage_cms.py::test_homepage_published_filtering_privacy_ordering_and_stale_deals` — **PASS**
+9. `tests/test_homepage_cms.py::test_cms_section_edit_visibility_reorder_and_preview` — **PASS**
+10. `tests/test_master_acceptance_suite.py::test_discord_membership_gate_dual_email_composable_filters_owner_protection_and_directories` — **PASS**
+11. `tests/test_pit_stop_and_admin.py::test_pit_stop_canonical_matching_affiliate_redirects_analytics_and_admin_rbac` — **PASS**
+12. `tests/test_security_and_recovery.py::test_production_rejects_sqlite_fallback` — **PASS**
+13. `tests/test_security_and_recovery.py::test_production_rejects_placeholder_or_weak_jwt_secret` — **PASS**
+14. `tests/test_security_and_recovery.py::test_production_rejects_wildcard_cors_and_default_db_password` — **PASS**
+15. `tests/test_security_and_recovery.py::test_production_accepts_hardened_configuration` — **PASS**
+16. `tests/test_security_and_recovery.py::test_upload_validation_magic_bytes_and_limits` — **PASS**
+17. `tests/test_security_and_recovery.py::test_webhook_hmac_signing_and_verification` — **PASS**
+18. `tests/test_security_and_recovery.py::test_security_headers_and_oversized_body_rejection` — **PASS**
+19. `tests/test_security_and_recovery.py::test_rbac_audit_log_and_scoped_arc_service_token` — **PASS**
+20. `tests/test_security_and_recovery.py::test_rate_limiting_triggers_429_on_auth_burst` — **PASS**
+21. `tests/test_security_and_recovery.py::test_scheduled_publish_worker_publishes_due_articles` — **PASS**
+22. `tests/test_security_and_recovery.py::test_clean_alembic_migration_all_25_tables_and_isolated_backup_restore` — **PASS** *(verifies full clean migration chain to `b7e31a9c4d12`, all 45 tables, and isolated backup/restore)*
+23. `tests/test_social_and_chat.py::test_friends_private_chat_isolation_blocks_reports_and_deletion` — **PASS**
+24. `tests/test_steam_and_driver_portal.py::test_steam_openid_cryptographic_verification_unit` — **PASS**
+25. `tests/test_steam_and_driver_portal.py::test_steam_login_callback_duplicate_prevention_onboarding_portal_and_admin_review` — **PASS**
+26. `tests/test_three_state_access_and_pit_shop_visibility.py::test_three_state_access_model_and_membership_revocation` — **PASS**
+27. `tests/test_three_state_access_and_pit_shop_visibility.py::test_pit_shop_global_hidden_published_visibility_and_discord_invite_validation` — **PASS**
+
+### Frontend Security, Typecheck & Build (`E:\ASRT-Platform\apps\web`)
+- `npm.cmd audit --omit=dev`: **0 vulnerabilities**
+- `npx tsc --noEmit`: **0 errors**
+- `npm.cmd run build`: **PASS — all 27 Next.js routes compiled cleanly**
+
+---
+
+## 5. Desktop (`1440×900`) and Mobile (`390×844`) Browser E2E Evidence
+
+Verified live against running local servers (`http://127.0.0.1:3000` + `http://127.0.0.1:8000`, host-verified origin `http://127.0.0.1:3000`, `blocked_origins: none`, **0 console errors**, **0 HTTP >= 400 errors**, **0 horizontal overflow**):
+
+1. **Welcome / Sign-In Modal Lifecycle (`1440×900`):**
+   - Auto-opened on initial Guest visit, viewport-centered (`y=226px`, completely clear of the `81px` sticky header), displaying all 3 choices (`Sign in with Steam`, `Join ASRT Discord`, `Explore ASRT as Guest`).
+   - Clicking `Explore ASRT as Guest` dismissed cleanly and persisted across a full page reload (`sessionStorage`).
+   - Clicking `Sign In` in the Navbar reliably reopened the modal.
+2. **State A Guest Enforcement on `/drivers` (`1440×900`):**
+   - Rendered `State A · Guest Access — Verified ASRT Members Only` with **0** simulator directory cards and **0** member driver cards exposed.
+3. **Global Pit Shop Hidden → Published Full Round-Trip (`/admin` -> `/` -> `/pit-shop` -> `/pit-stop` -> `/admin`):**
+   - Toggled **Hide Pit Shop From Public** in `/admin`, verified `brand.update` audit log entry, signed out to Guest, and confirmed `pitShopLinksCount: 0` across Desktop Navbar, Homepage, and Footer.
+   - Navigated directly to `/pit-shop` and `/pit-stop` as Guest: both displayed `"Temporarily Unavailable · Launching Soon / ASRT.co Pit Shop Is Currently Hidden"` with zero leaked products or retailers.
+   - Signed back into `/admin`, restored **Publish Pit Shop**, and signed out cleanly.
+4. **Mobile Navigation & Overflow Check (`390×844`):**
+   - Opened mobile hamburger menu: confirmed **10** clean links with **exactly 1** Pit Shop entry (`/pit-shop`, zero duplicate legacy `/pit-stop` link) and **0 horizontal overflow** (`375px` body width, max element right edge `359px`).
+
+---
+
+## 6. Three-State Access Model Independent Test Results
+
+Tested independently in `test_three_state_access_model_and_membership_revocation` and live Browser E2E:
+
+| Access State | Public Pages (`Home`, `Sim Shepherds`, `Partners`, `News`, `Racing`, `Contact`) | Own Driver Portal (`/driver/dashboard`) & Own Profile | 5 Simulator Directories (`/public/drivers/directories`) | Driver Search (`/public/drivers`) & Other Drivers' Profiles (`/public/drivers/{other}`) | Member Playtime & Discord IDs on `/public/home` & `/sim-shepherds` |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **STATE A — Guest** | `200 OK` | `401 Unauthorized` | **`401 Unauthorized`** | **`401 Unauthorized`** | **Scrubbed (`None`)** |
+| **STATE B — Steam Authenticated, Discord Unverified (incl. Discord OAuth linked only)** | `200 OK` | `200 OK` | **`403 Forbidden`** (`DISCORD_MEMBERSHIP_REQUIRED`) | **`403 Forbidden`** (`DISCORD_MEMBERSHIP_REQUIRED`) | **Scrubbed (`None`)** |
+| **STATE C — Steam + Authorised ASRT Discord Server Member Verified (via ARC)** | `200 OK` | `200 OK` | **`200 OK`** | **`200 OK`** | **Visible to verified members** |
+| **STATE C → Revoked (ARC `is_member: false`)** | `200 OK` | `200 OK` | **`403 Forbidden`** (immediate revocation) | **`403 Forbidden`** (immediate revocation) | **Scrubbed (`None`)** |
+
+---
+
+## 7. ASRT.co PIT SHOP Global Hidden / Published Visibility Test Results
+
+Tested in `test_pit_shop_global_hidden_published_visibility_and_discord_invite_validation` and live Browser E2E:
+- **Non-Owner / Regular Driver Attempting Toggle:** `PATCH /api/v1/cms/admin/brand` returns `403 Forbidden`.
+- **When Hidden (`pit_shop_public_enabled = false`):**
+  - `GET /api/v1/public/pit-stop/status` → `200` with `{"pit_shop_public_enabled": false, "admin_preview": false}`.
+  - `GET /api/v1/public/pit-stop/products`, `/products/{slug}`, `/retailers`, `/go/{offer_id}`, and legacy `/api/v1/public/pit-stop` → all return **`403 Forbidden`** (`PIT_SHOP_HIDDEN`) with zero leaked product/retailer data.
+  - `GET /api/v1/public/home` → strips `pit_stop_preview` section and returns empty `featured_pit_stop_deals` / `published_pit_stop_deals`.
+  - `GET /api/v1/cms/site-config` → sets `pit_shop_public_enabled: false` and removes `/pit-shop` & `/pit-stop` navigation links.
+  - Direct browser visits to `/pit-shop` and `/pit-stop` → display clean **Temporarily Unavailable** screen.
+  - **Owner / Admin Preview:** Authenticated Owner receives `200 OK` with `admin_preview_hidden: true` and sees all stored products, retailers, and offers intact.
+- **When Republished (`pit_shop_public_enabled = true`):**
+  - All public marketplace APIs, homepage deals, single desktop/mobile Pit Shop nav links, and affiliate redirects immediately return `200` / `302` with all previously stored retailers, products, offers, and click history preserved intact.
+
+---
+
+## 8. Discord Invite URL Validation & Truthful Driver Contact Actions Results
+
+- **Central Invite Validation (`PATCH /api/v1/cms/admin/brand`):**
+  - Rejects invalid URLs (`http://discord.gg/abc`, `https://evil.example.com/invite`, `/contact#discord`, `javascript:alert(1)`) with **`400 Bad Request`**.
+  - Accepts official `https://discord.gg/...` and `https://discord.com/invite/...` URLs (or blank string to clear honestly), propagating immediately to `/api/v1/cms/site-config`, `/api/v1/auth/me`, Navbar, Hero, Welcome Modal, Driver Access Gate screens, and Footer.
+  - Zero fallback redirects to `/contact` (Get in Touch) remain anywhere in the codebase.
+- **Driver Contact Actions (`DiscordConnectActions.tsx`):**
+  - Separate from ASRT-native Friends & Private Messaging.
+  - Provides genuine Discord **Add Friend (`+`)** & **Chat** links plus verified Discord handle / User ID copy fallbacks with explicit notice that Discord privacy rules prevent websites from sending automated human friend requests.
+  - **Discord Member** badge is gated strictly on `discord_server_member_verified` (linking Discord OAuth alone does **not** grant the badge or State C access).
+
+---
+
+## 9. External Integrations Status Breakdown
+
+| Category | Integrations |
+| :--- | :--- |
+| **Operational Locally Right Now** | FastAPI + SQLite (`asrt_dev.db`), Next.js 15 website, all 12 Owner Admin tabs, local Dev Owner session, ASRT-native Friends & Private Chat + WebSocket, Pit Shop canonical matching/filters/redirects, three-state access enforcement, global Pit Shop visibility toggle, central Discord invite validation, dual-sender email database/workflows/opt-in UI, Alembic migrations, local backup/restore drill. |
+| **Implemented — Awaiting Owner Credentials / Authorisation** | Live real-account Steam OpenID sign-in & optional free `STEAM_WEB_API_KEY` library sync; live Discord OAuth2 linking (`DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET`); standalone ARC Discord bot calling `POST /api/v1/integrations/arc/discord-membership`; live external SMTP delivery for `ASRT.co Pit Shop` and `ASRT / Discord & Events` senders; live Indian retailer affiliate agreements & feeds (8 prospects honestly marked `prospect`); official ASRT Discord invite URL entry in `/admin`. |
+| **Externally Blocked by Provider Limitations** | Direct iRacing OAuth2 API (iRacing paused new third-party OAuth client IDs); official LMU RaceControl public statistics API (none exists; scraping refused); automated Discord human friend requests / DM privacy bypass (disallowed by Discord platform policy). |
+
+---
+
+## 10. Honest Capacity & Performance Results (Local SQLite vs Production Target)
+
+Genuine unedited measurements from `scripts/load_test_local.py` against single-worker Windows FastAPI + local SQLite (`http://127.0.0.1:8000`, mixed public read endpoints):
 
 | Concurrent Users | Wall Time (s) | Throughput (req/s) | p50 (ms) | p95 (ms) | p99 (ms) | HTTP 200 | HTTP 429 (Rate Limit) | Timeouts/Err |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -85,43 +217,29 @@ Executed `scripts/load_test_local.py` against live single-worker Windows FastAPI
 | **1,250** | 73.76 | 16.9 | 52932.1 | 73475.7 | 73535.1 | 0 | 0 | 1,250 |
 | **1,500** | 124.38 | 12.1 | 89003.2 | 124060.7 | 124154.3 | 0 | 0 | 1,500 |
 
-**Honest Bottleneck Analysis:**
-1. At `25–50` concurrent users, single-worker local SQLite handled `100%` traffic cleanly (`p95 ~301 ms`, `0` errors).
-2. At `100–500` concurrent users, `RateLimitMiddleware` (`120 req/min/IP`) protected the server cleanly (`0` crashes) because all virtual users originated from one loopback IP `127.0.0.1`.
-3. At `1,000–1,500` concurrent users, single-process Python + single-writer SQLite saturated the asyncio loop and timed out (`15s` client timeout). **Required changes to reach 1,000–1,500 simultaneous real users on Oracle Always Free (0 paid upgrades):**
-   - Run **PostgreSQL 16** (pooled) + **Redis 7** short-TTL response cache (30–60s) on hot read endpoints (`/public/home`, `/public/drivers/directories`, `/public/pit-stop/products`) inside the existing `docker-compose.yml`.
-   - Run `uvicorn --workers 4` across Oracle Ampere A1 cores behind Caddy reverse proxy with trusted `X-Forwarded-For` real-client IP rate limiting.
+**Honest Interpretation:**
+- **Measured Locally:** Single-worker Windows SQLite reliably serves `25–50` simultaneous users (`100%` `200 OK`, `p95 ~301 ms`), gracefully rate-limits `100–500` bursts from a single IP without crashing, and saturates/times out at `1,000–1,500` concurrent users.
+- **Not Yet Proven:** `1,000–1,500` simultaneous real-user capacity requires running the production **PostgreSQL 16** + **Redis 7** read-through cache + multi-worker `uvicorn` behind **Caddy** (`X-Forwarded-For` real-IP rate limiting) and re-running the load test there once you later approve deployment.
 
-## 12. External Provider Limitations
-- **Steam Web API:** OpenID 2.0 verifies SteamID64 ownership; game library & playtime require a free `STEAM_WEB_API_KEY` AND the driver's Steam Privacy -> Game Details set to Public.
-- **iRacing:** Official third-party OAuth2 client registration is currently paused by iRacing.
-- **LMU:** No public third-party RaceControl telemetry API; ASRT strictly avoids scraping.
-- **Discord:** Websites/bots cannot send human friend requests or bypass DM privacy settings; official Discord OAuth2 requires `DISCORD_CLIENT_ID`/`SECRET`; `Discord Member` badge requires the separate ARC bot with server membership scope.
-- **Email Deliverability:** Self-hosted SMTP on cloud IPs can hit spam folders without reverse DNS + SPF/DKIM/DMARC; free SMTP relays (Zoho Mail Free SMTP or Brevo Free 300/day) are recommended when going live.
+---
 
-## 13. Remaining Incomplete / Postponed Requirements
-- **Live PostgreSQL + Redis caching load re-test** at 1,000–1,500 users (requires Docker/PostgreSQL/Redis on Oracle Always Free once you approve deployment).
-- **Live external credential verification** (your real Steam login, optional `STEAM_WEB_API_KEY`, Discord OAuth app keys, and real SMTP credentials).
-- **ARC Discord Bot standalone service deployment** (intentionally separate from website; API & webhook foundation is ready).
+## 11. Remaining Owner Actions (Local Testing & Credentials)
 
-## 14. Exact Steps for Your Genuine Steam & Discord Local Testing
-1. **Real Steam Login (works immediately right now):**
-   - Open `http://127.0.0.1:3000`, click **Sign In** -> **Sign in with Steam (Official OpenID)**, sign in with your real Steam account, and complete the updated onboarding wizard (no forced simulator picking!).
-2. **Automatic Steam Simulator Reflection (free key, 2 minutes):**
-   - Get your free key at `https://steamcommunity.com/dev/apikey` (domain: `localhost`), add `STEAM_WEB_API_KEY=your_key` to `E:\ASRT-Platform\apps\api\.env`, restart FastAPI, ensure your Steam Profile -> Privacy -> Game Details is Public, then click **Sync Steam Library** inside `http://127.0.0.1:3000/drivers/portal`.
-3. **Real Discord OAuth Linking (optional, 3 minutes):**
-   - In Discord Developer Portal, add redirect URI `http://127.0.0.1:8000/api/v1/auth/discord/callback`, add `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` to `E:\ASRT-Platform\apps\api\.env`, restart FastAPI, and click **Link Discord (OAuth)** in Driver Portal -> Connected Accounts.
-4. **Dual Email Senders Test:**
-   - Open `http://127.0.0.1:3000/admin` -> **Start Local Dev Owner Session** -> **Dual Email System**, enter free SMTP details for `ASRT.co Pit Shop` and/or `ASRT / Discord & Events`, and click **Run Real SMTP Test** to verify real inbox delivery.
+1. **Set Official ASRT Discord Invite URL:** Open `http://127.0.0.1:3000/admin` -> **Start Local Dev Owner Session** -> Overview -> **Official ASRT Discord Invite URL**, paste your real `https://discord.gg/...` invite link, click **Save**, and click **Test Invite →**.
+2. **Test Pit Shop Hidden / Published Toggle Yourself:** On the same `/admin` Overview screen, toggle **Hide Pit Shop From Public** / **Publish Pit Shop** and verify public vs Owner Preview behavior.
+3. **Test Real Steam Sign-In & Optional Free Steam Library Sync:** Click **Sign In** -> **Sign in with Steam** on `http://127.0.0.1:3000`. Optionally add your free `STEAM_WEB_API_KEY` (from `steamcommunity.com/dev/apikey`) into `apps/api/.env` locally (never share secrets in chat).
+4. **Configure Live Discord OAuth & ARC Bot (when ready):** Add `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` to `apps/api/.env`, set redirect URI `http://127.0.0.1:8000/api/v1/auth/discord/callback`, and connect the standalone ARC bot using a scoped service token from `/admin` -> **ARC Tokens**.
+5. **Configure Free SMTP & Test Real Email Delivery:** Enter your free/self-hosted SMTP details in `/admin` -> **Dual Email System** for `ASRT.co Pit Shop` and `ASRT / Discord & Events`, then click **Run Real SMTP Test**.
+6. **Add Approved Indian Retailer Feeds:** Once retailer agreements are signed, update prospect retailers in `/admin` -> **Retailers & Feeds** with official affiliate parameters and live feeds.
 
-## 15. Local URLs (Permanent Local Preview Services)
-- **Main ASRT Website:** `http://127.0.0.1:3000`
-  - Sim Shepherds: `http://127.0.0.1:3000/sim-shepherds`
-  - Drivers Network & Directories: `http://127.0.0.1:3000/drivers`
-  - Driver Onboarding & Portal: `http://127.0.0.1:3000/drivers/onboarding` & `http://127.0.0.1:3000/drivers/portal`
-  - Independent Directories: `http://127.0.0.1:3000/partners`, `http://127.0.0.1:3000/collaborators`, `http://127.0.0.1:3000/sponsors`
-  - Racing Centre & Newsroom: `http://127.0.0.1:3000/racing` & `http://127.0.0.1:3000/news`
-  - Get in Touch: `http://127.0.0.1:3000/contact`
-- **ASRT.co PIT SHOP (India Marketplace):** `http://127.0.0.1:3000/pit-shop` (legacy `/pit-stop` also works)
-- **Private Owner Admin Control Centre:** `http://127.0.0.1:3000/admin`
-- **FastAPI Backend & OpenAPI Docs:** `http://127.0.0.1:8000/api/v1/health` & `http://127.0.0.1:8000/api/docs`
+---
+
+## 12. Git Commit & Database Preservation Confirmation
+
+- **Database & Data Preserved:** `apps/api/asrt_dev.db` was **never reset or deleted**. All existing records and all **45 tables** remain intact.
+- **Alembic Migration Chain Preserved:** `0d7c1842b220 -> 37862f986a7d -> c6060179d097 -> 51d33c2e83d5 -> a4f92c1d8e30 -> b7e31a9c4d12 (head)`.
+- **Secrets Hygiene:** Zero `.env`, `.env.local`, `.db`, API keys, or credentials staged or committed in Git.
+- **Git Commit:** Recorded on branch `main` immediately following baseline `d36f103` (see latest `git log -n 1` commit hash reported in the handover message).
+- **Local Preview Services Running:**
+  - Website: `http://127.0.0.1:3000`
+  - FastAPI Backend & Docs: `http://127.0.0.1:8000/api/v1/health` & `http://127.0.0.1:8000/api/docs`

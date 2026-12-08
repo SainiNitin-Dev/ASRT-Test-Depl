@@ -3,6 +3,9 @@ import type { DriverCard, DriverSimulator, RacingEventCard } from "@/types/platf
 
 export interface AuthSessionResponse {
   authenticated: boolean;
+  access_state?: "guest" | "steam_only" | "verified_member";
+  discord_invite_url?: string;
+  pit_shop_public_enabled?: boolean;
   user: {
     id: string;
     display_name: string;
@@ -18,6 +21,9 @@ export interface AuthSessionResponse {
     approval_status: string;
     steam_verified: boolean;
     steam_import_source: string;
+    discord_linked?: boolean;
+    discord_username?: string | null;
+    discord_server_member_verified?: boolean;
     is_public: boolean;
     is_sim_shepherd: boolean;
   } | null;
@@ -373,7 +379,19 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const text = await res.text();
   const data = text ? JSON.parse(text) : {};
   if (!res.ok) {
-    throw new Error(data.detail || `Request failed (${res.status})`);
+    const detail = data?.detail;
+    const msg =
+      typeof detail === "string"
+        ? detail
+        : detail && typeof detail === "object" && typeof detail.message === "string"
+        ? detail.message
+        : `Request failed (${res.status})`;
+    const err = new Error(msg) as Error & { status?: number; code?: string };
+    err.status = res.status;
+    if (detail && typeof detail === "object" && typeof detail.code === "string") {
+      err.code = detail.code;
+    }
+    throw err;
   }
   return data as T;
 }

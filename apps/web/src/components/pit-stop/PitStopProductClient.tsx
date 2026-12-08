@@ -24,6 +24,7 @@ export function PitStopProductClient({ slug }: { slug: string }) {
   const [disclosure, setDisclosure] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [isHidden, setIsHidden] = useState(false);
 
   useEffect(() => {
     marketplaceApi
@@ -32,7 +33,11 @@ export function PitStopProductClient({ slug }: { slug: string }) {
         setProduct(res.product);
         setDisclosure(res.disclosure);
       })
-      .catch((err) => setError(err instanceof Error ? err.message : "Product not found."))
+      .catch((err) => {
+        const e = err as Error & { code?: string };
+        if (e.code === "pit_shop_hidden") setIsHidden(true);
+        setError(e.message || "Product not found.");
+      })
       .finally(() => setLoading(false));
   }, [slug]);
 
@@ -50,15 +55,15 @@ export function PitStopProductClient({ slug }: { slug: string }) {
         <div className="mx-auto max-w-2xl px-4 text-center">
           <div className="asrt-panel p-10">
             <h1 className="font-display text-4xl font-bold uppercase text-white">
-              Product Unavailable
+              {isHidden ? "ASRT.co Pit Shop Temporarily Unavailable" : "Product Unavailable"}
             </h1>
             <p className="mt-3 text-sm text-asrt-muted">{error}</p>
             <Link
-              href="/pit-shop"
+              href={isHidden ? "/" : "/pit-shop"}
               className="mt-6 inline-flex items-center gap-2 border border-white/20 px-5 py-2.5 font-mono text-xs uppercase text-white hover:border-asrt-accent"
             >
               <ArrowLeft className="h-4 w-4" />
-              <span>Back to ASRT.co Pit Shop</span>
+              <span>{isHidden ? "Return to ASRT Home" : "Back to ASRT.co Pit Shop"}</span>
             </Link>
           </div>
         </div>

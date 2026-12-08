@@ -88,12 +88,30 @@ async function fetchJson<T>(path: string): Promise<T> {
   const text = await res.text();
   const data = text ? JSON.parse(text) : {};
   if (!res.ok) {
-    throw new Error(data.detail || `Request failed (${res.status})`);
+    const detail = data?.detail;
+    const msg =
+      typeof detail === "string"
+        ? detail
+        : detail && typeof detail === "object" && typeof detail.message === "string"
+        ? detail.message
+        : `Request failed (${res.status})`;
+    const err = new Error(msg) as Error & { status?: number; code?: string };
+    err.status = res.status;
+    if (detail && typeof detail === "object" && typeof detail.code === "string") {
+      err.code = detail.code;
+    }
+    throw err;
   }
   return data as T;
 }
 
 export const marketplaceApi = {
+  getStatus: () =>
+    fetchJson<{
+      pit_shop_public_enabled: boolean;
+      can_admin_preview: boolean;
+      status: "published" | "hidden";
+    }>("/public/pit-stop/status"),
   listProducts: (params?: {
     q?: string;
     category?: string;
@@ -110,12 +128,17 @@ export const marketplaceApi = {
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return fetchJson<{
       disclosure: string;
+      admin_preview_hidden?: boolean;
       total: number;
       products: PitStopProductCard[];
     }>(`/public/pit-stop/products${suffix}`);
   },
   getProductDetail: (slug: string, includeTest = false) =>
-    fetchJson<{ disclosure: string; product: PitStopProductDetail }>(
+    fetchJson<{
+      disclosure: string;
+      admin_preview_hidden?: boolean;
+      product: PitStopProductDetail;
+    }>(
       `/public/pit-stop/products/${encodeURIComponent(slug)}${includeTest ? "?include_test=true" : ""}`
     ),
   listRetailers: (includeTest = false) =>

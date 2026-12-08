@@ -22,6 +22,7 @@ class BrandSettingsOut(BaseModel):
     mono_font: str
     logo_url: str = ""
     discord_invite_url: str
+    pit_shop_public_enabled: bool = True
     copyright_text: str = ""
     social_links_json: list[dict[str, Any]]
     public_contact_json: dict[str, Any]
@@ -44,6 +45,7 @@ class BrandSettingsUpdate(BaseModel):
     mono_font: Optional[str] = Field(default=None, max_length=100)
     logo_url: Optional[str] = Field(default=None, max_length=512)
     discord_invite_url: Optional[str] = Field(default=None, max_length=512)
+    pit_shop_public_enabled: Optional[bool] = None
     copyright_text: Optional[str] = Field(default=None, max_length=255)
     social_links_json: Optional[list[dict[str, Any]]] = None
     public_contact_json: Optional[dict[str, Any]] = None

@@ -9,6 +9,12 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.access_policy import (
+    AccessContext,
+    get_access_context,
+    require_pit_shop_access,
+    require_verified_member_access,
+)
 from app.core.database import get_db
 from app.core.security import get_optional_current_user
 from app.models.cms import BrandSettings, NavigationItem, SitePage
@@ -58,10 +64,19 @@ def _safe_public_url(url: str | None) -> str | None:
     return None
 
 
-def _driver_to_card(driver: DriverProfile) -> DriverCardOut:
-    """Maps a public driver profile while strictly enforcing privacy controls."""
+def _driver_to_card(driver: DriverProfile, *, include_member_stats: bool = False) -> DriverCardOut:
+    """Maps a public driver profile while strictly enforcing privacy & 3-state access controls."""
     # Never expose unapproved AI portraits; prefer approved portrait, then public avatar
     approved_image = driver.approved_portrait_url or driver.avatar_url or ""
+    sims_out = []
+    for s in driver.simulators:
+        sim_card = DriverSimulatorOut.model_validate(s)
+        if not include_member_stats:
+            # Never leak member-only simulator playtime/activity stats to Guests or unverified users!
+            sim_card.lifetime_minutes = None
+            sim_card.recent_2w_minutes = None
+            sim_card.last_played_at = None
+        sims_out.append(sim_card)
     return DriverCardOut(
         id=driver.id,
         slug=driver.slug,
@@ -76,10 +91,10 @@ def _driver_to_card(driver: DriverProfile) -> DriverCardOut:
         sim_shepherd_role=driver.sim_shepherd_role if driver.is_sim_shepherd else None,
         steam_verified=driver.steam_verified_at is not None,
         discord_linked=driver.discord_linked_at is not None,
-        discord_user_id=driver.discord_user_id,
-        discord_username=driver.discord_username,
+        discord_user_id=driver.discord_user_id if include_member_stats else None,
+        discord_username=driver.discord_username if include_member_stats else None,
         discord_server_member_verified=driver.discord_server_member_verified,
-        simulators=[DriverSimulatorOut.model_validate(s) for s in driver.simulators],
+        simulators=sims_out,
     )
 
 
@@ -108,7 +123,10 @@ def _deal_to_card(deal: PitStopDeal) -> PitStopDealCardOut:
 
 
 @router.get("/home", response_model=HomePagePayload)
-async def get_homepage_payload(db: AsyncSession = Depends(get_db)):
+async def get_homepage_payload(
+    viewer_user: User | None = Depends(get_optional_current_user),
+    db: AsyncSession = Depends(get_db),
+):
     brand_res = await db.execute(
         select(BrandSettings).where(BrandSettings.singleton_key == "primary")
     )
@@ -116,11 +134,19 @@ async def get_homepage_payload(db: AsyncSession = Depends(get_db)):
     if brand is None:
         raise HTTPException(status_code=500, detail="Brand settings missing.")
 
+    is_admin_viewer = bool(viewer_user is not None and viewer_user.role in ("owner", "admin"))
+    pit_shop_visible_to_viewer = bool(brand.pit_shop_public_enabled or is_admin_viewer)
+
     nav_res = await db.execute(
         select(NavigationItem)
         .where(NavigationItem.is_visible.is_(True))
         .order_by(NavigationItem.sort_order.asc())
     )
+    nav_rows = [
+        n
+        for n in nav_res.scalars().all()
+        if pit_shop_visible_to_viewer or n.href not in ("/pit-stop", "/pit-shop")
+    ]
     page_res = await db.execute(
         select(SitePage)
         .options(selectinload(SitePage.sections))
@@ -215,13 +241,17 @@ async def get_homepage_payload(db: AsyncSession = Depends(get_db)):
         for res_row, evt, drv in results_res.all()
     ]
 
-    # Featured Approved Pit Stop Deals
-    deals_res = await db.execute(
-        select(PitStopDeal)
-        .where(PitStopDeal.is_published.is_(True), PitStopDeal.is_featured.is_(True))
-        .order_by(PitStopDeal.last_checked_at.desc())
-        .limit(4)
-    )
+    # Featured Approved Pit Stop Deals (strictly suppressed when Pit Shop is globally Hidden!)
+    if pit_shop_visible_to_viewer:
+        deals_res = await db.execute(
+            select(PitStopDeal)
+            .where(PitStopDeal.is_published.is_(True), PitStopDeal.is_featured.is_(True))
+            .order_by(PitStopDeal.last_checked_at.desc())
+            .limit(4)
+        )
+        pit_stop_deals_list = deals_res.scalars().all()
+    else:
+        pit_stop_deals_list = []
 
     # Real Verified Database Counts (NEVER fabricated)
     pub_drivers_count = (
@@ -259,25 +289,32 @@ async def get_homepage_payload(db: AsyncSession = Depends(get_db)):
             select(func.count(NewsArticle.id)).where(NewsArticle.status == "published")
         )
     ).scalar_one() or 0
-    pub_deals_count = (
-        await db.execute(
-            select(func.count(PitStopDeal.id)).where(PitStopDeal.is_published.is_(True))
-        )
-    ).scalar_one() or 0
-    pub_canonical_count = (
-        await db.execute(
-            select(func.count(CanonicalProduct.id)).where(
-                CanonicalProduct.is_published.is_(True),
-                CanonicalProduct.is_test_data.is_(False),
+    if pit_shop_visible_to_viewer:
+        pub_deals_count = (
+            await db.execute(
+                select(func.count(PitStopDeal.id)).where(PitStopDeal.is_published.is_(True))
             )
-        )
-    ).scalar_one() or 0
-    pub_deals_count += pub_canonical_count
+        ).scalar_one() or 0
+        pub_canonical_count = (
+            await db.execute(
+                select(func.count(CanonicalProduct.id)).where(
+                    CanonicalProduct.is_published.is_(True),
+                    CanonicalProduct.is_test_data.is_(False),
+                )
+            )
+        ).scalar_one() or 0
+        pub_deals_count += pub_canonical_count
+    else:
+        pub_deals_count = 0
+
+    page_out = SitePageOut.model_validate(page)
+    if not pit_shop_visible_to_viewer:
+        page_out.sections = [s for s in page_out.sections if s.section_type != "pit_stop_preview"]
 
     return HomePagePayload(
         brand=BrandSettingsOut.model_validate(brand),
-        navigation=[NavigationItemOut.model_validate(n) for n in nav_res.scalars().all()],
-        page=SitePageOut.model_validate(page),
+        navigation=[NavigationItemOut.model_validate(n) for n in nav_rows],
+        page=page_out,
         featured_drivers=[_driver_to_card(d) for d in featured_drivers_res.scalars().all()],
         featured_sim_shepherds=[_driver_to_card(d) for d in sim_shepherds_res.scalars().all()],
         sim_shepherds_count=sim_shepherds_count,
@@ -323,7 +360,7 @@ async def get_homepage_payload(db: AsyncSession = Depends(get_db)):
         latest_news=[NewsCardOut.model_validate(n) for n in news_res.scalars().all()],
         upcoming_events=[RacingEventCardOut.model_validate(e) for e in events_res.scalars().all()],
         recent_verified_results=recent_results,
-        featured_pit_stop_deals=[_deal_to_card(d) for d in deals_res.scalars().all()],
+        featured_pit_stop_deals=[_deal_to_card(d) for d in pit_stop_deals_list],
         verified_stats=VerifiedPlatformStatsOut(
             published_drivers=pub_drivers_count,
             published_sim_shepherds=sim_shepherds_count,
@@ -358,7 +395,10 @@ async def list_sim_shepherds(
 
 
 @router.get("/drivers/directories")
-async def get_driver_simulator_directories(db: AsyncSession = Depends(get_db)):
+async def get_driver_simulator_directories(
+    _ctx: AccessContext = Depends(require_verified_member_access),
+    db: AsyncSession = Depends(get_db),
+):
     """
     Returns ASRT's supported simulator directories with exact deduplicated counts
     of eligible public drivers (never counting self-declared unverified entries
@@ -401,6 +441,7 @@ async def list_drivers(
     verified_only: bool = Query(default=True),
     limit: int = Query(default=24, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
+    _ctx: AccessContext = Depends(require_verified_member_access),
     db: AsyncSession = Depends(get_db),
 ):
     query = (
@@ -433,20 +474,45 @@ async def list_drivers(
         all_rows = filtered
 
     page_rows = all_rows[offset : offset + limit]
-    return [_driver_to_card(d) for d in page_rows]
+    return [_driver_to_card(d, include_member_stats=True) for d in page_rows]
 
 
 @router.get("/drivers/{slug}")
 async def get_public_driver_profile(
     slug: str,
-    viewer_user: User | None = Depends(get_optional_current_user),
+    ctx: AccessContext = Depends(get_access_context),
     db: AsyncSession = Depends(get_db),
 ):
     """
-    Full public driver profile showing independent per-simulator playtime/status,
-    clearly separated from ASRT membership date & actual ASRT race participation,
-    plus live friendship/block relationship state for signed-in viewers.
+    Member-only driver profile showing independent per-simulator playtime/status,
+    clearly separated from ASRT membership date & actual ASRT race participation.
+    Enforces Three-State Access Policy:
+    - STATE A (Guest) -> HTTP 401
+    - STATE B (Steam-only / Discord unverified) -> allowed ONLY for own profile, HTTP 403 for all others
+    - STATE C (Verified ASRT Discord Member / Staff) -> allowed for eligible public profiles
     """
+    is_own_profile = bool(ctx.driver is not None and ctx.driver.slug == slug)
+    if ctx.state == "guest":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={
+                "code": "member_access_required",
+                "access_state": "guest",
+                "message": "Sign in with Steam and verify ASRT Discord server membership to view driver profiles.",
+            },
+        )
+    if ctx.state != "verified_member" and not is_own_profile:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "discord_membership_required",
+                "access_state": "steam_only",
+                "discord_linked": bool(ctx.driver and ctx.driver.discord_linked_at is not None),
+                "discord_server_member_verified": False,
+                "message": "Verified ASRT Discord server membership is required to view other drivers' profiles and statistics.",
+            },
+        )
+    viewer_user = ctx.user
     driver = (
         await db.execute(
             select(DriverProfile)
@@ -726,6 +792,7 @@ async def list_pit_stop_deals(
     category: str | None = Query(default=None),
     limit: int = Query(default=24, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
+    _preview: bool = Depends(require_pit_shop_access),
     db: AsyncSession = Depends(get_db),
 ):
     query = select(PitStopDeal).where(PitStopDeal.is_published.is_(True))

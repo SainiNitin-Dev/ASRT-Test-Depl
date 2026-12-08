@@ -63,6 +63,7 @@ class BrandSettings(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         String(36), ForeignKey("media_assets.id", ondelete="SET NULL"), nullable=True
     )
     discord_invite_url: Mapped[str] = mapped_column(String(512), default="", nullable=False)
+    pit_shop_public_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     copyright_text: Mapped[str] = mapped_column(
         String(255),
         default="ASRT Platform. All logos, media & styling configurable via Owner Control Centre.",

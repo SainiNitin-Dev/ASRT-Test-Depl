@@ -41,6 +41,8 @@ async def _create_driver(
             steam_id_64=steam_id_64,
             steam_verified_at=now,
             steam_import_source="steam_web_api",
+            discord_server_member_verified=True,
+            discord_server_verified_at=now,
         )
         db.add(d)
         await db.commit()
@@ -261,8 +263,10 @@ async def test_driver_network_multi_sim_reflection_privacy_no_hesi_and_directori
             assert r_nh.json()["simulator"] == "ac"
             assert r_nh.json()["no_hesi_enabled"] is True
 
-            # Verify accurate deduplicated directory counts
-            r_dirs = await client.get("/api/v1/public/drivers/directories")
+            hdr_member = {"Authorization": f"Bearer {tok_ac}"}
+
+            # Verify accurate deduplicated directory counts (STATE C Verified Member)
+            r_dirs = await client.get("/api/v1/public/drivers/directories", headers=hdr_member)
             assert r_dirs.status_code == 200
             dir_map = {d["key"]: d["eligible_driver_count"] for d in r_dirs.json()["directories"]}
             assert dir_map["acc"] == 5  # acc_spec, multi, trio, outage(preserved), hidden_stats
@@ -272,21 +276,25 @@ async def test_driver_network_multi_sim_reflection_privacy_no_hesi_and_directori
             assert dir_map["iracing"] == 1  # verified_iracer ONLY (self_declared excluded!)
 
             # Verify verified iRacing directory excludes self-declared iRacing driver
-            r_ir_list = await client.get("/api/v1/public/drivers?simulator=iracing&verified_only=true")
+            r_ir_list = await client.get(
+                "/api/v1/public/drivers?simulator=iracing&verified_only=true", headers=hdr_member
+            )
             assert r_ir_list.status_code == 200
             ir_slugs = [d["slug"] for d in r_ir_list.json()]
             assert "verified-iracer-07" in ir_slugs
             assert "self-iracer-08" not in ir_slugs
 
             # Verify No Hesi directory contains AC driver ONLY and never adds hours to ACC/LMU
-            r_nh_list = await client.get("/api/v1/public/drivers?simulator=no_hesi&verified_only=true")
+            r_nh_list = await client.get(
+                "/api/v1/public/drivers?simulator=no_hesi&verified_only=true", headers=hdr_member
+            )
             assert r_nh_list.status_code == 200
             nh_drivers = r_nh_list.json()
             assert [d["slug"] for d in nh_drivers] == ["ac-nohesi-02"]
             assert [s["simulator"] for s in nh_drivers[0]["simulators"]] == ["ac"]
 
             # Verify public profile independent hours vs privacy hiding
-            r_trio = await client.get("/api/v1/public/drivers/trio-sim-04")
+            r_trio = await client.get("/api/v1/public/drivers/trio-sim-04", headers=hdr_member)
             assert r_trio.status_code == 200
             trio_sims = {s["simulator"]: s for s in r_trio.json()["driver"]["simulators"]}
             assert trio_sims["acc"]["lifetime_minutes"] == 1500
@@ -296,7 +304,7 @@ async def test_driver_network_multi_sim_reflection_privacy_no_hesi_and_directori
             assert r_trio.json()["driver"]["asrt_participation"]["registered_events_count"] == 0
 
             # Hidden stats driver must hide lifetime_minutes publicly
-            r_hid = await client.get("/api/v1/public/drivers/hidden-stats-09")
+            r_hid = await client.get("/api/v1/public/drivers/hidden-stats-09", headers=hdr_member)
             assert r_hid.status_code == 200
             hid_sim = r_hid.json()["driver"]["simulators"][0]
             assert hid_sim["hours_hidden_by_privacy"] is True

@@ -10,8 +10,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.access_policy import resolve_access_context
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.models.cms import BrandSettings
 from app.core.security import (
     STEAM_STATE_COOKIE_NAME,
     clear_session_cookie,
@@ -333,14 +335,30 @@ async def get_current_session(
     user: User | None = Depends(get_optional_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    if user is None:
-        return {"authenticated": False, "user": None, "driver": None}
+    ctx = await resolve_access_context(user, db)
+    brand = (
+        await db.execute(select(BrandSettings).where(BrandSettings.singleton_key == "primary"))
+    ).scalar_one_or_none()
+    discord_invite_url = brand.discord_invite_url if brand else ""
+    pit_shop_public_enabled = bool(brand.pit_shop_public_enabled) if brand else True
 
-    driver_res = await db.execute(select(DriverProfile).where(DriverProfile.user_id == user.id))
-    driver = driver_res.scalar_one_or_none()
+    if user is None:
+        return {
+            "authenticated": False,
+            "access_state": "guest",
+            "discord_invite_url": discord_invite_url,
+            "pit_shop_public_enabled": pit_shop_public_enabled,
+            "user": None,
+            "driver": None,
+        }
+
+    driver = ctx.driver
 
     return {
         "authenticated": True,
+        "access_state": ctx.state,
+        "discord_invite_url": discord_invite_url,
+        "pit_shop_public_enabled": pit_shop_public_enabled,
         "user": {
             "id": user.id,
             "display_name": user.display_name,
@@ -357,6 +375,9 @@ async def get_current_session(
                 "approval_status": driver.approval_status,
                 "steam_verified": driver.steam_verified_at is not None,
                 "steam_import_source": driver.steam_import_source,
+                "discord_linked": driver.discord_linked_at is not None,
+                "discord_username": driver.discord_username,
+                "discord_server_member_verified": driver.discord_server_member_verified,
                 "is_public": driver.is_public,
                 "is_sim_shepherd": driver.is_sim_shepherd,
             }

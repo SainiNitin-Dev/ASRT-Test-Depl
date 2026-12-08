@@ -5,7 +5,10 @@ import { usePathname } from "next/navigation";
 import React, { useEffect, useRef, useState } from "react";
 import { ChevronDown, LogIn, Menu, Shield, ShoppingBag, UserCheck, X } from "lucide-react";
 
-import { PublicSignInModal } from "@/components/layout/PublicSignInModal";
+import {
+  PublicSignInModal,
+  WELCOME_MODAL_DISMISSED_KEY,
+} from "@/components/layout/PublicSignInModal";
 import { AsrtBrandMark } from "@/components/ui/AsrtBrandMark";
 import { PitShopBrandMark } from "@/components/ui/PitShopBrandMark";
 import { driverApi } from "@/lib/driver-api";
@@ -27,6 +30,7 @@ export function Navbar({ brand, navigation }: NavbarProps) {
   const [signedInDriver, setSignedInDriver] = useState<string | null>(null);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
   const isPitShopRoute = pathname.startsWith("/pit-shop") || pathname.startsWith("/pit-stop");
+  const pitShopPublicEnabled = brand.pit_shop_public_enabled !== false;
 
   useEffect(() => {
     driverApi
@@ -36,10 +40,27 @@ export function Navbar({ brand, navigation }: NavbarProps) {
           setSignedInDriver(res.driver.racing_name);
         } else {
           setSignedInDriver(null);
+          // Show welcome modal on initial guest visit (never on /admin or /email), remembered per session
+          if (
+            !res.authenticated &&
+            typeof window !== "undefined" &&
+            !pathname.startsWith("/admin") &&
+            !pathname.startsWith("/email") &&
+            sessionStorage.getItem(WELCOME_MODAL_DISMISSED_KEY) !== "1"
+          ) {
+            setSignInOpen(true);
+          }
         }
       })
       .catch(() => setSignedInDriver(null));
   }, [pathname]);
+
+  function closeSignInModal() {
+    if (typeof window !== "undefined") {
+      sessionStorage.setItem(WELCOME_MODAL_DISMISSED_KEY, "1");
+    }
+    setSignInOpen(false);
+  }
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
@@ -106,8 +127,10 @@ export function Navbar({ brand, navigation }: NavbarProps) {
     ["/racing", "/news", "/contact"].includes(n.href)
   );
 
-  const discordHref = brand.discord_invite_url || "/contact#discord";
-  const discordExternal = Boolean(brand.discord_invite_url);
+  const discordInviteUrl = brand.discord_invite_url?.trim() || "";
+  const hasDiscordInvite = /^https:\/\/(discord\.gg|discord\.com\/invite|discordapp\.com\/invite)\//i.test(
+    discordInviteUrl
+  );
 
   return (
     <>
@@ -239,19 +262,21 @@ export function Navbar({ brand, navigation }: NavbarProps) {
             );
           })}
 
-          {/* Distinct Destination: ASRT.co PIT SHOP */}
-          <Link
-            href="/pit-shop"
-            aria-current={isPitShopRoute ? "page" : undefined}
-            className={`ml-2 inline-flex items-center gap-2 border px-3 py-1.5 transition-colors ${
-              isPitShopRoute
-                ? "border-asrt-accent bg-asrt-accent/20"
-                : "border-white/15 bg-white/[0.03] hover:border-asrt-accent/70"
-            }`}
-          >
-            <ShoppingBag className="h-3.5 w-3.5 text-asrt-accent" />
-            <PitShopBrandMark size="nav" />
-          </Link>
+          {/* Distinct Destination: ASRT.co PIT SHOP (strictly removed when globally Hidden!) */}
+          {pitShopPublicEnabled && (
+            <Link
+              href="/pit-shop"
+              aria-current={isPitShopRoute ? "page" : undefined}
+              className={`ml-2 inline-flex items-center gap-2 border px-3 py-1.5 transition-colors ${
+                isPitShopRoute
+                  ? "border-asrt-accent bg-asrt-accent/20"
+                  : "border-white/15 bg-white/[0.03] hover:border-asrt-accent/70"
+              }`}
+            >
+              <ShoppingBag className="h-3.5 w-3.5 text-asrt-accent" />
+              <PitShopBrandMark size="nav" />
+            </Link>
+          )}
         </nav>
 
         {/* Action Cluster: Driver Sign-In (Steam) / Driver Portal + Join Discord + Owner Admin */}
@@ -275,9 +300,9 @@ export function Navbar({ brand, navigation }: NavbarProps) {
             </button>
           )}
 
-          {discordExternal ? (
+          {hasDiscordInvite ? (
             <a
-              href={discordHref}
+              href={discordInviteUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="asrt-panel-chamfer bg-asrt-accent px-4 py-2 font-mono text-[11px] font-semibold uppercase tracking-[0.15em] text-white transition-colors hover:bg-asrt-accentHover"
@@ -285,12 +310,12 @@ export function Navbar({ brand, navigation }: NavbarProps) {
               Join Discord
             </a>
           ) : (
-            <Link
-              href={discordHref}
-              className="asrt-panel-chamfer bg-asrt-accent px-4 py-2 font-mono text-[11px] font-semibold uppercase tracking-[0.15em] text-white transition-colors hover:bg-asrt-accentHover"
+            <span
+              title="ASRT Discord invite URL not configured yet in Owner Admin"
+              className="border border-white/10 bg-white/[0.02] px-3 py-2 font-mono text-[10px] uppercase tracking-wider text-asrt-muted"
             >
-              Join Discord
-            </Link>
+              Discord Pending
+            </span>
           )}
 
           <Link
@@ -339,20 +364,22 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                 </Link>
               );
             })}
-            <Link
-              href="/pit-shop"
-              onClick={() => setMobileOpen(false)}
-              className={`mt-2 flex items-center justify-between border px-3 py-2.5 ${
-                isPitShopRoute
-                  ? "border-asrt-accent bg-asrt-accent/15"
-                  : "border-white/15 bg-black/40"
-              }`}
-            >
-              <PitShopBrandMark size="nav" />
-              <span className="font-mono text-[10px] uppercase tracking-wider text-asrt-accent">
-                India Marketplace →
-              </span>
-            </Link>
+            {pitShopPublicEnabled && (
+              <Link
+                href="/pit-shop"
+                onClick={() => setMobileOpen(false)}
+                className={`mt-2 flex items-center justify-between border px-3 py-2.5 ${
+                  isPitShopRoute
+                    ? "border-asrt-accent bg-asrt-accent/15"
+                    : "border-white/15 bg-black/40"
+                }`}
+              >
+                <PitShopBrandMark size="nav" />
+                <span className="font-mono text-[10px] uppercase tracking-wider text-asrt-accent">
+                  India Marketplace →
+                </span>
+              </Link>
+            )}
           </nav>
 
           <div className="mt-5 grid grid-cols-2 gap-3 border-t border-white/10 pt-5">
@@ -375,12 +402,12 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                 className="inline-flex items-center justify-center gap-2 border border-white/15 bg-white/[0.03] px-3 py-3 font-mono text-xs uppercase tracking-wider text-white"
               >
                 <LogIn className="h-3.5 w-3.5 text-asrt-accent" />
-                <span>Driver Sign In</span>
+                <span>Sign In</span>
               </button>
             )}
-            {discordExternal ? (
+            {hasDiscordInvite ? (
               <a
-                href={discordHref}
+                href={discordInviteUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => setMobileOpen(false)}
@@ -389,13 +416,9 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                 Join Discord
               </a>
             ) : (
-              <Link
-                href={discordHref}
-                onClick={() => setMobileOpen(false)}
-                className="asrt-panel-chamfer bg-asrt-accent px-3 py-3 text-center font-mono text-xs font-semibold uppercase tracking-wider text-white"
-              >
-                Join Discord
-              </Link>
+              <span className="flex items-center justify-center border border-white/10 bg-black/30 px-3 py-3 text-center font-mono text-[10px] uppercase text-asrt-muted">
+                Discord Pending
+              </span>
             )}
           </div>
           <div className="mt-3">
@@ -413,9 +436,8 @@ export function Navbar({ brand, navigation }: NavbarProps) {
     </header>
     <PublicSignInModal
       open={signInOpen}
-      onClose={() => setSignInOpen(false)}
-      discordHref={discordHref}
-      discordExternal={discordExternal}
+      onClose={closeSignInModal}
+      discordInviteUrl={discordInviteUrl}
     />
     </>
   );

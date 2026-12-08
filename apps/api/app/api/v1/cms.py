@@ -1,3 +1,4 @@
+import re
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -83,9 +84,14 @@ async def get_site_config(db: AsyncSession = Depends(get_db)):
         .where(NavigationItem.is_visible.is_(True))
         .order_by(NavigationItem.sort_order.asc())
     )
+    nav_rows = [
+        n
+        for n in nav_res.scalars().all()
+        if brand.pit_shop_public_enabled or n.href not in ("/pit-stop", "/pit-shop")
+    ]
     return SiteConfigOut(
         brand=BrandSettingsOut.model_validate(brand),
-        navigation=[NavigationItemOut.model_validate(n) for n in nav_res.scalars().all()],
+        navigation=[NavigationItemOut.model_validate(n) for n in nav_rows],
     )
 
 
@@ -135,6 +141,21 @@ async def update_brand_settings(
         raise HTTPException(status_code=404, detail="Brand settings not found.")
 
     changes = payload.model_dump(exclude_unset=True)
+    if "discord_invite_url" in changes and changes["discord_invite_url"] is not None:
+        raw_inv = changes["discord_invite_url"].strip()
+        if raw_inv and not re.match(
+            r"^https://(discord\.gg|discord\.com/invite|discordapp\.com/invite)/[A-Za-z0-9\-_]{2,64}/?$",
+            raw_inv,
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    "Discord invite URL must be a valid official invite link "
+                    "(e.g. https://discord.gg/yourcode or https://discord.com/invite/yourcode), "
+                    "or empty to clear."
+                ),
+            )
+        changes["discord_invite_url"] = raw_inv
     for field, value in changes.items():
         setattr(brand, field, value)
 

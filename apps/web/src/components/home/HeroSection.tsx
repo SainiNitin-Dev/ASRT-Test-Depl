@@ -43,8 +43,10 @@ export function HeroSection({ section, brand, apiConnected }: HeroSectionProps) 
   };
 
   const primaryHref = c.primary_cta?.href || "#asrt-intro";
-  const discordExternal = Boolean(brand.discord_invite_url);
-  const secondaryHref = brand.discord_invite_url || c.secondary_cta?.href || "#community-invitation";
+  const discordInviteUrl = brand.discord_invite_url?.trim() || "";
+  const discordExternal = /^https:\/\/(discord\.gg|discord\.com\/invite|discordapp\.com\/invite)\//i.test(
+    discordInviteUrl
+  );
 
   const hasCustomVideo = c.hero_media_type === "video" && Boolean(c.hero_video_url);
   const hasCustomImage =
@@ -154,13 +156,15 @@ export function HeroSection({ section, brand, apiConnected }: HeroSectionProps) 
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
               </MotorsportButton>
 
-              <MotorsportButton
-                href={secondaryHref}
-                external={discordExternal}
-                variant="secondary"
-              >
-                <span>{c.secondary_cta?.label || "Join Our Discord"}</span>
-              </MotorsportButton>
+              {discordExternal ? (
+                <MotorsportButton href={discordInviteUrl} external variant="secondary">
+                  <span>{c.secondary_cta?.label || "Join ASRT Discord"}</span>
+                </MotorsportButton>
+              ) : (
+                <span className="inline-flex items-center border border-white/15 bg-black/50 px-5 py-3.5 font-mono text-xs uppercase tracking-[0.14em] text-asrt-muted">
+                  ASRT Discord Invite Pending Setup
+                </span>
+              )}
             </motion.div>
           </div>
 

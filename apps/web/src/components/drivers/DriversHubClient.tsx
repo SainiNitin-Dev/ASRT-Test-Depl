@@ -9,9 +9,11 @@ import {
   BadgeCheck,
   CheckCircle2,
   Clock,
+  ExternalLink,
   FlaskConical,
   Gamepad2,
   Info,
+  Lock,
   LogOut,
   Search,
   ShieldCheck,
@@ -68,16 +70,36 @@ export function DriversHubClient() {
   const [qaBusy, setQaBusy] = useState(false);
   const [qaError, setQaError] = useState<string | null>(null);
 
+  const accessState = session?.access_state || (session?.authenticated ? "steam_only" : "guest");
+  const isVerifiedMember = accessState === "verified_member";
+  const discordInviteUrl = session?.discord_invite_url?.trim() || "";
+  const hasDiscordInvite = /^https:\/\/(discord\.gg|discord\.com\/invite|discordapp\.com\/invite)\//i.test(
+    discordInviteUrl
+  );
+
   useEffect(() => {
     driverApi
       .getSession()
-      .then(setSession)
-      .catch(() => setSession({ authenticated: false, user: null, driver: null }));
+      .then((s) => {
+        setSession(s);
+        if (s.access_state === "verified_member") {
+          driverApi.getSimulatorDirectories().then(setDirectories).catch(() => null);
+        } else {
+          setDirectories(null);
+        }
+      })
+      .catch(() =>
+        setSession({ authenticated: false, access_state: "guest", user: null, driver: null })
+      );
     driverApi.getCapabilities().then(setCaps).catch(() => null);
-    driverApi.getSimulatorDirectories().then(setDirectories).catch(() => null);
   }, []);
 
   useEffect(() => {
+    if (!isVerifiedMember) {
+      setDrivers([]);
+      setLoadingDrivers(false);
+      return;
+    }
     let active = true;
     setLoadingDrivers(true);
     driverApi
@@ -94,7 +116,7 @@ export function DriversHubClient() {
     return () => {
       active = false;
     };
-  }, [searchQuery, simFilter, verifiedOnly]);
+  }, [searchQuery, simFilter, verifiedOnly, isVerifiedMember]);
 
   async function handleLogout() {
     await driverApi.logout();
@@ -377,8 +399,98 @@ export function DriversHubClient() {
         </div>
       </section>
 
-      {/* Simulator Directories Grid */}
-      <section className="border-b border-white/[0.08] bg-asrt-surface/40 py-12">
+      {/* Three-State Access Gate: Simulator Directories & Member Driver Discovery */}
+      {!isVerifiedMember ? (
+        <section className="py-16 lg:py-20">
+          <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
+            <div className="asrt-panel asrt-panel-chamfer border-asrt-accent/35 p-8 lg:p-10">
+              <div className="inline-flex items-center gap-2 border border-asrt-accent/40 bg-asrt-accent/10 px-3 py-1 font-mono text-[11px] uppercase tracking-widest text-asrt-accent">
+                <Lock className="h-3.5 w-3.5" />
+                <span>
+                  {accessState === "steam_only"
+                    ? "State B · Steam Authenticated — Discord Server Verification Required"
+                    : "State A · Guest Access — Verified ASRT Members Only"}
+                </span>
+              </div>
+
+              <h2 className="mt-4 font-display text-4xl font-extrabold uppercase text-white">
+                {accessState === "steam_only"
+                  ? "Verify Your ASRT Discord Server Membership"
+                  : "Member-Only Simulator Directories"}
+              </h2>
+
+              <p className="mt-3 text-sm leading-relaxed text-asrt-muted sm:text-base">
+                {accessState === "steam_only"
+                  ? "Your Steam account is signed in and your Driver Portal is ready, but access to the ACC, Le Mans Ultimate, iRacing, Assetto Corsa, and No Hesi driver directories requires verified membership in the official ASRT Discord server. Steam login or Discord OAuth account linking alone does not grant directory access."
+                  : "To protect driver privacy and keep the community authentic, the five simulator directories (ACC, LMU, iRacing, Assetto Corsa, and No Hesi) and member driver profiles are accessible exclusively to Steam-authenticated drivers with verified ASRT Discord server membership."}
+              </p>
+
+              {accessState === "steam_only" && session?.driver && (
+                <div className="mt-5 grid gap-3 border border-white/10 bg-black/40 p-4 text-xs sm:grid-cols-3">
+                  <div>
+                    <p className="font-mono text-[10px] uppercase text-asrt-muted">Steam Sign-In</p>
+                    <p className="mt-1 font-semibold text-emerald-400">Verified</p>
+                  </div>
+                  <div>
+                    <p className="font-mono text-[10px] uppercase text-asrt-muted">
+                      Discord OAuth Link
+                    </p>
+                    <p className="mt-1 font-semibold text-white">
+                      {session.driver.discord_linked ? "Linked (Insufficient Alone)" : "Not Linked"}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="font-mono text-[10px] uppercase text-asrt-muted">
+                      ASRT Discord Server Member
+                    </p>
+                    <p className="mt-1 font-semibold text-amber-300">Not Verified Yet</p>
+                  </div>
+                </div>
+              )}
+
+              <div className="mt-7 flex flex-wrap items-center gap-3">
+                {accessState === "guest" && (
+                  <a
+                    href={getSteamLoginStartUrl()}
+                    className="asrt-panel-chamfer inline-flex items-center gap-2 bg-asrt-accent px-5 py-3 font-mono text-xs font-semibold uppercase tracking-wider text-white hover:bg-asrt-accentHover"
+                  >
+                    <span>Sign in with Steam</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </a>
+                )}
+
+                {hasDiscordInvite ? (
+                  <a
+                    href={discordInviteUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 border border-indigo-400/50 bg-indigo-500/20 px-5 py-3 font-mono text-xs font-semibold uppercase tracking-wider text-white hover:bg-indigo-500/35"
+                  >
+                    <span>Join ASRT Discord</span>
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                ) : (
+                  <span className="border border-amber-400/35 bg-amber-500/10 px-4 py-3 font-mono text-xs text-amber-200">
+                    ASRT Discord invite URL not configured yet in Owner Admin
+                  </span>
+                )}
+
+                {accessState === "steam_only" && (
+                  <Link
+                    href="/drivers/portal"
+                    className="border border-white/15 px-5 py-3 font-mono text-xs uppercase tracking-wider text-white hover:border-asrt-accent"
+                  >
+                    Open My Driver Portal
+                  </Link>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+      ) : (
+        <>
+          {/* Simulator Directories Grid (STATE C Verified Members Only) */}
+          <section className="border-b border-white/[0.08] bg-asrt-surface/40 py-12">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
             <div>
@@ -623,6 +735,8 @@ export function DriversHubClient() {
           )}
         </div>
       </section>
+        </>
+      )}
     </div>
   );
 }

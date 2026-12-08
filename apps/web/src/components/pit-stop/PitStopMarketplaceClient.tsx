@@ -41,6 +41,8 @@ export function PitStopMarketplaceClient() {
   const [retailers, setRetailers] = useState<PublicRetailerItem[]>([]);
   const [disclosure, setDisclosure] = useState("");
   const [loading, setLoading] = useState(true);
+  const [isHiddenFromPublic, setIsHiddenFromPublic] = useState(false);
+  const [adminPreviewMode, setAdminPreviewMode] = useState(false);
 
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
@@ -48,10 +50,27 @@ export function PitStopMarketplaceClient() {
   const [sort, setSort] = useState<"price_asc" | "price_desc" | "availability">("price_asc");
 
   useEffect(() => {
-    marketplaceApi.listRetailers().then(setRetailers).catch(() => setRetailers([]));
+    let active = true;
+    marketplaceApi
+      .getStatus()
+      .then((st) => {
+        if (!active) return;
+        if (!st.pit_shop_public_enabled && !st.can_admin_preview) {
+          setIsHiddenFromPublic(true);
+          setLoading(false);
+          return;
+        }
+        setAdminPreviewMode(!st.pit_shop_public_enabled && st.can_admin_preview);
+        marketplaceApi.listRetailers().then((r) => active && setRetailers(r)).catch(() => null);
+      })
+      .catch(() => null);
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
+    if (isHiddenFromPublic) return;
     let active = true;
     setLoading(true);
     marketplaceApi
@@ -65,9 +84,15 @@ export function PitStopMarketplaceClient() {
         if (!active) return;
         setProducts(res.products);
         setDisclosure(res.disclosure);
+        if (res.admin_preview_hidden) setAdminPreviewMode(true);
       })
-      .catch(() => {
-        if (active) setProducts([]);
+      .catch((err) => {
+        if (!active) return;
+        const e = err as Error & { code?: string };
+        if (e.code === "pit_shop_hidden") {
+          setIsHiddenFromPublic(true);
+        }
+        setProducts([]);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -75,12 +100,49 @@ export function PitStopMarketplaceClient() {
     return () => {
       active = false;
     };
-  }, [query, category, retailer, sort]);
+  }, [query, category, retailer, sort, isHiddenFromPublic]);
 
   const hasActiveFilters = category !== "all" || retailer !== "all" || Boolean(query.trim());
 
+  if (isHiddenFromPublic) {
+    return (
+      <div className="min-h-screen bg-asrt-bg py-20">
+        <div className="mx-auto max-w-2xl px-4 text-center">
+          <div className="asrt-panel asrt-panel-chamfer p-10">
+            <div className="flex justify-center">
+              <PitShopBrandMark size="section" />
+            </div>
+            <p className="mt-6 font-mono text-xs uppercase tracking-[0.22em] text-asrt-accent">
+              Temporarily Unavailable · Launching Soon
+            </p>
+            <h1 className="mt-2 font-display text-4xl font-extrabold uppercase text-white">
+              ASRT.co Pit Shop Is Currently Hidden
+            </h1>
+            <p className="mx-auto mt-3 max-w-lg text-sm leading-relaxed text-asrt-muted">
+              Our Indian sim-racing hardware comparison marketplace is temporarily unavailable to
+              public visitors while inventory and retailer integrations are being prepared.
+            </p>
+            <div className="mt-8 flex justify-center">
+              <Link
+                href="/"
+                className="asrt-panel-chamfer bg-asrt-accent px-6 py-3 font-mono text-xs font-semibold uppercase tracking-wider text-white hover:bg-asrt-accentHover"
+              >
+                Return to ASRT Community
+              </Link>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-asrt-bg">
+      {adminPreviewMode && (
+        <div className="border-b border-amber-500/40 bg-amber-500/15 px-4 py-2.5 text-center font-mono text-xs uppercase tracking-wider text-amber-200">
+          Owner / Admin Preview — ASRT.co PIT SHOP is currently HIDDEN from public visitors.
+        </div>
+      )}
       {/* Distinct Marketplace Hero Header */}
       <section className="relative border-b border-white/[0.08] bg-[#07080B] py-14 lg:py-18">
         <div

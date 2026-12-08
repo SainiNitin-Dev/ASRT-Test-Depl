@@ -42,6 +42,7 @@ export function DriverPublicProfileClient({ slug }: { slug: string }) {
   const [data, setData] = useState<PublicDriverProfilePayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [copiedDiscord, setCopiedDiscord] = useState(false);
 
@@ -59,7 +60,9 @@ export function DriverPublicProfileClient({ slug }: { slug: string }) {
       setData(payload);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Driver profile could not be loaded.");
+      const e = err as Error & { code?: string };
+      setError(e.message || "Driver profile could not be loaded.");
+      setErrorCode(e.code || null);
     } finally {
       setLoading(false);
     }
@@ -143,7 +146,9 @@ export function DriverPublicProfileClient({ slug }: { slug: string }) {
           <div className="asrt-panel p-10">
             <AlertTriangle className="mx-auto h-10 w-10 text-amber-400" />
             <h1 className="mt-4 font-display text-4xl font-bold uppercase text-white">
-              Driver Profile Unavailable
+              {errorCode === "member_access_required" || errorCode === "discord_membership_required"
+                ? "Verified ASRT Member Access Required"
+                : "Driver Profile Unavailable"}
             </h1>
             <p className="mt-3 text-sm text-asrt-muted">
               {error || "This profile does not exist or is set to private by the driver."}

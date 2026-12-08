@@ -161,8 +161,10 @@ export function OwnerAdminClient() {
   const [commConfirmedInr, setCommConfirmedInr] = useState("0");
   const [commRef, setCommRef] = useState("");
 
-  // CMS quick state
+  // CMS quick state + Global Visibility & Discord Invite controls
   const [cmsBrandTagline, setCmsBrandTagline] = useState("");
+  const [pitShopPublicEnabled, setPitShopPublicEnabled] = useState(true);
+  const [discordInviteInput, setDiscordInviteInput] = useState("");
   const [cmsSections, setCmsSections] = useState<
     { id: string; section_key: string; title: string; is_visible: boolean }[]
   >([]);
@@ -214,8 +216,10 @@ export function OwnerAdminClient() {
       setOffers(offList);
       setAnalytics(anl);
       setCommissionReports(commReps);
-      const brandObj = (homeCms.brand || {}) as Record<string, string>;
-      setCmsBrandTagline(brandObj.tagline || "");
+      const brandObj = (homeCms.brand || {}) as Record<string, unknown>;
+      setCmsBrandTagline(String(brandObj.tagline || ""));
+      setPitShopPublicEnabled(brandObj.pit_shop_public_enabled !== false);
+      setDiscordInviteInput(String(brandObj.discord_invite_url || ""));
       const pageObj = (homeCms.page || {}) as {
         sections?: { id: string; section_key: string; title: string; is_visible: boolean }[];
       };
@@ -471,6 +475,125 @@ export function OwnerAdminClient() {
                   <p className="mt-1 font-display text-3xl font-bold text-asrt-accent">
                     {reviews.length}
                   </p>
+                </div>
+              </div>
+
+              {/* Critical Platform Controls: Global ASRT.co PIT SHOP Visibility & Official Discord Invite URL */}
+              <div className="grid gap-4 lg:grid-cols-2">
+                <div className="border border-white/15 bg-black/45 p-5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <PitShopBrandMark size="nav" />
+                      <p className="mt-2 font-mono text-[10px] uppercase tracking-wider text-asrt-muted">
+                        Global Public Visibility (Separate From Individual Product Publish Status)
+                      </p>
+                    </div>
+                    <span
+                      className={`border px-2.5 py-1 font-mono text-[10px] font-semibold uppercase ${
+                        pitShopPublicEnabled
+                          ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                          : "border-amber-500/40 bg-amber-500/15 text-amber-300"
+                      }`}
+                    >
+                      {pitShopPublicEnabled ? "Published" : "Hidden"}
+                    </span>
+                  </div>
+                  <p className="mt-2.5 text-xs text-asrt-muted">
+                    Hiding removes ASRT.co Pit Shop from desktop/mobile navigation, homepage,
+                    footer, and public APIs while preserving all products, retailers, feeds, and
+                    Owner preview access.
+                  </p>
+                  <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const next = !pitShopPublicEnabled;
+                        await adminApi.updateBrandSettings({ pit_shop_public_enabled: next });
+                        setPitShopPublicEnabled(next);
+                        await loadAllAdminData();
+                        notify(
+                          "ok",
+                          next
+                            ? "ASRT.co PIT SHOP is now PUBLISHED to public visitors."
+                            : "ASRT.co PIT SHOP is now HIDDEN from public visitors (Owner preview remains active)."
+                        );
+                      }}
+                      className={`px-4 py-2 font-mono text-xs font-semibold uppercase ${
+                        pitShopPublicEnabled
+                          ? "border border-amber-400/50 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30"
+                          : "bg-emerald-600 text-white hover:bg-emerald-500"
+                      }`}
+                    >
+                      {pitShopPublicEnabled ? "Hide Pit Shop From Public" : "Publish Pit Shop"}
+                    </button>
+                    <Link
+                      href="/pit-shop"
+                      target="_blank"
+                      className="border border-white/15 px-3 py-2 font-mono text-[11px] uppercase text-white hover:border-asrt-accent"
+                    >
+                      Preview /pit-shop →
+                    </Link>
+                  </div>
+                </div>
+
+                <div className="border border-white/15 bg-black/45 p-5">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="font-display text-xl font-bold uppercase text-white">
+                      Official ASRT Discord Invite URL
+                    </p>
+                    <span
+                      className={`border px-2.5 py-1 font-mono text-[10px] font-semibold uppercase ${
+                        discordInviteInput.trim()
+                          ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                          : "border-red-500/40 bg-red-500/15 text-red-300"
+                      }`}
+                    >
+                      {discordInviteInput.trim() ? "Configured" : "Not Configured"}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-xs text-asrt-muted">
+                    Central invite used by every Join ASRT Discord button across the site. Must be a
+                    real <code>https://discord.gg/...</code> or <code>https://discord.com/invite/...</code> link.
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <input
+                      type="url"
+                      value={discordInviteInput}
+                      onChange={(e) => setDiscordInviteInput(e.target.value)}
+                      placeholder="https://discord.gg/your-asrt-invite"
+                      className="flex-1 min-w-[200px] border border-white/15 bg-black/60 px-3 py-2 text-xs text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await adminApi.updateBrandSettings({
+                            discord_invite_url: discordInviteInput.trim(),
+                          });
+                          await loadAllAdminData();
+                          notify("ok", "Official ASRT Discord invite URL validated and saved.");
+                        } catch (err) {
+                          notify(
+                            "err",
+                            err instanceof Error ? err.message : "Invalid Discord invite URL."
+                          );
+                        }
+                      }}
+                      className="bg-asrt-accent px-4 py-2 font-mono text-xs font-semibold uppercase text-white"
+                    >
+                      Save Invite
+                    </button>
+                    {discordInviteInput.trim() && (
+                      <a
+                        href={discordInviteInput.trim()}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="border border-indigo-400/40 px-3 py-2 font-mono text-[11px] uppercase text-indigo-200 hover:border-indigo-300"
+                      >
+                        Test Invite →
+                      </a>
+                    )}
+                  </div>
                 </div>
               </div>
 

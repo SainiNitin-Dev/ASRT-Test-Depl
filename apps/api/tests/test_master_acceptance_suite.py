@@ -103,7 +103,9 @@ async def test_discord_membership_gate_dual_email_composable_filters_owner_prote
             await db.commit()
 
         # Before ARC verification: linked=True, server_member_verified=False!
-        r_prof_before = await client.get("/api/v1/public/drivers/discord-qa-driver")
+        r_prof_before = await client.get(
+            "/api/v1/public/drivers/discord-qa-driver", headers=hdr_owner
+        )
         assert r_prof_before.status_code == 200
         assert r_prof_before.json()["driver"]["discord_linked"] is True
         assert r_prof_before.json()["driver"]["discord_server_member_verified"] is False
@@ -126,7 +128,9 @@ async def test_discord_membership_gate_dual_email_composable_filters_owner_prote
         assert r_ver.status_code == 200
         assert r_ver.json()["discord_server_member_verified"] is True
 
-        r_prof_after = await client.get("/api/v1/public/drivers/discord-qa-driver")
+        r_prof_after = await client.get(
+            "/api/v1/public/drivers/discord-qa-driver", headers=hdr_owner
+        )
         assert r_prof_after.json()["driver"]["discord_server_member_verified"] is True
 
         # -----------------------------------------------------------------

@@ -23,8 +23,9 @@ interface HomePageRendererProps {
  * and dynamically computes sequential SEC 01..NN telemetry labels.
  */
 export function HomePageRenderer({ payload, apiConnected }: HomePageRendererProps) {
+  const pitShopPublicEnabled = payload.brand.pit_shop_public_enabled !== false;
   const orderedSections = [...payload.page.sections]
-    .filter((s) => s.is_visible)
+    .filter((s) => s.is_visible && (pitShopPublicEnabled || s.section_type !== "pit_stop_preview"))
     .sort((a, b) => a.sort_order - b.sort_order);
 
   let nonHeroCounter = 0;

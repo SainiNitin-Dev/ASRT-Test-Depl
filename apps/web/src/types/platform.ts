@@ -21,6 +21,7 @@ export interface BrandSettings {
   mono_font: string;
   logo_url: string;
   discord_invite_url: string;
+  pit_shop_public_enabled?: boolean;
   copyright_text: string;
   social_links_json: SocialLinkItem[];
   public_contact_json: Record<string, string>;

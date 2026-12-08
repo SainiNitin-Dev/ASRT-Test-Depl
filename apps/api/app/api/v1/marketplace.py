@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.access_policy import get_pit_shop_visibility, require_pit_shop_access
 from app.core.database import get_db
 from app.models.marketplace import (
     AffiliateClickEvent,
@@ -92,6 +93,19 @@ def _serialize_offer(offer: RetailerOffer) -> dict[str, Any]:
     }
 
 
+@router.get("/status")
+async def get_pit_shop_public_status(
+    vis: tuple[bool, bool] = Depends(get_pit_shop_visibility),
+):
+    """Safe visibility check — exposes ZERO products, offers, or retailers when Hidden."""
+    enabled, is_admin = vis
+    return {
+        "pit_shop_public_enabled": enabled,
+        "can_admin_preview": is_admin,
+        "status": "published" if enabled else "hidden",
+    }
+
+
 @router.get("/products")
 async def list_canonical_products(
     q: str | None = Query(default=None, max_length=120),
@@ -101,6 +115,7 @@ async def list_canonical_products(
     include_test: bool = Query(default=False),
     limit: int = Query(default=24, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
+    admin_preview: bool = Depends(require_pit_shop_access),
     db: AsyncSession = Depends(get_db),
 ):
     query = (
@@ -181,6 +196,7 @@ async def list_canonical_products(
 
     return {
         "disclosure": AFFILIATE_DISCLOSURE,
+        "admin_preview_hidden": admin_preview,
         "total": total,
         "products": page_items,
     }
@@ -190,6 +206,7 @@ async def list_canonical_products(
 async def get_canonical_product_detail(
     slug: str,
     include_test: bool = Query(default=False),
+    admin_preview: bool = Depends(require_pit_shop_access),
     db: AsyncSession = Depends(get_db),
 ):
     cp = (
@@ -215,6 +232,7 @@ async def get_canonical_product_detail(
 
     return {
         "disclosure": AFFILIATE_DISCLOSURE,
+        "admin_preview_hidden": admin_preview,
         "product": {
             "id": cp.id,
             "slug": cp.slug,
@@ -239,6 +257,7 @@ async def get_canonical_product_detail(
 @router.get("/retailers")
 async def list_public_retailers(
     include_test: bool = Query(default=False),
+    _admin_preview: bool = Depends(require_pit_shop_access),
     db: AsyncSession = Depends(get_db),
 ):
     query = select(Retailer).where(Retailer.is_active.is_(True))
@@ -263,6 +282,7 @@ async def list_public_retailers(
 async def redirect_to_retailer_offer(
     offer_id: str,
     request: Request,
+    _admin_preview: bool = Depends(require_pit_shop_access),
     db: AsyncSession = Depends(get_db),
 ):
     """

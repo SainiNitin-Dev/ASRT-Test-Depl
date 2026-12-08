@@ -40,8 +40,11 @@ export function EmailSubscribePopup() {
     if (sessionStorage.getItem(DISMISSED_SS_KEY) === "1") return;
 
     const timer = window.setTimeout(() => {
-      setOpen(true);
-    }, 4500);
+      // Never collide with the Welcome / Sign-In modal while it is still open
+      if (sessionStorage.getItem("asrt_welcome_dismissed_session") === "1") {
+        setOpen(true);
+      }
+    }, 6000);
     return () => window.clearTimeout(timer);
   }, [pathname]);
 
