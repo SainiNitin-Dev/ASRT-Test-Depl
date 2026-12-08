@@ -1,0 +1,71 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --asrt-bg: #07080a;
+  --asrt-surface: #101216;
+  --asrt-surface-elevated: #171a21;
+  --asrt-accent: #e10600;
+  --asrt-accent-hover: #ff1e17;
+  --asrt-text: #f5f7fa;
+  --asrt-text-muted: #9ca3af;
+  --asrt-border: rgba(255, 255, 255, 0.085);
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--asrt-bg);
+  color: var(--asrt-text);
+}
+
+body {
+  background-color: var(--asrt-bg);
+  color: var(--asrt-text);
+  font-family: var(--font-body), system-ui, -apple-system, sans-serif;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Precision Motorsport Architectural Surfaces */
+.asrt-panel {
+  background: linear-gradient(
+    180deg,
+    rgba(23, 26, 33, 0.72) 0%,
+    rgba(16, 18, 22, 0.92) 100%
+  );
+  border: 1px solid var(--asrt-border);
+}
+
+.asrt-panel-chamfer {
+  clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 0 100%);
+}
+
+.asrt-carbon-subtle {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 0);
+  background-size: 16px 16px;
+}
+
+/* High-visibility keyboard focus for accessibility */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--asrt-accent);
+  outline-offset: 2px;
+}
+
+/* Respect user reduced-motion preference globally */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

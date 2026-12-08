@@ -1,0 +1,78 @@
+import type { Metadata } from "next";
+import { Barlow_Condensed, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import React from "react";
+
+import { Footer } from "@/components/layout/Footer";
+import { MotionConfigWrapper } from "@/components/layout/MotionConfigWrapper";
+import { Navbar } from "@/components/layout/Navbar";
+import { fetchHomePageData } from "@/lib/api";
+
+import "./globals.css";
+
+const barlowCondensed = Barlow_Condensed({
+  subsets: ["latin"],
+  weight: ["600", "700", "800"],
+  variable: "--font-display",
+  display: "swap",
+});
+
+const plusJakartaSans = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-body",
+  display: "swap",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-mono",
+  display: "swap",
+});
+
+export const metadata: Metadata = {
+  title: "ASRT — Indian & International Sim Racing Community",
+  description:
+    "ASRT brings Indian and international sim racers together across Assetto Corsa Competizione, Le Mans Ultimate, and iRacing.",
+};
+
+export default async function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
+  const { data } = await fetchHomePageData();
+  const b = data.brand;
+
+  const cssVariables = {
+    "--asrt-bg": b.background_color,
+    "--asrt-surface": b.surface_color,
+    "--asrt-surface-elevated": b.surface_elevated_color,
+    "--asrt-accent": b.accent_color,
+    "--asrt-accent-hover": b.accent_hover_color,
+    "--asrt-text": b.text_color,
+    "--asrt-text-muted": b.muted_text_color,
+  } as React.CSSProperties;
+
+  return (
+    <html
+      lang="en"
+      style={cssVariables}
+      className={`${barlowCondensed.variable} ${plusJakartaSans.variable} ${jetbrainsMono.variable}`}
+    >
+      <body className="min-h-screen bg-asrt-bg text-asrt-text antialiased selection:bg-asrt-accent selection:text-white">
+        <MotionConfigWrapper>
+          <a
+            href="#main-content"
+            className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:bg-asrt-accent focus:px-4 focus:py-2 focus:font-mono focus:text-xs focus:uppercase focus:text-white"
+          >
+            Skip to content
+          </a>
+          <Navbar brand={b} navigation={data.navigation} />
+          <main id="main-content">{children}</main>
+          <Footer brand={b} />
+        </MotionConfigWrapper>
+      </body>
+    </html>
+  );
+}

@@ -1,0 +1,78 @@
+name: asrt-platform
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: asrt-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-asrt_platform}
+      POSTGRES_USER: ${POSTGRES_USER:-asrt}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-asrt_local_dev_password}
+    ports:
+      - "5432:5432"
+    volumes:
+      - asrt_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-asrt} -d ${POSTGRES_DB:-asrt_platform}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: asrt-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - asrt_redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    container_name: asrt-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      ASRT_ENV: ${ASRT_ENV:-development}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-asrt}:${POSTGRES_PASSWORD:-asrt_local_dev_password}@postgres:5432/${POSTGRES_DB:-asrt_platform}
+      DATABASE_URL_SYNC: postgresql+psycopg://${POSTGRES_USER:-asrt}:${POSTGRES_PASSWORD:-asrt_local_dev_password}@postgres:5432/${POSTGRES_DB:-asrt_platform}
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-CHANGE_ME_LOCAL_DEV_ONLY}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      BACKEND_URL: ${BACKEND_URL:-http://localhost:8000}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+    ports:
+      - "8000:8000"
+    volumes:
+      - asrt_media:/app/storage/uploads
+
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+    container_name: asrt-web
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000/api/v1}
+      API_INTERNAL_URL: http://api:8000/api/v1
+    ports:
+      - "3000:3000"
+
+volumes:
+  asrt_pgdata:
+  asrt_redisdata:
+  asrt_media:

@@ -1,0 +1,63 @@
+import { DEFAULT_HOME_PAYLOAD } from "@/lib/cms-defaults";
+import type { HomePagePayload } from "@/types/platform";
+
+const SERVER_API_BASE =
+  process.env.API_INTERNAL_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://127.0.0.1:8000/api/v1";
+
+export const PUBLIC_API_BASE =
+  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000/api/v1";
+
+export async function fetchHomePageData(): Promise<{
+  data: HomePagePayload;
+  apiConnected: boolean;
+}> {
+  try {
+    const res = await fetch(`${SERVER_API_BASE}/public/home`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) {
+      return { data: DEFAULT_HOME_PAYLOAD, apiConnected: false };
+    }
+    const json = (await res.json()) as HomePagePayload;
+    return { data: json, apiConnected: true };
+  } catch {
+    return { data: DEFAULT_HOME_PAYLOAD, apiConnected: false };
+  }
+}
+
+export async function submitEnquiry(payload: {
+  enquiry_type: "general" | "partnership" | "collaboration" | "team";
+  sender_name: string;
+  sender_email: string;
+  organization?: string;
+  discord_handle?: string;
+  subject: string;
+  message: string;
+}) {
+  const res = await fetch(`${PUBLIC_API_BASE}/public/enquiries`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const body = await res.json();
+  if (!res.ok) {
+    throw new Error(body.detail || "Unable to submit enquiry.");
+  }
+  return body;
+}
+
+export async function subscribeNewsletter(email: string, explicit_consent: boolean) {
+  const res = await fetch(`${PUBLIC_API_BASE}/public/newsletter/subscribe`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, explicit_consent }),
+  });
+  const body = await res.json();
+  if (!res.ok) {
+    throw new Error(body.detail || "Unable to subscribe.");
+  }
+  return body;
+}

@@ -1,0 +1,99 @@
+from datetime import datetime
+from typing import Any, Optional
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class BrandSettingsOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    organization_name: str
+    full_name: str
+    tagline: str
+    background_color: str
+    surface_color: str
+    surface_elevated_color: str
+    accent_color: str
+    accent_hover_color: str
+    text_color: str
+    muted_text_color: str
+    heading_font: str
+    body_font: str
+    mono_font: str
+    discord_invite_url: str
+    social_links_json: list[dict[str, Any]]
+    public_contact_json: dict[str, Any]
+    updated_at: datetime
+
+
+class BrandSettingsUpdate(BaseModel):
+    organization_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    full_name: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    tagline: Optional[str] = Field(default=None, max_length=255)
+    background_color: Optional[str] = Field(default=None, pattern=r"^#[0-9A-Fa-f]{6}$")
+    surface_color: Optional[str] = Field(default=None, pattern=r"^#[0-9A-Fa-f]{6}$")
+    surface_elevated_color: Optional[str] = Field(default=None, pattern=r"^#[0-9A-Fa-f]{6}$")
+    accent_color: Optional[str] = Field(default=None, pattern=r"^#[0-9A-Fa-f]{6}$")
+    accent_hover_color: Optional[str] = Field(default=None, pattern=r"^#[0-9A-Fa-f]{6}$")
+    text_color: Optional[str] = Field(default=None, pattern=r"^#[0-9A-Fa-f]{6}$")
+    muted_text_color: Optional[str] = Field(default=None, pattern=r"^#[0-9A-Fa-f]{6}$")
+    heading_font: Optional[str] = Field(default=None, max_length=100)
+    body_font: Optional[str] = Field(default=None, max_length=100)
+    mono_font: Optional[str] = Field(default=None, max_length=100)
+    discord_invite_url: Optional[str] = Field(default=None, max_length=512)
+    social_links_json: Optional[list[dict[str, Any]]] = None
+    public_contact_json: Optional[dict[str, Any]] = None
+
+
+class NavigationItemOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    location: str
+    label: str
+    href: str
+    sort_order: int
+    is_visible: bool
+    open_in_new_tab: bool
+
+
+class PageSectionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    section_key: str
+    section_type: str
+    title: str
+    sort_order: int
+    is_visible: bool
+    content_json: dict[str, Any]
+    style_json: dict[str, Any]
+    animation_json: dict[str, Any]
+    responsive_json: dict[str, Any]
+
+
+class PageSectionUpdate(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=200)
+    sort_order: Optional[int] = Field(default=None, ge=0)
+    is_visible: Optional[bool] = None
+    content_json: Optional[dict[str, Any]] = None
+    style_json: Optional[dict[str, Any]] = None
+    animation_json: Optional[dict[str, Any]] = None
+    responsive_json: Optional[dict[str, Any]] = None
+
+
+class SitePageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    slug: str
+    title: str
+    meta_description: str
+    status: str
+    published_at: Optional[datetime]
+    sections: list[PageSectionOut]
+
+
+class SiteConfigOut(BaseModel):
+    brand: BrandSettingsOut
+    navigation: list[NavigationItemOut]
