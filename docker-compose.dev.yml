@@ -1,0 +1,32 @@
+# Optional Local Docker Development Override
+# Usage (when Docker Desktop is installed locally):
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+# Binds services strictly to 127.0.0.1 (NEVER 0.0.0.0 public interfaces).
+
+services:
+  caddy:
+    profiles: ["edge"]
+
+  postgres:
+    ports:
+      - "127.0.0.1:5432:5432"
+
+  redis:
+    ports:
+      - "127.0.0.1:6379:6379"
+
+  api:
+    environment:
+      ASRT_ENV: development
+      FRONTEND_URL: http://127.0.0.1:3000
+      BACKEND_URL: http://127.0.0.1:8000
+      CORS_ORIGINS: http://127.0.0.1:3000,http://localhost:3000
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  web:
+    environment:
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:8000/api/v1
+      API_INTERNAL_URL: http://api:8000/api/v1
+    ports:
+      - "127.0.0.1:3000:3000"

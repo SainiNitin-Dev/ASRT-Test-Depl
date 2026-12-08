@@ -1,38 +1,108 @@
 name: asrt-platform
 
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
+  # Reverse Proxy + Automatic Free Let's Encrypt HTTPS (ONLY publicly exposed service)
+  caddy:
+    image: caddy:2.9-alpine
+    container_name: asrt-caddy
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    environment:
+      ASRT_DOMAIN: ${ASRT_DOMAIN:?ASRT_DOMAIN must be set in .env (e.g. asrt.duckdns.org)}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - asrt_caddy_data:/data
+      - asrt_caddy_config:/config
+      - asrt_caddy_logs:/var/log/caddy
+    networks:
+      - asrt_edge
+    mem_limit: 256m
+    cpus: 0.25
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD", "caddy", "validate", "--config", "/etc/caddy/Caddyfile"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+
+  # Production PostgreSQL 16 (NEVER exposed on public host interfaces)
   postgres:
     image: postgres:16-alpine
     container_name: asrt-postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-asrt_platform}
-      POSTGRES_USER: ${POSTGRES_USER:-asrt}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-asrt_local_dev_password}
-    ports:
-      - "5432:5432"
+      POSTGRES_USER: ${POSTGRES_USER:-asrt_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set to a strong secret in .env}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=256MB"
+      - "-c"
+      - "effective_cache_size=768MB"
+      - "-c"
+      - "work_mem=8MB"
+      - "-c"
+      - "max_connections=100"
+      - "-c"
+      - "log_min_duration_statement=500"
     volumes:
       - asrt_pgdata:/var/lib/postgresql/data
+    networks:
+      - asrt_data
+    mem_limit: 1536m
+    cpus: 0.75
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-asrt} -d ${POSTGRES_DB:-asrt_platform}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-asrt_app} -d ${POSTGRES_DB:-asrt_platform}"]
       interval: 10s
       timeout: 5s
       retries: 5
 
+  # Internal Redis 7 (password-protected, capped RAM, NEVER exposed on public host interfaces)
   redis:
     image: redis:7-alpine
     container_name: asrt-redis
     restart: unless-stopped
-    ports:
-      - "6379:6379"
+    command:
+      - "sh"
+      - "-c"
+      - "exec redis-server --requirepass \"$REDIS_PASSWORD\" --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru"
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set to a strong secret in .env}
     volumes:
       - asrt_redisdata:/data
+    networks:
+      - asrt_data
+    mem_limit: 384m
+    cpus: 0.25
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
+      test: ["CMD-SHELL", "redis-cli -a \"$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 15s
       timeout: 5s
       retries: 5
 
+  # FastAPI Backend (internal only; served via Caddy at https://<domain>/api/*)
   api:
     build:
       context: ./apps/api
@@ -45,34 +115,101 @@ services:
       redis:
         condition: service_healthy
     environment:
-      ASRT_ENV: ${ASRT_ENV:-development}
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-asrt}:${POSTGRES_PASSWORD:-asrt_local_dev_password}@postgres:5432/${POSTGRES_DB:-asrt_platform}
-      DATABASE_URL_SYNC: postgresql+psycopg://${POSTGRES_USER:-asrt}:${POSTGRES_PASSWORD:-asrt_local_dev_password}@postgres:5432/${POSTGRES_DB:-asrt_platform}
-      REDIS_URL: redis://redis:6379/0
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-CHANGE_ME_LOCAL_DEV_ONLY}
-      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
-      BACKEND_URL: ${BACKEND_URL:-http://localhost:8000}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
-    ports:
-      - "8000:8000"
+      ASRT_ENV: production
+      ASRT_LOG_LEVEL: ${ASRT_LOG_LEVEL:-INFO}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-asrt_app}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@postgres:5432/${POSTGRES_DB:-asrt_platform}
+      DATABASE_URL_SYNC: postgresql+psycopg://${POSTGRES_USER:-asrt_app}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@postgres:5432/${POSTGRES_DB:-asrt_platform}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD required}@redis:6379/0
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY must be set to a strong 64-char secret in .env}
+      FRONTEND_URL: https://${ASRT_DOMAIN:?ASRT_DOMAIN required}
+      BACKEND_URL: https://${ASRT_DOMAIN:?ASRT_DOMAIN required}
+      CORS_ORIGINS: https://${ASRT_DOMAIN:?ASRT_DOMAIN required}
+      STEAM_OPENID_REALM: https://${ASRT_DOMAIN:?ASRT_DOMAIN required}
+      STEAM_OPENID_RETURN_URL: https://${ASRT_DOMAIN:?ASRT_DOMAIN required}/api/v1/auth/steam/callback
+      STEAM_WEB_API_KEY: ${STEAM_WEB_API_KEY:-}
+      DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
+      DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET:-}
+      DISCORD_REDIRECT_URI: https://${ASRT_DOMAIN:?ASRT_DOMAIN required}/api/v1/auth/discord/callback
+      ARC_WEBHOOK_SIGNING_SECRET: ${ARC_WEBHOOK_SIGNING_SECRET:-}
+      AI_PORTRAIT_PROVIDER: ${AI_PORTRAIT_PROVIDER:-disabled}
+      BOOTSTRAP_OWNER_EMAIL: ${BOOTSTRAP_OWNER_EMAIL:-}
+      BOOTSTRAP_OWNER_PASSWORD: ${BOOTSTRAP_OWNER_PASSWORD:-}
+      MEDIA_STORAGE_BACKEND: local
+      MEDIA_LOCAL_ROOT: /app/storage/uploads
     volumes:
       - asrt_media:/app/storage/uploads
+    networks:
+      - asrt_data
+      - asrt_edge
+    mem_limit: 1024m
+    cpus: 0.75
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
 
+  # Lightweight Open-Source Background Scheduler Worker (optional; website runs independently if stopped)
+  worker:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    container_name: asrt-worker
+    restart: unless-stopped
+    command: ["python", "-m", "app.worker"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    environment:
+      ASRT_ENV: production
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-asrt_app}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@postgres:5432/${POSTGRES_DB:-asrt_platform}
+      DATABASE_URL_SYNC: postgresql+psycopg://${POSTGRES_USER:-asrt_app}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@postgres:5432/${POSTGRES_DB:-asrt_platform}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD required}@redis:6379/0
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY required}
+      CORS_ORIGINS: https://${ASRT_DOMAIN:?ASRT_DOMAIN required}
+    networks:
+      - asrt_data
+    mem_limit: 256m
+    cpus: 0.20
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+
+  # Next.js Standalone Frontend (internal only; served via Caddy on HTTPS)
   web:
     build:
       context: ./apps/web
       dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: /api/v1
     container_name: asrt-web
     restart: unless-stopped
     depends_on:
-      - api
+      api:
+        condition: service_healthy
     environment:
-      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000/api/v1}
+      NODE_ENV: production
+      NEXT_PUBLIC_API_URL: /api/v1
       API_INTERNAL_URL: http://api:8000/api/v1
-    ports:
-      - "3000:3000"
+    networks:
+      - asrt_edge
+    mem_limit: 768m
+    cpus: 0.50
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+
+networks:
+  asrt_data:
+    driver: bridge
+    internal: true
+  asrt_edge:
+    driver: bridge
 
 volumes:
   asrt_pgdata:
   asrt_redisdata:
   asrt_media:
+  asrt_caddy_data:
+  asrt_caddy_config:
+  asrt_caddy_logs:

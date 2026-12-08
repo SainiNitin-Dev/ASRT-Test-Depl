@@ -1,60 +1,98 @@
 # ASRT Platform — System Architecture
 
-## 1. High-Level Topology
-
-ASRT Platform is designed as a decoupled, service-ready monorepo:
-
-- **`apps/web` (Next.js App Router + React + TypeScript + Tailwind CSS + Framer Motion + Three.js)**
-  - Public motorsport website (SSR + dynamic CMS hydration).
-  - Private Owner Admin Control Centre (`/admin`) for non-technical site, visual, media, and content management.
-  - Consumes `apps/api` over typed REST APIs; never embeds secrets in browser code.
-- **`apps/api` (Python FastAPI + SQLAlchemy 2.0 + Alembic + Pydantic v2)**
-  - Authoritative business logic, RBAC, CMS engine, versioned publishing, audit logging, and Steam/Discord auth endpoints.
-  - Exposes versioned REST APIs (`/api/v1/...`) and webhook management for external services.
-  - Persistent background job & scheduler layer designed for Redis + ARQ (with clean non-blocking fallback when Redis is absent in minimal local dev).
-- **Database (PostgreSQL 16 primary; SQLite dev fallback)**
-  - All ORM models and Alembic migrations target PostgreSQL 16 as the production standard.
-  - Local development supports SQLite via `DATABASE_URL=sqlite+aiosqlite:///./asrt_dev.db` so contributors without Docker/PostgreSQL can run the full stack immediately.
-- **Future `services/arc-bot` (Independent Service)**
-  - Communicates strictly through authenticated service tokens (`ApiServiceToken`) and signed webhooks (`WebhookEndpoint`).
-  - **Hard Independence Rule:** The website and API never depend on ARC being online.
-- **Future `services/ai-services` (Modular AI Providers)**
-  - Pluggable provider interface (`PortraitGenerationProvider`) so free/local/open-source or explicitly approved paid providers can be attached later without coupling core application logic.
+**Last Updated:** 2026-12-09  
+**Target Deployment:** Self-hosted Docker Compose on Oracle Cloud Always Free (Ampere A1 ARM64, target 2 OCPU / 12 GB RAM / ~200 GB boot volume), with **\$0.00 mandatory recurring monthly cost** and 100% portability to any Linux host.
 
 ---
 
-## 2. Security & Governance Boundaries
+## 1. Self-Hosted Network & Service Topology
 
-- **Zero hardcoded secrets:** All secrets live in `.env` (excluded via `.gitignore`).
-- **Role-Based Access Control (RBAC):** `owner`, `admin`, `editor`, `steward`, `driver`, and `service_bot` scopes enforced server-side.
-- **Audit Logging:** Every owner/staff mutation writes an immutable `admin_audit_logs` record (actor, action, entity type, entity ID, diff metadata, timestamp).
-- **Steam OpenID 2.0:** Strictly server-side verification against `https://steamcommunity.com/openid/login`. Establishes SteamID64 ownership only — never fabricates game library ownership or playtime.
-- **Discord OAuth2:** Server-side authorization code exchange with CSRF `state` token for linking Discord accounts to verified driver profiles.
-- **Privacy by Default:** Private contact channels, unapproved portraits, and unpublished driver fields are never exposed by public APIs.
+```text
+Internet (HTTPS 443 / HTTP 80 ONLY)
+        │
+        ▼
+┌───────────────────────────────────────────────────────┐
+│  asrt-caddy (Caddy 2.9 Alpine — ports 80 & 443 ONLY)  │
+│  • Auto Let's Encrypt TLS + HSTS + Security Headers   │
+│  • Rotating JSON Access Logs                          │
+└──────────────┬───────────────────────────┬────────────┘
+               │ (asrt_edge bridge)        │
+       /api/*  ▼                           ▼  /*
+┌──────────────────────────┐    ┌──────────────────────────┐
+│  asrt-api (FastAPI, 2w)  │    │  asrt-web (Next.js 15    │
+│  • Non-root UID 1001     │    │  standalone, UID 1001)   │
+│  • Rate limit & 1MB/10MB │    │  • SSR + CMS Hydration   │
+│  • Fail-fast prod guards │    │  • Zero browser secrets  │
+└──────────────┬───────────┘    └──────────────────────────┘
+               │
+               │ (asrt_data — Docker internal: true, ZERO host ports)
+    ┌──────────┼──────────────────┬────────────────────────┐
+    ▼          ▼                  ▼                        ▼
+┌─────────┐ ┌─────────┐   ┌──────────────┐        ┌─────────────────┐
+│postgres │ │ redis 7 │   │ asrt-worker  │        │ Persistent Vols │
+│16-alpine│ │256MB cap│   │ (asyncio     │        │ • asrt_pgdata   │
+│(25 tbls)│ │pass req │   │  scheduler)  │        │ • asrt_media    │
+└─────────┘ └─────────┘   └──────────────┘        │ • asrt_caddy_*  │
+                                                  └─────────────────┘
+```
+
+### Hard Architectural Boundaries
+- **Only Caddy touches public ports `80` and `443`.** PostgreSQL (`5432`), Redis (`6379`), FastAPI (`8000`), and Next.js (`3000`) have **zero** public host port bindings.
+- **Database Isolation:** `postgres` and `redis` live solely on Docker network `asrt_data` (`internal: true`).
+- **Production Database Enforcement:** FastAPI's `Settings.validate_production_readiness()` refuses startup in `ASRT_ENV=production` if `DATABASE_URL` points to SQLite, if `JWT_SECRET_KEY` is weak/placeholder, if `CORS_ORIGINS` uses wildcards, or if default dev passwords are present. SQLite (`apps/api/asrt_dev.db`) is strictly restricted to local development.
+- **Website Independence Guarantee:** The public website (`asrt-web` + `asrt-api` + `asrt-postgres`) continues operating cleanly if `asrt-worker`, future `services/arc-bot`, or future `services/ai-services` are offline.
 
 ---
 
-## 3. Data Integrity Rules
+## 2. Database Layer (25 PostgreSQL Tables)
 
-1. **No Fabricated Entities:** The platform never invents drivers, Sim Shepherds roster entries, partners, collaborators, sponsors, race results, or Pit Stop prices.
-2. **Explicit Provenance:**
-   - Driver simulator stats separate `verified`, `self_declared`, and `unavailable` states with source attribution.
-   - ASRT Pit Stop listings record `source_type` (`manual_approved`, `partner_feed`, `affiliate_feed`, `retailer_api`), `price_inr`, `availability_status`, `product_url`, and `last_checked_at`.
-3. **AI Driver Portrait Safety:**
-   - Original uploaded photographs are stored immutably in `media_assets` and never overwritten.
-   - Generated portraits remain in `preview_ready` state until explicitly approved by the driver (`approved_by_driver_at`).
-4. **No Unauthorized Scraping:** External services such as LMU RaceControl are never scraped in violation of their terms.
+All 25 tables are modeled with SQLAlchemy 2.0 in `apps/api/app/models/` and managed via Alembic (`apps/api/alembic/versions/0d7c1842b220_initial_asrt_schema.py`):
+- **Identity, RBAC & Security (3):** `users`, `admin_audit_logs`, `api_service_tokens`
+- **Owner CMS & Versioning (6):** `brand_settings`, `navigation_items`, `media_assets`, `site_pages`, `page_sections`, `page_versions`
+- **Drivers & Modular AI Portraits (3):** `driver_profiles`, `driver_simulator_profiles`, `driver_portrait_jobs`
+- **Independent Directories (3):** `partners`, `collaborators`, `sponsors`
+- **Racing Operations (4):** `racing_events`, `event_entries`, `race_results`, `championship_standings`
+- **News, Enquiries & ASRT Pit Stop (4):** `news_articles`, `newsletter_subscribers`, `contact_enquiries`, `pit_stop_deals`
+- **ARC Bot & Automation Webhooks (2):** `webhook_endpoints`, `webhook_deliveries`
+
+Production SQLAlchemy connection pooling is configured in `apps/api/app/core/database.py` (`pool_size=10`, `max_overflow=20`, `pool_pre_ping=True`, `pool_recycle=1800`) alongside bounded pagination (`limit`/`offset`) on public listing endpoints.
 
 ---
 
-## 4. Hosting & Cost Transparency
+## 3. Security & Governance Model
 
-All core platform components are **100% free and open source**:
-- Next.js, React, Tailwind CSS, Framer Motion, Three.js
-- FastAPI, SQLAlchemy, Alembic, PostgreSQL, Redis, ARQ
-- Docker / Docker Compose
+- **Zero secrets in Git:** Enforced via `.gitignore` and verified via `git ls-files`.
+- **Fail-Fast Production Startup:** Rejects SQLite fallback, short/placeholder JWT secrets, wildcard CORS, and weak dev DB passwords.
+- **Defense-in-Depth Middleware (`apps/api/app/core/middleware.py`):**
+  - Security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`) plus Caddy HSTS.
+  - Payload caps (`1 MB` JSON, `10 MB` upload routes -> HTTP `413`).
+  - Tiered rate limiting (`10/min` owner login, `15/min` public writes, `120/min` general -> HTTP `429` + `Retry-After`).
+- **Upload Validation (`apps/api/app/core/uploads.py`):** MIME allowlist + magic-byte signature verification (JPEG/PNG/WebP/MP4) + max size enforcement + UUID filename sanitization while preserving originals.
+- **RBAC & Immutable Audit Trail:** Owner/Admin/Editor/Steward roles enforced server-side; every admin mutation records an entry in `admin_audit_logs`.
+- **Non-Root Containers & Log Rotation:** Both app containers run as UID `1001` with `no-new-privileges:true` and Docker `json-file` log rotation (`10m` x `5`).
 
-**Future optional / external considerations (identified transparently, none activated silently):**
-- Production cloud hosting (e.g., VPS/Docker host + managed PostgreSQL + S3-compatible object storage like Cloudflare R2 or MinIO) will have infrastructure hosting costs when deployed publicly.
-- Future AI Driver Portrait generation will either require a self-hosted GPU worker (open-source models) or an explicitly user-approved paid image API.
-- Transactional email (newsletter/enquiries) will require an SMTP or email provider configured by the owner when enabled.
+---
+
+## 4. Future Independent Services (ARC Discord Bot & Modular AI)
+
+### ARC Discord Bot (`services/arc-bot`, Future Milestone)
+- Connects strictly as an independent external/containerized client via:
+  - Scoped SHA-256 hashed service tokens (`Authorization: Bearer asrt_svc_...`) enforced by `require_service_token(scope)` (`GET /api/v1/integrations/arc/ping`, `GET /api/v1/integrations/arc/events`).
+  - HMAC-SHA256 signed webhooks (`POST /api/v1/integrations/admin/webhooks`, `sign_webhook_payload`) supporting 12 defined events: `driver.approved`, `driver.verified`, `driver.discord_linked`, `event.announced`, `event.registration_opened`, `event.registration_confirmed`, `event.reminder`, `results.published`, `news.published`, `partner.published`, `sponsor.published`, and `staff.notified`.
+- Admin endpoints remain strictly protected behind Owner/Admin JWT authentication.
+
+### Modular AI Services (`services/ai-services`, Future Milestone)
+- `apps/api/app/services/portrait_provider.py` abstracts portrait generation behind `PortraitGenerationProvider` (`AI_PORTRAIT_PROVIDER=disabled` by default).
+- **Resource Protection Rule:** CPU-heavy diffusion inference is **not** run on the Oracle 2-OCPU Ampere A1 VM unless explicit benchmarking proves it will not degrade website availability. Future AI workloads can plug into a self-hosted GPU worker or explicitly approved provider without changing core app code.
+
+---
+
+## 5. Related Operational Documents
+
+- [INFRASTRUCTURE_STATUS.md](../INFRASTRUCTURE_STATUS.md)
+- [COST_AND_DEPENDENCY_AUDIT.md](../COST_AND_DEPENDENCY_AUDIT.md)
+- [SECURITY_AUDIT.md](../SECURITY_AUDIT.md)
+- [DEPLOYMENT_GUIDE.md](../DEPLOYMENT_GUIDE.md)
+- [BACKUP_AND_RECOVERY.md](../BACKUP_AND_RECOVERY.md)
+- [DATABASE_SCHEMA.md](./DATABASE_SCHEMA.md)
+- [DESIGN_SYSTEM.md](./DESIGN_SYSTEM.md)

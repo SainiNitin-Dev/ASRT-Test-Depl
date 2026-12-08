@@ -2,106 +2,61 @@
 
 **Last Updated:** 2026-12-09  
 **Project Root:** `E:\ASRT-Platform`  
-**Current Phase:** Milestone 1 — Foundation, Architecture & Homepage Visual Design Preview (Awaiting Owner Approval)
+**Current Milestone:** Milestone 1.5 — Local Security Audit Remediation & Self-Hosted Oracle Always Free Foundation  
+**Next Milestone (Paused Until Infrastructure Approved & Verified):** Page-by-Page Public Website Design (starting with Sim Shepherds after Homepage & Oracle Infrastructure sign-off)
 
 ---
 
-## 1. Completed Tasks
+## 1. Completed & Verified Work
 
-- **Windows Environment Inspection & Tooling Setup:**
-  - Verified existing `Python 3.12.10`, `pip`, `Git 2.56.1`, `winget`, and `E:\` availability.
-  - Installed `Node.js LTS (v26.14.0)` via `winget` with user approval.
-  - Confirmed `Docker` and `PostgreSQL` are not yet installed locally; established PostgreSQL 16 schema + `docker-compose.yml` alongside a zero-install local SQLite development fallback as approved.
-- **Monorepo Structure & Git Initialization (`E:\ASRT-Platform`):**
-  - Initialized Git repository on `main` with clean `.gitignore` (no secrets, DB files, or build artifacts tracked).
-  - Created `.env.example`, `docker-compose.yml`, `README.md`, `scripts/dev.ps1`, and service placeholders (`services/arc-bot/`, `services/ai-services/`).
-  - Authored `docs/ARCHITECTURE.md`, `docs/DATABASE_SCHEMA.md`, `docs/DESIGN_SYSTEM.md`, and `docs/ROADMAP.md`.
-- **FastAPI Backend & Database Architecture (`apps/api`):**
-  - Built FastAPI 0.115 application with structured logging, CORS, global error handling, and Swagger/ReDoc documentation (`/api/docs`).
-  - Modeled all **21 PostgreSQL-compatible SQLAlchemy 2.0 tables**:
-    - Identity & RBAC: `users`, `admin_audit_logs`, `api_service_tokens`
-    - Owner CMS & Versioning: `brand_settings`, `navigation_items`, `media_assets`, `site_pages`, `page_sections`, `page_versions`
-    - Drivers & AI Portraits: `driver_profiles`, `driver_simulator_profiles` (explicit `verified` vs `self_declared` vs `unavailable`), `driver_portrait_jobs` (preserves original upload, requires explicit driver approval)
-    - Independent Directories: `partners`, `collaborators`, `sponsors` (3 separate tables)
-    - Racing System: `racing_events`, `event_entries`, `race_results`, `championship_standings`
-    - Content & Pit Stop: `news_articles`, `newsletter_subscribers` (explicit consent + unsubscribe token), `contact_enquiries`, `pit_stop_deals` (INR, retailer, source provenance, `last_checked_at`)
-    - ARC & Automation Hooks: `webhook_endpoints`, `webhook_deliveries`
-  - Generated and applied initial Alembic migration (`apps/api/alembic/versions/0d7c1842b220_initial_asrt_schema.py`).
-  - Implemented structural-only CMS seed (`seed.py`) — **zero** fabricated drivers, team members, partners, sponsors, race results, or Pit Stop prices.
-  - Implemented modular AI Driver Portrait provider abstraction (`portrait_provider.py`, safely `disabled` by default — zero silent paid APIs).
-- **Next.js Frontend & Motorsport Design System (`apps/web`):**
-  - Built Next.js 15 + React 19 + TypeScript + Tailwind CSS + Framer Motion + Three.js application.
-  - Hydrates live CSS brand variables (`--asrt-bg`, `--asrt-surface`, `--asrt-accent`, etc.) from `/api/v1/public/home` so colors, copy, links, and section order are owner-manageable without editing code.
-  - Implemented subtle Three.js **Telemetry Hero Horizon** (`TelemetryHeroCanvas.tsx`) with automatic `prefers-reduced-motion` static fallback and WebGL guard.
-  - Built all **9 CMS-driven Homepage sections**: Cinematic Hero, ASRT Introduction + Join Discord CTA (no separate About page), Sim Shepherds interactive simulator selector (ACC / LMU / iRacing), Featured Drivers, Racing Highlights, ASRT Pit Stop preview, independent Partners & Sponsors + Collaborators strip, Latest News + working explicit-consent email subscription, Community Invitation, plus Navbar & Footer.
-  - Created zero-404 route shells for all remaining platform pages (`/sim-shepherds`, `/drivers`, `/partners`, `/collaborators`, `/sponsors`, `/racing`, `/news`, `/pit-stop`, `/contact` with working enquiry form, `/admin`).
+### Milestone 1 (Preserved Intact)
+- Monorepo established at `E:\ASRT-Platform` with clean Git history on `main`.
+- FastAPI backend + **25-table** PostgreSQL-compatible SQLAlchemy 2.0 schema + Alembic initial migration (`0d7c1842b220_initial_asrt_schema.py`).
+- Next.js 15 + React 19 + TypeScript + Tailwind CSS + Framer Motion + Three.js motorsport design system and 9-section CMS-driven Homepage (zero fabricated drivers, partners, sponsors, results, or deals).
 
----
-
-## 2. In-Progress Tasks
-
-- **Homepage Visual Design Approval (Page 1 of Page-by-Page Process):**
-  - Homepage visual preview artifact prepared and local servers running at `http://127.0.0.1:3000` (Web) and `http://127.0.0.1:8000` (API) for Owner review.
-  - Awaiting Owner feedback or approval before locking the Homepage design and advancing to Page 2 (**Sim Shepherds**).
+### Milestone 1.5 — Audit Remediation & Free Self-Hosted Foundation
+- **Local Audit Completed Honestly:**
+  - Verified live local API uses SQLite dev fallback (`apps/api/asrt_dev.db`, preserved untouched).
+  - Corrected schema table count from 21 to **25** exact verified tables.
+  - Documented earlier `pytest` failure (`ModuleNotFoundError: app` -> fixed via `pythonpath = .`) and `npm.ps1` execution-policy failure (fixed via `npm.cmd`).
+- **Frontend Dependency Advisories Resolved:**
+  - Inspected 2 transitive `postcss <= 8.5.22` advisories via `npm audit --json`.
+  - Upgraded `postcss` to `^8.5.34` with npm `overrides: { "postcss": "$postcss" }` without breaking Next.js 15 -> **`npm audit` now reports `0 vulnerabilities`**.
+  - Enabled `output: "standalone"` in `apps/web/next.config.ts`; verified `tsc --noEmit` (0 errors) and `next build` (13/13 routes compiled in 2.6s).
+- **Backend Production Security & Scalability Hardening:**
+  - Production fail-fast startup validation (`Settings.validate_production_readiness()`): strictly forbids SQLite fallback, missing/placeholder/`<32`-char JWT secrets, wildcard CORS, and weak dev DB passwords in `production`.
+  - Added PostgreSQL connection pooling (`pool_size=10`, `max_overflow=20`, `pool_pre_ping=True`, `pool_recycle=1800`) and bounded pagination (`limit`/`offset`) on public listing endpoints.
+  - Added `SecurityHeadersMiddleware`, `RequestSizeLimitMiddleware` (1 MB JSON / 10 MB uploads -> `413`), `RateLimitMiddleware` (`429` + `Retry-After`), and magic-byte + MIME file upload validation (`apps/api/app/core/uploads.py`).
+  - Expanded independent ARC Discord Bot & AI foundation: SHA-256 scoped `ApiServiceToken` authentication (`require_service_token`), HMAC-SHA256 webhook signing/verification, owner-protected webhook registration with immutable `admin_audit_logs`, and 12 defined integration events.
+  - Added lightweight open-source background scheduler (`apps/api/app/worker.py`) for scheduled article/page publishing.
+  - **Test Suite Expanded & Verified:** **17/17 `pytest` tests passing** (including clean empty-DB Alembic 25-table migration + isolated SQL dump, SHA-256 checksum, and isolated verification DB restore!).
+- **Hardened Self-Hosted Docker, HTTPS & Recovery Stack Created:**
+  - Multi-stage ARM64/AMD64 non-root Dockerfiles (`apps/api/Dockerfile`, `apps/web/Dockerfile`) with built-in `HEALTHCHECK`.
+  - Hardened `docker-compose.yml`: PostgreSQL 16 and Redis 7 isolated on `internal: true` network `asrt_data` with **zero host ports exposed**; required strong env secrets (zero fallback passwords); resource limits totaling 4.22 GB RAM for 2 OCPU / 12 GB Oracle Ampere A1; log rotation (`10m` x `5`); `restart: unless-stopped`; Caddy 2.9 reverse proxy on ports `80/443` ONLY.
+  - Created `infra/caddy/Caddyfile`, `infra/scripts/audit-oracle.sh`, `deploy-oracle.sh`, `backup.sh`, `restore-verify.sh`, `duckdns-update.sh`, `infra/systemd/asrt-platform.service`, `infra/cron/asrt-backup.cron`, `docker-compose.dev.yml`, and `.env.production.example`.
+- **All 7 Required Reports Authored:**
+  - `INFRASTRUCTURE_STATUS.md`, `COST_AND_DEPENDENCY_AUDIT.md`, `SECURITY_AUDIT.md`, `DEPLOYMENT_GUIDE.md`, `BACKUP_AND_RECOVERY.md`, `docs/ARCHITECTURE.md`, and `PROJECT_STATUS.md`.
 
 ---
 
-## 3. Pending Tasks
+## 2. Blocked / Pending External Verification
 
-1. **Owner Approval & Revisions on Homepage Visual Design** (adjustments to layout, copy, colors, or motion based on review).
-2. **Milestone 2 — Sim Shepherds & Drivers Portal:**
-   - Dedicated visual design preview & approval for `/sim-shepherds` and `/drivers`.
-   - Complete server-side Steam OpenID callback & Discord OAuth2 linking flows (pending user's Discord OAuth credentials / Steam Web API key if desired).
-   - Modular AI Driver Portrait upload, preview, regeneration & explicit driver approval UI.
-3. **Milestone 3 — Independent Directories:** Separate visual previews & full profile pages for **Partners**, **Collaborators**, and **Sponsors**.
-4. **Milestone 4 — Racing System & Newsroom:** Full events/registration/standings/briefings UI and Newsroom article pages.
-5. **Milestone 5 — ASRT Pit Stop & Get in Touch:** Category filtering, INR deal cards, authorised feed/manual management.
-6. **Milestone 6 — Private Owner Admin Control Centre (`/admin`):** Full non-technical Visual Page Editor (drag-and-drop sections, live text/color/font/media editing, version rollback, draft/preview/scheduled publish, Media Library, RBAC, audit logs, backups).
-7. **Milestone 7 — Independent ARC Discord Bot & Modular AI Services.**
+| Item | Status | Exact Reason & Required Owner Action |
+| :--- | :--- | :--- |
+| **Oracle Always Free Read-Only Audit & Deployment** | **Blocked** | `arv-pas` (`opc@130.210.120.221:22`) timed out on TCP SYN (ports 22, 80, 443, and ICMP all timed out). Local key `C:\Users\PC\Documents\oracle-pas-new-key` exists with clean NTFS ACLs. Owner must verify instance state & IP in OCI Console and allow TCP port 22 from `103.27.51.88/32` (never `0.0.0.0/0`). |
+| **Live PostgreSQL 16 Container Migration, Persistence & `pg_restore` Drill** | **Blocked** | Neither Docker nor PostgreSQL is installed locally (not installed without approval), and Oracle SSH is blocked. Will run immediately once Oracle SSH is reachable. |
+| **External Public HTTPS (Caddy + Let's Encrypt)** | **Requires Owner Action** | Needs a free DuckDNS subdomain (or existing owned domain) pointed at the Oracle public IP, plus OCI ingress ports `80` and `443` opened when ready. |
 
 ---
 
-## 4. Dependencies & Environment Notes
+## 3. Exact Monthly Mandatory Cost
 
-- **Installed Locally:** Python 3.12.10, Node.js v26.14.0, npm, Git 2.56.1.
-- **Not Yet Installed Locally (Optional Until Production / Postgres Testing):**
-  - Docker Desktop (for `docker compose up` with PostgreSQL 16 + Redis 7).
-  - Local PostgreSQL 16 (currently using Alembic-verified SQLite dev fallback `apps/api/asrt_dev.db`).
-- **External Credentials Not Yet Provided (Safely Unconfigured):**
-  - Official ASRT Discord Invite URL & social media URLs (marked `Link Pending` until added via Owner Dashboard).
-  - Official ASRT Logo, hero photography/video, and racing suit templates (clearly labelled as temporary replaceable assets).
-  - `STEAM_WEB_API_KEY` (optional for basic OpenID ownership verification; needed for authorised Steam summary lookups).
-  - `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` (needed when enabling Discord account linking).
-  - `BOOTSTRAP_OWNER_EMAIL` / `BOOTSTRAP_OWNER_PASSWORD` (set in `.env` when activating Owner Dashboard login).
-  - AI Driver Portrait provider choice (free/self-hosted vs explicitly approved paid API).
+- **\$0.00 / month** (see `COST_AND_DEPENDENCY_AUDIT.md`).
 
 ---
 
-## 5. Known Limitations
+## 4. Next Recommended Action
 
-- Local development currently runs on the zero-install SQLite fallback; switch `DATABASE_URL` in `.env` to PostgreSQL 16 once Docker or PostgreSQL is installed.
-- Background task scheduling (scheduled publishing & webhook retries) is structured for Redis + ARQ in Docker; local minimal dev runs without Redis.
-- Secondary pages (`/sim-shepherds`, `/drivers`, `/partners`, `/collaborators`, `/sponsors`, `/racing`, `/news`, `/pit-stop`, `/admin`) are intentionally honest milestone shells pending page-by-page visual design approval.
-- Next.js `npm.ps1` wrapper is restricted by default Windows PowerShell execution policy; commands use `npm.cmd` cleanly without modifying system policies.
-
----
-
-## 6. Testing Results (Verified Live)
-
-| Check | Status | Details |
-| :--- | :---: | :--- |
-| Alembic Migration (`autogenerate` + `upgrade head`) | **PASS** | Created and applied all 21 tables (`0d7c1842b220_initial_asrt_schema.py`). |
-| FastAPI `pytest` Suite (`tests/test_api.py`) | **PASS** | 6/6 tests passed: health check, zero fabricated homepage entities, no separate About nav item, admin RBAC 401 guard, explicit newsletter consent enforcement, contact enquiry submission, Steam OpenID URL generation. |
-| Frontend TypeScript (`tsc --noEmit`) | **PASS** | 0 type errors. |
-| Frontend Production Build (`next build`) | **PASS** | All 13 routes compiled cleanly (initial + post-polish rebuild). |
-| Live Browser QA — Desktop (`1440x900`) | **PASS** | HTTP 200, `CMS LIVE` badge verified (FastAPI connected), 0 console errors, 0 failed API requests, Ecosystem dropdown verified independent Partners/Collaborators/Sponsors, Sim Shepherds ACC/LMU/iRacing tabs interactive, newsletter explicit consent guard verified without unintended POST. |
-| Live Browser QA — Mobile (`390x844`) | **PASS** | 0 horizontal overflow across all sections, mobile drawer opens/closes cleanly. |
-| Live Browser QA — `/contact` Enquiry Form | **PASS** | HTTP 200, 0 console errors, all 8 form fields & categories verified. |
-
----
-
-## 7. Next Recommended Action
-
-1. Review the **Homepage Visual Design Preview** (both the visual preview artifact and live at `http://127.0.0.1:3000`).
-2. Share any requested design, layout, copy, or visual adjustments for the Homepage — or approve the Homepage design.
-3. Once approved, we will proceed to **Page 2: Sim Shepherds** visual design preview and implementation (alongside the Drivers Portal & Owner Control Centre progression).
+1. Check your Oracle Always Free instance in OCI Console (confirm **Running**, confirm public IP, restrict TCP port 22 to `103.27.51.88/32`).
+2. Register a free DuckDNS subdomain (e.g., `asrt-platform.duckdns.org`) pointed at your Oracle IP (or provide an existing domain you own).
+3. Reply once SSH is reachable — I will run the **read-only** Oracle audit (`infra/scripts/audit-oracle.sh`) first, show you the exact live hardware & existing services on the box, and proceed with authorised deployment, PostgreSQL verification, backup/restore drill, and live external HTTPS testing.

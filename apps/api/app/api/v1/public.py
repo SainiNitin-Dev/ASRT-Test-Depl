@@ -156,6 +156,8 @@ async def get_homepage_payload(db: AsyncSession = Depends(get_db)):
 @router.get("/sim-shepherds", response_model=list[DriverCardOut])
 async def list_sim_shepherds(
     simulator: str | None = Query(default=None, pattern=r"^(acc|lmu|iracing)$"),
+    limit: int = Query(default=24, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
 ):
     query = (
@@ -167,7 +169,7 @@ async def list_sim_shepherds(
         query = query.join(DriverSimulatorProfile).where(
             DriverSimulatorProfile.simulator == simulator
         )
-    res = await db.execute(query)
+    res = await db.execute(query.offset(offset).limit(limit))
     return [_driver_to_card(d) for d in res.scalars().unique().all()]
 
 
@@ -175,6 +177,8 @@ async def list_sim_shepherds(
 async def list_drivers(
     q: str | None = Query(default=None, max_length=80),
     simulator: str | None = Query(default=None, pattern=r"^(acc|lmu|iracing)$"),
+    limit: int = Query(default=24, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
 ):
     query = (
@@ -188,14 +192,22 @@ async def list_drivers(
         query = query.join(DriverSimulatorProfile).where(
             DriverSimulatorProfile.simulator == simulator
         )
-    res = await db.execute(query.limit(50))
+    res = await db.execute(query.offset(offset).limit(limit))
     return [_driver_to_card(d) for d in res.scalars().unique().all()]
 
 
 @router.get("/partners", response_model=list[DirectoryCardOut])
-async def list_partners(db: AsyncSession = Depends(get_db)):
+async def list_partners(
+    limit: int = Query(default=24, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: AsyncSession = Depends(get_db),
+):
     res = await db.execute(
-        select(Partner).where(Partner.is_published.is_(True)).order_by(Partner.sort_order.asc())
+        select(Partner)
+        .where(Partner.is_published.is_(True))
+        .order_by(Partner.sort_order.asc())
+        .offset(offset)
+        .limit(limit)
     )
     return [
         DirectoryCardOut(
@@ -212,11 +224,17 @@ async def list_partners(db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/collaborators", response_model=list[DirectoryCardOut])
-async def list_collaborators(db: AsyncSession = Depends(get_db)):
+async def list_collaborators(
+    limit: int = Query(default=24, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: AsyncSession = Depends(get_db),
+):
     res = await db.execute(
         select(Collaborator)
         .where(Collaborator.is_published.is_(True))
         .order_by(Collaborator.sort_order.asc())
+        .offset(offset)
+        .limit(limit)
     )
     return [
         DirectoryCardOut(
@@ -233,9 +251,17 @@ async def list_collaborators(db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/sponsors", response_model=list[DirectoryCardOut])
-async def list_sponsors(db: AsyncSession = Depends(get_db)):
+async def list_sponsors(
+    limit: int = Query(default=24, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: AsyncSession = Depends(get_db),
+):
     res = await db.execute(
-        select(Sponsor).where(Sponsor.is_published.is_(True)).order_by(Sponsor.sort_order.asc())
+        select(Sponsor)
+        .where(Sponsor.is_published.is_(True))
+        .order_by(Sponsor.sort_order.asc())
+        .offset(offset)
+        .limit(limit)
     )
     return [
         DirectoryCardOut(
@@ -252,21 +278,33 @@ async def list_sponsors(db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/racing/events", response_model=list[RacingEventCardOut])
-async def list_racing_events(db: AsyncSession = Depends(get_db)):
+async def list_racing_events(
+    limit: int = Query(default=24, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: AsyncSession = Depends(get_db),
+):
     res = await db.execute(
         select(RacingEvent)
         .where(RacingEvent.status != "draft")
         .order_by(RacingEvent.starts_at.desc())
+        .offset(offset)
+        .limit(limit)
     )
     return [RacingEventCardOut.model_validate(e) for e in res.scalars().all()]
 
 
 @router.get("/news", response_model=list[NewsCardOut])
-async def list_news(db: AsyncSession = Depends(get_db)):
+async def list_news(
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: AsyncSession = Depends(get_db),
+):
     res = await db.execute(
         select(NewsArticle)
         .where(NewsArticle.status == "published")
         .order_by(NewsArticle.published_at.desc())
+        .offset(offset)
+        .limit(limit)
     )
     return [NewsCardOut.model_validate(n) for n in res.scalars().all()]
 
@@ -274,12 +312,16 @@ async def list_news(db: AsyncSession = Depends(get_db)):
 @router.get("/pit-stop", response_model=list[PitStopDealCardOut])
 async def list_pit_stop_deals(
     category: str | None = Query(default=None),
+    limit: int = Query(default=24, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
 ):
     query = select(PitStopDeal).where(PitStopDeal.is_published.is_(True))
     if category:
         query = query.where(PitStopDeal.category == category)
-    res = await db.execute(query.order_by(PitStopDeal.last_checked_at.desc()))
+    res = await db.execute(
+        query.order_by(PitStopDeal.last_checked_at.desc()).offset(offset).limit(limit)
+    )
     return [PitStopDealCardOut.model_validate(d) for d in res.scalars().all()]
 
 

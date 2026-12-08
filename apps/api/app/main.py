@@ -4,10 +4,16 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 from app.api.v1.router import api_router
 from app.core.config import get_settings
 from app.core.database import AsyncSessionLocal, engine
+from app.core.middleware import (
+    RateLimitMiddleware,
+    RequestSizeLimitMiddleware,
+    SecurityHeadersMiddleware,
+)
 from app.models import Base
 from app.services.seed import ensure_structural_seed
 
@@ -22,12 +28,28 @@ logger = logging.getLogger("asrt.api")
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    logger.info("Starting ASRT Platform API (%s)", settings.asrt_env)
-    # In local SQLite dev mode, ensure tables exist if alembic wasn't run manually yet;
-    # Alembic remains the authoritative migration tool for PostgreSQL & production.
-    if settings.is_sqlite:
+    # Enforce production safety checks BEFORE accepting any traffic
+    current_settings = get_settings()
+    current_settings.validate_production_readiness()
+
+    logger.info(
+        "Starting ASRT Platform API (env=%s, db=%s)",
+        current_settings.asrt_env,
+        "sqlite-dev-fallback" if current_settings.is_sqlite else "postgresql",
+    )
+
+    # Verify database connectivity early with a clear diagnostic error
+    try:
         async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
+            await conn.execute(text("SELECT 1"))
+            # SQLite local dev convenience ONLY; production uses Alembic migrations on PostgreSQL
+            if current_settings.is_sqlite and not current_settings.is_production:
+                await conn.run_sync(Base.metadata.create_all)
+    except Exception as exc:
+        logger.error("Database startup connectivity check failed: %s", type(exc).__name__)
+        raise RuntimeError(
+            "Unable to connect to the configured ASRT database. Verify DATABASE_URL and database health."
+        ) from exc
 
     async with AsyncSessionLocal() as session:
         await ensure_structural_seed(session)
@@ -39,24 +61,28 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="ASRT Platform API",
-    version="0.1.0",
+    version="0.2.0",
     description=(
         "REST API powering the ASRT Sim Racing Platform, Owner Control Centre, "
         "Driver & Sim Shepherds directories, Racing Operations, ASRT Pit Stop, "
         "and future ARC Discord Bot / AI service integrations."
     ),
-    docs_url="/api/docs",
-    redoc_url="/api/redoc",
-    openapi_url="/api/openapi.json",
+    docs_url="/api/docs" if not settings.is_production else None,
+    redoc_url="/api/redoc" if not settings.is_production else None,
+    openapi_url="/api/openapi.json" if not settings.is_production else None,
     lifespan=lifespan,
 )
 
+# Middleware stack (outermost executes first)
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(RequestSizeLimitMiddleware)
+app.add_middleware(RateLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
 )
 
 
@@ -76,7 +102,6 @@ app.include_router(api_router, prefix="/api/v1")
 async def root():
     return {
         "name": "ASRT Platform API",
-        "version": "0.1.0",
-        "docs": "/api/docs",
+        "version": "0.2.0",
         "health": "/api/v1/health",
     }
