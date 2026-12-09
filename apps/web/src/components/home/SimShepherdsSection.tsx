@@ -76,12 +76,12 @@ export function SimShepherdsSection({
         >
           <SectionHeader
             sector={sectorLabel}
-            eyebrow={c.eyebrow || "COMPETITIVE DIVISION"}
+            eyebrow={c.eyebrow || "ASRT'S OFFICIAL COMPETITIVE DIVISION"}
             heading={c.heading || "SIM SHEPHERDS"}
             description={c.description}
             action={
               <MotorsportButton href={c.cta?.href || "/sim-shepherds"} variant="secondary">
-                <span>{c.cta?.label || "Explore Sim Shepherds"}</span>
+                <span>Know More About Sim Shepherds</span>
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
               </MotorsportButton>
             }
@@ -183,7 +183,7 @@ export function SimShepherdsSection({
                     {matchingDrivers.slice(0, 4).map((driver) => (
                       <Link
                         key={driver.id}
-                        href={`/drivers?slug=${driver.slug}`}
+                        href={`/drivers/${driver.slug}`}
                         className="group flex items-center justify-between border border-white/[0.08] bg-black/45 p-4 transition-colors hover:border-asrt-accent/60"
                       >
                         <div>

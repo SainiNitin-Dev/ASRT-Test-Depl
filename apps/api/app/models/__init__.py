@@ -23,7 +23,12 @@ from app.models.drivers import (
     TeamMembershipRequest,
 )
 from app.models.email_system import EmailCampaign, EmailDeliveryLog, EmailSenderConfig
-from app.models.integrations import WebhookDelivery, WebhookEndpoint
+from app.models.integrations import (
+    DiscordIntegrationState,
+    DiscordRoleMapping,
+    WebhookDelivery,
+    WebhookEndpoint,
+)
 from app.models.marketplace import (
     AffiliateClickEvent,
     AffiliateCommissionReport,
@@ -80,6 +85,8 @@ __all__ = [
     "PitStopDeal",
     "WebhookEndpoint",
     "WebhookDelivery",
+    "DiscordRoleMapping",
+    "DiscordIntegrationState",
     "Friendship",
     "DriverBlock",
     "Conversation",

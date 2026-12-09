@@ -4,6 +4,7 @@ import React from "react";
 import { motion } from "framer-motion";
 import { ArrowRight, ArrowUpRight, Image as ImageIcon, MessageSquare, ShieldCheck } from "lucide-react";
 
+import { DiscordLogo } from "@/components/ui/BrandLogos";
 import { MotorsportButton } from "@/components/ui/MotorsportButton";
 import { sectionReveal } from "@/lib/motion";
 import type { BrandSettings, PageSection } from "@/types/platform";
@@ -83,7 +84,8 @@ export function CommunityInvitationSection({
                   external
                   variant="primary"
                 >
-                  <span>{c.primary_cta?.label || "Join Our Discord"}</span>
+                  <DiscordLogo className="h-4 w-4" />
+                  <span>{c.primary_cta?.label || "Join ASRT Discord"}</span>
                   <ArrowUpRight className="h-4 w-4" />
                 </MotorsportButton>
               ) : (

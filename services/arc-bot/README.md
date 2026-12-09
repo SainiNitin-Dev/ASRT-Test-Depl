@@ -1,16 +1,9 @@
-# ARC Discord Bot Service (Future Milestone)
+# ASRT ARC Discord Bot (Independent Companion Service)
 
-This directory is reserved for the independent **ARC Discord Bot** service.
+This standalone service connects the official ASRT Discord server to the ASRT backend using official `discord.py` gateway events (`on_member_join`, `on_member_remove`, `on_member_update`) and a scoped `drivers:verify` service token from `/admin`.
 
-## Architectural Boundary
-- ARC runs as its own standalone service and process.
-- The ASRT website (`apps/web`) and backend API (`apps/api`) **never require ARC to be online**.
-- ARC communicates with `apps/api` exclusively through:
-  - Scoped service API tokens (`Authorization: Bearer <token>` backed by `api_service_tokens`).
-  - Signed outbound webhooks (`webhook_endpoints` + HMAC-SHA256 verification).
+- **Zero Mandatory Recurring Cost:** Runs locally or as a lightweight Docker/systemd process on the Oracle Always Free server.
+- **Website Independence:** The ASRT public website and backend continue functioning normally even when this bot is stopped or offline.
+- **Fail-Closed Verification:** Leaving the Discord server triggers immediate State C access revocation on the ASRT backend.
 
-## Planned Integration Endpoints (Foundation Already Modeled)
-- Driver Discord linking & role sync (`/api/v1/integrations/arc/...`)
-- Community announcements & racing event notifications
-- Partner/Sponsor showcase publishing
-- AI-assisted moderation & profile drafting hooks
+See [docs/DISCORD_INTEGRATION_SETUP.md](../../docs/DISCORD_INTEGRATION_SETUP.md) for full Owner setup instructions.

@@ -20,7 +20,77 @@ from app.models.cms import (
     SitePage,
 )
 from app.models.email_system import EmailSenderConfig
+from app.models.integrations import DiscordIntegrationState, DiscordRoleMapping
 from app.models.users import User
+
+CANONICAL_ASRT_DISCORD_INVITE = "https://discord.gg/PqNvPMYnZ"
+
+DEFAULT_DISCORD_ROLE_MAPPINGS = [
+    {
+        "role_key": "asrt_member",
+        "display_name": "ASRT Member",
+        "assignment_mode": "automatic",
+        "auto_assign_on_verify": True,
+        "description": "Approved automatic role assigned once ASRT Discord server membership is verified.",
+        "sort_order": 1,
+    },
+    {
+        "role_key": "driver",
+        "display_name": "Driver",
+        "assignment_mode": "automatic",
+        "auto_assign_on_verify": True,
+        "description": "Approved automatic role for Steam-verified ASRT drivers who join the official Discord server.",
+        "sort_order": 2,
+    },
+    {
+        "role_key": "sim_shepherd",
+        "display_name": "Sim Shepherd",
+        "assignment_mode": "approval_required",
+        "auto_assign_on_verify": False,
+        "description": "Competitive division role — granted only after explicit Owner/Team Principal approval.",
+        "sort_order": 3,
+    },
+    {
+        "role_key": "partner",
+        "display_name": "Partner",
+        "assignment_mode": "approval_required",
+        "auto_assign_on_verify": False,
+        "description": "Official ASRT business partner role — requires Owner approval.",
+        "sort_order": 4,
+    },
+    {
+        "role_key": "collaborator",
+        "display_name": "Collaborator",
+        "assignment_mode": "approval_required",
+        "auto_assign_on_verify": False,
+        "description": "Approved community creator/collaborator role — requires Owner approval.",
+        "sort_order": 5,
+    },
+    {
+        "role_key": "sponsor",
+        "display_name": "Sponsor",
+        "assignment_mode": "approval_required",
+        "auto_assign_on_verify": False,
+        "description": "Official sponsor representative role — requires Owner approval.",
+        "sort_order": 6,
+    },
+    {
+        "role_key": "moderator",
+        "display_name": "Moderator",
+        "assignment_mode": "staff_only",
+        "auto_assign_on_verify": False,
+        "description": "Staff-only moderation role — NEVER eligible for automatic assignment.",
+        "sort_order": 7,
+    },
+    {
+        "role_key": "administrator",
+        "display_name": "Administrator",
+        "assignment_mode": "staff_only",
+        "auto_assign_on_verify": False,
+        "description": "Staff-only administrative role — NEVER eligible for automatic assignment.",
+        "sort_order": 8,
+    },
+]
 
 DEFAULT_HEADER_NAV = [
     {"label": "Home", "href": "/", "sort_order": 1},
@@ -150,6 +220,12 @@ DEFAULT_HOME_SECTIONS = [
                     "name": "iRacing",
                     "discipline": "Special Events & Road Championships",
                     "summary": "Global split competition across premier endurance classics and seasonal leagues.",
+                },
+                {
+                    "key": "ac",
+                    "name": "Original Assetto Corsa",
+                    "discipline": "Track Days, Open Wheel & No Hesi Community",
+                    "summary": "Versatile physics platform covering historic GT, open-wheel leagues, and No Hesi community drives.",
                 },
             ],
             "cta": {"label": "Explore Sim Shepherds", "href": "/sim-shepherds"},
@@ -330,13 +406,18 @@ async def ensure_structural_seed(db: AsyncSession) -> None:
         brand = BrandSettings(
             singleton_key="primary",
             organization_name="ASRT",
-            full_name="ASRT Sim Racing Organisation",
-            tagline="Bringing Indian and international sim racers together.",
+            full_name="ASRT Driver Network",
+            tagline="International sim-racing driver network uniting Indian and global racers.",
             logo_url="",
-            discord_invite_url="",
-            copyright_text="ASRT Platform. All logos, media & styling configurable via Owner Control Centre.",
+            discord_invite_url=CANONICAL_ASRT_DISCORD_INVITE,
+            copyright_text="ASRT.co Driver Network. All logos, media & styling configurable via Owner Control Centre.",
             social_links_json=[
-                {"platform": "Discord", "label": "ASRT Discord", "url": "", "is_configured": False},
+                {
+                    "platform": "Discord",
+                    "label": "ASRT Discord",
+                    "url": CANONICAL_ASRT_DISCORD_INVITE,
+                    "is_configured": True,
+                },
                 {"platform": "Instagram", "label": "Instagram", "url": "", "is_configured": False},
                 {"platform": "YouTube", "label": "YouTube", "url": "", "is_configured": False},
                 {"platform": "X", "label": "X / Twitter", "url": "", "is_configured": False},
@@ -347,6 +428,19 @@ async def ensure_structural_seed(db: AsyncSession) -> None:
             },
         )
         db.add(brand)
+    else:
+        # Non-destructively set the canonical user-provided ASRT Discord invite when unset
+        if not (brand.discord_invite_url or "").strip():
+            brand.discord_invite_url = CANONICAL_ASRT_DISCORD_INVITE
+            updated_socials = []
+            for s in list(brand.social_links_json or []):
+                if str(s.get("platform", "")).lower() == "discord" and not (s.get("url") or "").strip():
+                    updated_socials.append(
+                        {**s, "url": CANONICAL_ASRT_DISCORD_INVITE, "is_configured": True}
+                    )
+                else:
+                    updated_socials.append(s)
+            brand.social_links_json = updated_socials
 
     # 2. Header Navigation
     nav_result = await db.execute(select(NavigationItem).limit(1))
@@ -437,6 +531,12 @@ async def ensure_structural_seed(db: AsyncSession) -> None:
                     merged["cta"] = section_def["content_json"]["cta"]
                     merged["categories"] = section_def["content_json"]["categories"]
                     changed = True
+            # Ensure Sim Shepherds section includes all 4 official simulators (ACC, LMU, iRacing, Original AC)
+            if section_def["section_key"] == "sim_shepherds":
+                existing_sim_keys = {str(s.get("key", "")).lower() for s in (merged.get("simulators") or [])}
+                if "ac" not in existing_sim_keys:
+                    merged["simulators"] = section_def["content_json"]["simulators"]
+                    changed = True
             if changed:
                 sec.content_json = merged
 
@@ -463,6 +563,37 @@ async def ensure_structural_seed(db: AsyncSession) -> None:
         ).scalar_one_or_none()
         if existing_sender is None:
             db.add(EmailSenderConfig(**sdef))
+
+    # 3c. Seed centrally managed Discord Role Mappings & Integration State
+    for rdef in DEFAULT_DISCORD_ROLE_MAPPINGS:
+        existing_role = (
+            await db.execute(
+                select(DiscordRoleMapping).where(DiscordRoleMapping.role_key == rdef["role_key"])
+            )
+        ).scalar_one_or_none()
+        if existing_role is None:
+            db.add(DiscordRoleMapping(**rdef))
+
+    existing_disc_state = (
+        await db.execute(
+            select(DiscordIntegrationState).where(
+                DiscordIntegrationState.singleton_key == "primary"
+            )
+        )
+    ).scalar_one_or_none()
+    if existing_disc_state is None:
+        cfg_now = get_settings()
+        db.add(
+            DiscordIntegrationState(
+                singleton_key="primary",
+                guild_id=cfg_now.discord_guild_id.strip(),
+                status=(
+                    "unconfigured"
+                    if not (cfg_now.discord_bot_token and cfg_now.discord_guild_id)
+                    else "degraded"
+                ),
+            )
+        )
 
     # 4. Optional Owner Bootstrap (ONLY if explicitly configured in environment)
     settings = get_settings()

@@ -2,24 +2,43 @@
 
 import Link from "next/link";
 import React, { useEffect, useState } from "react";
-import { ArrowRight, BadgeCheck, Shield, User, Users } from "lucide-react";
+import {
+  ArrowRight,
+  BadgeCheck,
+  Compass,
+  ExternalLink,
+  Flag,
+  Gauge,
+  Shield,
+  Target,
+  User,
+  Users,
+} from "lucide-react";
 
+import { usePlatformSession } from "@/components/layout/OwnerPreviewContext";
+import { DiscordLogo } from "@/components/ui/BrandLogos";
 import { PUBLIC_API_BASE } from "@/lib/api";
 import { resolveApiMediaUrl } from "@/lib/driver-api";
 import type { DriverCard } from "@/types/platform";
 
 const SIM_FILTERS = [
-  { key: "all", label: "All Simulators" },
-  { key: "acc", label: "ACC" },
+  { key: "all", label: "All 4 Simulators" },
+  { key: "acc", label: "Assetto Corsa Competizione" },
   { key: "lmu", label: "Le Mans Ultimate" },
   { key: "iracing", label: "iRacing" },
-  { key: "ac", label: "Assetto Corsa" },
+  { key: "ac", label: "Original Assetto Corsa" },
 ];
 
 export function SimShepherdsClient() {
+  const { realSession } = usePlatformSession();
   const [drivers, setDrivers] = useState<DriverCard[]>([]);
   const [sim, setSim] = useState("all");
   const [loading, setLoading] = useState(true);
+
+  const discordInviteUrl = realSession?.discord_invite_url?.trim() || "";
+  const hasDiscordInvite = /^https:\/\/(discord\.gg|discord\.com\/invite|discordapp\.com\/invite)\//i.test(
+    discordInviteUrl
+  );
 
   useEffect(() => {
     let active = true;
@@ -43,44 +62,117 @@ export function SimShepherdsClient() {
 
   return (
     <div className="min-h-screen bg-asrt-bg">
-      <section className="relative border-b border-white/[0.08] py-16 lg:py-20">
+      {/* Authoritative Motorsport Division Hero */}
+      <section className="relative border-b border-white/[0.08] py-16 lg:py-22">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 bg-telemetry-grid opacity-25"
         />
         <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="mb-4 inline-flex items-center gap-3 font-mono text-xs uppercase tracking-[0.22em] text-asrt-muted">
-            <span className="text-asrt-accent">SEC 02</span>
-            <span className="h-px w-6 bg-white/15" />
-            <span>COMPETITIVE MOTORSPORT DIVISION</span>
+          <div className="mb-4 inline-flex items-center gap-3 border border-asrt-accent/35 bg-asrt-accent/10 px-3 py-1.5 font-mono text-xs uppercase tracking-[0.2em] text-asrt-accent">
+            <Flag className="h-3.5 w-3.5" />
+            <span>ASRT&apos;s Official Competitive Division</span>
           </div>
-          <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+
+          <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
             <div>
-              <h1 className="font-display text-5xl font-extrabold uppercase leading-[0.94] text-white sm:text-6xl">
+              <h1 className="font-display text-5xl font-extrabold uppercase leading-[0.94] text-white sm:text-7xl">
                 Sim Shepherds
               </h1>
-              <p className="mt-4 max-w-2xl text-base leading-relaxed text-asrt-muted">
-                ASRT&apos;s official competitive division uniting Indian and international endurance
-                and sprint specialists across ACC, Le Mans Ultimate, and iRacing.
+              <p className="mt-4 max-w-3xl text-base leading-relaxed text-asrt-muted sm:text-lg">
+                Sim Shepherds is <strong className="text-white">ASRT&apos;s Official Competitive Division</strong>{" "}
+                — the structured racing wing of the ASRT.co Driver Network built for endurance
+                engineering, clean wheel-to-wheel stewarding standards, and international
+                multi-simulator competition.
               </p>
             </div>
-            <Link
-              href="/drivers/portal"
-              className="asrt-panel-chamfer inline-flex items-center gap-2 bg-asrt-accent px-5 py-3 font-mono text-xs font-semibold uppercase tracking-wider text-white hover:bg-asrt-accentHover"
-            >
-              <span>Apply via Driver Portal</span>
-              <ArrowRight className="h-4 w-4" />
-            </Link>
+
+            <div className="flex flex-wrap gap-3">
+              <Link
+                href="/drivers/portal"
+                className="asrt-panel-chamfer inline-flex items-center gap-2 bg-asrt-accent px-5 py-3 font-mono text-xs font-semibold uppercase tracking-wider text-white hover:bg-asrt-accentHover"
+              >
+                <span>Apply via Driver Portal</span>
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+              {hasDiscordInvite && (
+                <a
+                  href={discordInviteUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 border border-[#5865F2]/60 bg-[#5865F2]/20 px-4 py-3 font-mono text-xs font-semibold uppercase tracking-wider text-white hover:bg-[#5865F2]/40"
+                >
+                  <DiscordLogo className="h-4 w-4" />
+                  <span>Join ASRT Discord</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              )}
+            </div>
+          </div>
+
+          {/* Competitive Identity, Activities & Network Relationship */}
+          <div className="mt-12 grid gap-5 md:grid-cols-3">
+            <div className="asrt-panel p-6">
+              <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.18em] text-asrt-accent">
+                <Target className="h-4 w-4" />
+                <span>Purpose &amp; Identity</span>
+              </div>
+              <h2 className="mt-2 font-display text-2xl font-bold uppercase text-white">
+                Disciplined Motorsport Standards
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-asrt-muted">
+                Sim Shepherds represents ASRT on track across endurance classics and seasonal
+                championships, prioritising consistent stint pace, racecraft etiquette, and
+                transparent team coordination over hype.
+              </p>
+            </div>
+
+            <div className="asrt-panel p-6">
+              <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.18em] text-asrt-accent">
+                <Gauge className="h-4 w-4" />
+                <span>Activities &amp; Four Simulators</span>
+              </div>
+              <h2 className="mt-2 font-display text-2xl font-bold uppercase text-white">
+                Multi-Simulator Operations
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-asrt-muted">
+                Structured practice briefings, shared telemetry review, and endurance team entries
+                across <strong>Assetto Corsa Competizione</strong>, <strong>Le Mans Ultimate</strong>,{" "}
+                <strong>iRacing</strong>, and <strong>Original Assetto Corsa</strong> (including
+                organised community sessions).
+              </p>
+            </div>
+
+            <div className="asrt-panel p-6">
+              <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.18em] text-asrt-accent">
+                <Compass className="h-4 w-4" />
+                <span>Pathway In ASRT Driver Network</span>
+              </div>
+              <h2 className="mt-2 font-display text-2xl font-bold uppercase text-white">
+                Connected To Verified Drivers
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-asrt-muted">
+                Every Sim Shepherds driver begins as a verified member of the ASRT.co Driver Network
+                (Steam OpenID + official ASRT Discord server). Team seats and the Discord Sim
+                Shepherd role are granted strictly after Owner/Team review.
+              </p>
+            </div>
           </div>
         </div>
       </section>
 
+      {/* Live Approved Team Roster Across All 4 Official Simulators */}
       <section className="py-14 lg:py-16">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-6">
-            <h2 className="font-display text-3xl font-bold uppercase text-white">
-              Approved Team Roster ({drivers.length})
-            </h2>
+            <div>
+              <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-asrt-accent">
+                Verified Competitive Lineup
+              </p>
+              <h2 className="mt-1 font-display text-3xl font-bold uppercase text-white">
+                Approved Team Roster ({drivers.length})
+              </h2>
+            </div>
             <div className="flex flex-wrap gap-1.5">
               {SIM_FILTERS.map((f) => (
                 <button
@@ -127,7 +219,7 @@ export function SimShepherdsClient() {
                         )}
                         <div>
                           <span className="font-mono text-[10px] uppercase tracking-wider text-asrt-accent">
-                            {d.sim_shepherd_role || "Team Driver"}
+                            {d.sim_shepherd_role || "Sim Shepherds Driver"}
                           </span>
                           <h3 className="font-display text-2xl font-bold uppercase text-white group-hover:text-asrt-accent">
                             {d.racing_name}
@@ -169,7 +261,7 @@ export function SimShepherdsClient() {
             <div className="asrt-panel mt-10 p-10 text-center">
               <Users className="mx-auto h-10 w-10 text-asrt-accent/70" />
               <h3 className="mt-4 font-display text-3xl font-bold uppercase text-white">
-                Sim Shepherds Roster Launching Soon
+                Sim Shepherds Roster Onboarding Open
               </h3>
               <p className="mx-auto mt-3 max-w-xl text-sm text-asrt-muted">
                 ASRT never invents team drivers or racing history. Approved Sim Shepherds drivers

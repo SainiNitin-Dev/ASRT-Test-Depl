@@ -703,6 +703,22 @@ async def unlink_discord_account(
     return {"status": "unlinked", "message": "Discord account details removed from your profile."}
 
 
+@router.post("/connected-accounts/discord/verify-membership")
+async def driver_verify_own_discord_membership(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Allows a Steam-authenticated driver who linked Discord OAuth and joined the official
+    ASRT Discord server to request live membership verification via the official ASRT Discord bot.
+    Fails closed honestly if bot credentials are unconfigured or the user is not in the server.
+    """
+    from app.services.discord_bot import verify_driver_membership_and_sync_roles
+
+    driver = await _get_driver_for_user(user, db)
+    return await verify_driver_membership_and_sync_roles(db, driver)
+
+
 @router.post("/team-requests", response_model=TeamMembershipRequestOut, status_code=status.HTTP_201_CREATED)
 async def submit_team_membership_request(
     payload: TeamMembershipRequestCreate,

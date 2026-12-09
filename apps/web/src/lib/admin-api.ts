@@ -548,4 +548,64 @@ export const adminApi = {
       method: "POST",
       body: JSON.stringify({ name, target_url, subscribed_events }),
     }),
+
+  // Official ASRT Discord Bot, Invite Validation & Role Mappings
+  getDiscordIntegrationStatus: () =>
+    adminRequest<{
+      application_id_configured: boolean;
+      oauth_configured: boolean;
+      bot_token_configured: boolean;
+      guild_id_configured: boolean;
+      guild_id: string;
+      bot_ready_for_live_verification: boolean;
+      canonical_invite_url: string;
+      state: {
+        status: string;
+        guild_name: string;
+        bot_username: string;
+        bot_top_role_position: number;
+        last_verified_at: string | null;
+        last_sync_at: string | null;
+        last_error: string;
+        consecutive_failures: number;
+      };
+      role_mappings: {
+        id: string;
+        role_key: string;
+        display_name: string;
+        discord_role_id: string;
+        assignment_mode: "automatic" | "approval_required" | "staff_only";
+        auto_assign_on_verify: boolean;
+        description: string;
+        is_active: boolean;
+      }[];
+    }>("/integrations/admin/discord/status"),
+  testDiscordConnection: () =>
+    adminRequest<Record<string, unknown>>("/integrations/admin/discord/test-connection", {
+      method: "POST",
+    }),
+  checkDiscordInvite: (invite_url?: string) =>
+    adminRequest<{
+      url: string;
+      format_valid: boolean;
+      reachable: boolean;
+      valid: boolean;
+      guild_name: string | null;
+      expires_at: string | null;
+      expiry_status: string;
+      message: string;
+    }>("/integrations/admin/discord/check-invite", {
+      method: "POST",
+      body: JSON.stringify({ invite_url: invite_url || "" }),
+    }),
+  updateDiscordRoleMapping: (roleId: string, payload: Record<string, unknown>) =>
+    adminRequest<Record<string, unknown>>(`/integrations/admin/discord/roles/${roleId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  resyncAllDiscordMembers: () =>
+    adminRequest<{ processed: number; results: Record<string, unknown>[] }>(
+      "/integrations/admin/discord/resync-all",
+      { method: "POST" }
+    ),
 };

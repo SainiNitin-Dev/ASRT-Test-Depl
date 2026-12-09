@@ -306,7 +306,8 @@ def test_clean_alembic_migration_all_25_tables_and_isolated_backup_restore(tmp_p
             "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name != 'alembic_version';"
         ).fetchall()
     }
-    assert len(tables) == 45, f"Expected 45 tables, found {len(tables)}: {sorted(tables)}"
+    assert len(tables) == 47, f"Expected 47 tables, found {len(tables)}: {sorted(tables)}"
+    assert {"discord_role_mappings", "discord_integration_state"}.issubset(tables)
 
     # Insert test marker row & dump SQL backup
     now_iso = datetime.now(timezone.utc).isoformat()

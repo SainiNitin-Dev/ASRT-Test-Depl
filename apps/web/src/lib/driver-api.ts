@@ -489,6 +489,15 @@ export const driverApi = {
     apiRequest<{ status: string }>("/driver/connected-accounts/discord/unlink", {
       method: "POST",
     }),
+  verifyOwnDiscordMembership: () =>
+    apiRequest<{
+      status: string;
+      is_server_member: boolean;
+      roles_assigned: string[];
+      message: string;
+    }>("/driver/connected-accounts/discord/verify-membership", {
+      method: "POST",
+    }),
   submitTeamRequest: (payload: {
     team_name: string;
     requested_simulators: string[];

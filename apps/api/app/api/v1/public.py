@@ -11,10 +11,12 @@ from sqlalchemy.orm import selectinload
 
 from app.core.access_policy import (
     AccessContext,
+    _is_discord_membership_fresh,
     get_access_context,
     require_pit_shop_access,
     require_verified_member_access,
 )
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import get_optional_current_user
 from app.models.cms import BrandSettings, NavigationItem, SitePage
@@ -254,6 +256,22 @@ async def get_homepage_payload(
         pit_stop_deals_list = []
 
     # Real Verified Database Counts (NEVER fabricated)
+    settings_now = get_settings()
+    cand_members = (
+        await db.execute(
+            select(DriverProfile).where(
+                DriverProfile.steam_verified_at.is_not(None),
+                DriverProfile.discord_server_member_verified.is_(True),
+            )
+        )
+    ).scalars().all()
+    verified_active_members_count = sum(
+        1
+        for drv in cand_members
+        if _is_discord_membership_fresh(
+            drv, settings_now.discord_membership_verification_ttl_hours
+        )[0]
+    )
     pub_drivers_count = (
         await db.execute(
             select(func.count(DriverProfile.id)).where(DriverProfile.is_public.is_(True))
@@ -362,6 +380,7 @@ async def get_homepage_payload(
         recent_verified_results=recent_results,
         featured_pit_stop_deals=[_deal_to_card(d) for d in pit_stop_deals_list],
         verified_stats=VerifiedPlatformStatsOut(
+            verified_active_members=verified_active_members_count,
             published_drivers=pub_drivers_count,
             published_sim_shepherds=sim_shepherds_count,
             active_events=active_events_count,

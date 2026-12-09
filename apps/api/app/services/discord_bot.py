@@ -1,0 +1,436 @@
+"""
+Official ASRT Discord Bot & Guild Verification Service (Discord API v10).
+
+Strict security & reliability guarantees:
+- Uses ONLY official Discord Bot REST API (Authorization: Bot <DISCORD_BOT_TOKEN>) — zero scraping, zero self-bots.
+- Never grants owner, administrator, moderator, or steward roles automatically (hard-blocked by key AND Discord permission bits).
+- Respects Discord role hierarchy (bot_top_role_position > target role position).
+- Prevents duplicate role assignments (skips roles already held by the guild member).
+- Fails closed whenever membership cannot be verified, user left the server (404), or Discord API is unavailable.
+- Never treats clicking an invite URL or completing Discord OAuth as proof of guild membership.
+"""
+
+from datetime import datetime, timezone
+import re
+from typing import Any
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import get_settings
+from app.models.drivers import DriverProfile
+from app.models.integrations import DiscordIntegrationState, DiscordRoleMapping
+
+DISCORD_API_BASE = "https://discord.com/api/v10"
+INVITE_CODE_RE = re.compile(
+    r"^https://(?:discord\.gg|discord\.com/invite|discordapp\.com/invite)/([A-Za-z0-9-]+)$",
+    re.IGNORECASE,
+)
+SNOWFLAKE_RE = re.compile(r"^\d{17,20}$")
+
+# Hard-blocked privileged role keys that may NEVER be assigned automatically
+PRIVILEGED_ROLE_KEYS = frozenset({"owner", "admin", "administrator", "moderator", "steward", "staff"})
+
+# Discord permission bits that indicate privileged/staff authority (NEVER auto-assignable!)
+# KICK_MEMBERS (0x2) | BAN_MEMBERS (0x4) | ADMINISTRATOR (0x8) | MANAGE_CHANNELS (0x10)
+# MANAGE_GUILD (0x20) | MANAGE_ROLES (0x10000000) | MODERATE_MEMBERS (0x10000000000)
+DANGEROUS_DISCORD_PERMISSION_BITS = 0x2 | 0x4 | 0x8 | 0x10 | 0x20 | 0x10000000 | 0x10000000000
+
+
+def extract_discord_invite_code(invite_url: str) -> str | None:
+    match = INVITE_CODE_RE.match((invite_url or "").strip())
+    return match.group(1) if match else None
+
+
+def is_privileged_role_key(role_key: str) -> bool:
+    return (role_key or "").strip().lower() in PRIVILEGED_ROLE_KEYS
+
+
+def has_dangerous_discord_permissions(permissions_str: str | int | None) -> bool:
+    try:
+        bits = int(permissions_str or 0)
+    except (ValueError, TypeError):
+        return True  # fail closed on unparseable permissions
+    return bool(bits & DANGEROUS_DISCORD_PERMISSION_BITS)
+
+
+async def get_or_create_integration_state(db: AsyncSession) -> DiscordIntegrationState:
+    state = (
+        await db.execute(
+            select(DiscordIntegrationState).where(
+                DiscordIntegrationState.singleton_key == "primary"
+            )
+        )
+    ).scalar_one_or_none()
+    if state is None:
+        settings = get_settings()
+        state = DiscordIntegrationState(
+            singleton_key="primary",
+            guild_id=settings.discord_guild_id.strip(),
+            status="unconfigured" if not (settings.discord_bot_token and settings.discord_guild_id) else "degraded",
+        )
+        db.add(state)
+        await db.flush()
+    return state
+
+
+async def check_discord_invite_status(
+    invite_url: str,
+    *,
+    client: httpx.AsyncClient | None = None,
+) -> dict[str, Any]:
+    """
+    Validates invite URL format and checks official Discord Invite API metadata.
+    Never claims an invite is permanent or unlimited unless Discord explicitly returns expires_at=None.
+    """
+    trimmed = (invite_url or "").strip()
+    code = extract_discord_invite_code(trimmed)
+    if not code:
+        return {
+            "url": trimmed,
+            "format_valid": False,
+            "reachable": False,
+            "valid": False,
+            "guild_name": None,
+            "guild_id": None,
+            "expires_at": None,
+            "expiry_status": "invalid_format",
+            "message": "Invite URL must use https://discord.gg/<code> or https://discord.com/invite/<code>.",
+        }
+
+    own_client = client is None
+    http = client or httpx.AsyncClient(timeout=8.0)
+    try:
+        res = await http.get(f"{DISCORD_API_BASE}/invites/{code}?with_counts=true")
+        if res.status_code == 200:
+            data = res.json()
+            guild = data.get("guild") or {}
+            expires_at = data.get("expires_at")
+            expiry_status = (
+                "no_expiration_reported" if expires_at is None else f"expires_at:{expires_at}"
+            )
+            return {
+                "url": trimmed,
+                "code": code,
+                "format_valid": True,
+                "reachable": True,
+                "valid": True,
+                "guild_name": guild.get("name"),
+                "guild_id": guild.get("id"),
+                "approximate_member_count": data.get("approximate_member_count"),
+                "expires_at": expires_at,
+                "expiry_status": expiry_status,
+                "message": (
+                    f"Valid Discord invite for '{guild.get('name', 'Unknown Server')}'. "
+                    + (
+                        "Discord did not report an expiration timestamp (verify max_uses inside Server Settings -> Invites)."
+                        if expires_at is None
+                        else f"Invite expires at {expires_at}."
+                    )
+                ),
+            }
+        if res.status_code == 404:
+            return {
+                "url": trimmed,
+                "code": code,
+                "format_valid": True,
+                "reachable": True,
+                "valid": False,
+                "guild_name": None,
+                "guild_id": None,
+                "expires_at": None,
+                "expiry_status": "expired_or_revoked",
+                "message": "Discord reported this invite code does not exist, has expired, or was revoked.",
+            }
+        return {
+            "url": trimmed,
+            "code": code,
+            "format_valid": True,
+            "reachable": False,
+            "valid": False,
+            "guild_name": None,
+            "guild_id": None,
+            "expires_at": None,
+            "expiry_status": f"http_{res.status_code}",
+            "message": f"Discord Invite API returned HTTP {res.status_code}; cannot confirm invite permanence.",
+        }
+    except httpx.HTTPError as exc:
+        return {
+            "url": trimmed,
+            "code": code,
+            "format_valid": True,
+            "reachable": False,
+            "valid": False,
+            "guild_name": None,
+            "guild_id": None,
+            "expires_at": None,
+            "expiry_status": "network_unavailable",
+            "message": f"Could not reach Discord API ({type(exc).__name__}); invite settings unverified.",
+        }
+    finally:
+        if own_client:
+            await http.aclose()
+
+
+async def verify_guild_and_bot_health(
+    db: AsyncSession,
+    *,
+    client: httpx.AsyncClient | None = None,
+) -> dict[str, Any]:
+    """
+    Verifies official Discord bot credentials, configured Guild ID, bot user identity,
+    and highest bot role position for role-hierarchy enforcement.
+    """
+    settings = get_settings()
+    state = await get_or_create_integration_state(db)
+    token = settings.discord_bot_token.strip()
+    guild_id = settings.discord_guild_id.strip()
+    now = datetime.now(timezone.utc)
+
+    if not token or not guild_id:
+        state.guild_id = guild_id
+        state.status = "unconfigured"
+        state.last_error = (
+            "DISCORD_BOT_TOKEN and DISCORD_GUILD_ID must both be configured in server environment variables."
+        )
+        await db.commit()
+        return {
+            "configured": False,
+            "status": "unconfigured",
+            "guild_id": guild_id,
+            "message": state.last_error,
+        }
+
+    headers = {"Authorization": f"Bot {token}"}
+    own_client = client is None
+    http = client or httpx.AsyncClient(timeout=10.0)
+    try:
+        me_res = await http.get(f"{DISCORD_API_BASE}/users/@me", headers=headers)
+        if me_res.status_code != 200:
+            raise RuntimeError(f"Discord bot token authentication failed (HTTP {me_res.status_code}).")
+        me_data = me_res.json()
+        bot_uid = str(me_data.get("id", ""))
+        bot_uname = str(me_data.get("username", ""))
+
+        guild_res = await http.get(f"{DISCORD_API_BASE}/guilds/{guild_id}", headers=headers)
+        if guild_res.status_code != 200:
+            raise RuntimeError(
+                f"Configured Guild ID {guild_id} not accessible by bot (HTTP {guild_res.status_code})."
+            )
+        guild_data = guild_res.json()
+        roles_list = guild_data.get("roles") or []
+        role_pos_map = {str(r.get("id")): int(r.get("position", 0)) for r in roles_list}
+
+        bot_top_pos = 0
+        bot_mem_res = await http.get(
+            f"{DISCORD_API_BASE}/guilds/{guild_id}/members/{bot_uid}", headers=headers
+        )
+        if bot_mem_res.status_code == 200:
+            bot_roles = bot_mem_res.json().get("roles") or []
+            bot_top_pos = max((role_pos_map.get(str(rid), 0) for rid in bot_roles), default=0)
+
+        state.guild_id = guild_id
+        state.guild_name = str(guild_data.get("name", ""))
+        state.bot_user_id = bot_uid
+        state.bot_username = bot_uname
+        state.bot_top_role_position = bot_top_pos
+        state.status = "healthy"
+        state.last_verified_at = now
+        state.last_error = ""
+        state.consecutive_failures = 0
+        await db.commit()
+
+        return {
+            "configured": True,
+            "status": "healthy",
+            "guild_id": guild_id,
+            "guild_name": state.guild_name,
+            "bot_user_id": bot_uid,
+            "bot_username": bot_uname,
+            "bot_top_role_position": bot_top_pos,
+            "guild_roles_count": len(roles_list),
+            "verified_at": now.isoformat(),
+        }
+    except (httpx.HTTPError, RuntimeError) as exc:
+        state.guild_id = guild_id
+        state.status = "error"
+        state.last_error = str(exc)
+        state.consecutive_failures = (state.consecutive_failures or 0) + 1
+        await db.commit()
+        return {
+            "configured": True,
+            "status": "error",
+            "guild_id": guild_id,
+            "message": str(exc),
+        }
+    finally:
+        if own_client:
+            await http.aclose()
+
+
+async def verify_driver_membership_and_sync_roles(
+    db: AsyncSession,
+    driver: DriverProfile,
+    *,
+    client: httpx.AsyncClient | None = None,
+) -> dict[str, Any]:
+    """
+    Verifies a driver's actual membership in the configured ASRT Discord guild via official Bot API,
+    updates website membership state (failing closed on non-membership or API outage), and assigns
+    ONLY approved automatic non-privileged roles while respecting hierarchy and avoiding duplicates.
+    """
+    settings = get_settings()
+    state = await get_or_create_integration_state(db)
+    token = settings.discord_bot_token.strip()
+    guild_id = settings.discord_guild_id.strip()
+    now = datetime.now(timezone.utc)
+
+    if not driver.discord_user_id or not SNOWFLAKE_RE.match(driver.discord_user_id.strip()):
+        driver.discord_server_member_verified = False
+        driver.discord_server_verified_at = None
+        await db.commit()
+        return {
+            "status": "no_discord_linked",
+            "is_server_member": False,
+            "roles_assigned": [],
+            "roles_skipped": [],
+            "message": "Link a verified Discord account via OAuth before server membership can be checked.",
+        }
+
+    if not token or not guild_id:
+        return {
+            "status": "bot_unconfigured",
+            "is_server_member": bool(driver.discord_server_member_verified),
+            "roles_assigned": [],
+            "roles_skipped": [],
+            "message": (
+                "Official ASRT Discord bot credentials (DISCORD_BOT_TOKEN / DISCORD_GUILD_ID) "
+                "are not configured yet. Membership cannot be verified automatically until configured."
+            ),
+        }
+
+    headers = {"Authorization": f"Bot {token}"}
+    discord_uid = driver.discord_user_id.strip()
+    own_client = client is None
+    http = client or httpx.AsyncClient(timeout=10.0)
+    try:
+        mem_res = await http.get(
+            f"{DISCORD_API_BASE}/guilds/{guild_id}/members/{discord_uid}", headers=headers
+        )
+        if mem_res.status_code == 404:
+            # User is NOT in the ASRT Discord server -> fail closed & revoke immediately!
+            driver.discord_server_member_verified = False
+            driver.discord_server_verified_at = None
+            state.last_sync_at = now
+            state.status = "healthy"
+            state.last_error = ""
+            state.consecutive_failures = 0
+            await db.commit()
+            return {
+                "status": "not_in_server",
+                "is_server_member": False,
+                "roles_assigned": [],
+                "roles_skipped": [],
+                "message": "Discord account is not currently a member of the official ASRT Discord server.",
+            }
+        if mem_res.status_code != 200:
+            raise RuntimeError(
+                f"Discord member verification returned HTTP {mem_res.status_code}."
+            )
+
+        member_data = mem_res.json()
+        current_role_ids = {str(r) for r in (member_data.get("roles") or [])}
+
+        # Member confirmed in configured ASRT guild -> grant fresh State C timestamp
+        driver.discord_server_member_verified = True
+        driver.discord_server_verified_at = now
+
+        # Fetch guild roles to enforce role hierarchy & dangerous permission bit block
+        roles_by_id: dict[str, dict[str, Any]] = {}
+        roles_res = await http.get(f"{DISCORD_API_BASE}/guilds/{guild_id}/roles", headers=headers)
+        if roles_res.status_code == 200:
+            for r in roles_res.json():
+                roles_by_id[str(r.get("id"))] = r
+
+        mappings = (
+            await db.execute(
+                select(DiscordRoleMapping)
+                .where(
+                    DiscordRoleMapping.is_active.is_(True),
+                    DiscordRoleMapping.assignment_mode == "automatic",
+                    DiscordRoleMapping.auto_assign_on_verify.is_(True),
+                )
+                .order_by(DiscordRoleMapping.sort_order.asc())
+            )
+        ).scalars().all()
+
+        assigned: list[str] = []
+        skipped: list[dict[str, str]] = []
+        bot_top_pos = state.bot_top_role_position or 0
+
+        for m in mappings:
+            rid = (m.discord_role_id or "").strip()
+            if not rid or not SNOWFLAKE_RE.match(rid):
+                skipped.append({"role_key": m.role_key, "reason": "discord_role_id_unconfigured"})
+                continue
+            if is_privileged_role_key(m.role_key):
+                skipped.append({"role_key": m.role_key, "reason": "privileged_role_blocked"})
+                continue
+            if rid in current_role_ids:
+                skipped.append({"role_key": m.role_key, "reason": "already_assigned"})
+                continue
+            guild_role = roles_by_id.get(rid)
+            if guild_role is not None:
+                if has_dangerous_discord_permissions(guild_role.get("permissions")):
+                    skipped.append(
+                        {"role_key": m.role_key, "reason": "dangerous_discord_permissions_blocked"}
+                    )
+                    continue
+                role_pos = int(guild_role.get("position", 0))
+                if bot_top_pos > 0 and role_pos >= bot_top_pos:
+                    skipped.append({"role_key": m.role_key, "reason": "role_above_bot_hierarchy"})
+                    continue
+
+            put_res = await http.put(
+                f"{DISCORD_API_BASE}/guilds/{guild_id}/members/{discord_uid}/roles/{rid}",
+                headers={**headers, "X-Audit-Log-Reason": "ASRT verified member automatic role"},
+            )
+            if put_res.status_code in (200, 204):
+                assigned.append(m.role_key)
+                current_role_ids.add(rid)
+            else:
+                skipped.append(
+                    {"role_key": m.role_key, "reason": f"discord_api_http_{put_res.status_code}"}
+                )
+
+        state.last_sync_at = now
+        state.last_verified_at = now
+        state.status = "healthy"
+        state.last_error = ""
+        state.consecutive_failures = 0
+        await db.commit()
+        return {
+            "status": "verified",
+            "is_server_member": True,
+            "verified_at": now.isoformat(),
+            "roles_assigned": assigned,
+            "roles_skipped": skipped,
+            "message": "ASRT Discord server membership verified via official Discord Bot API.",
+        }
+    except (httpx.HTTPError, RuntimeError) as exc:
+        # Fail closed on outage: NEVER mark unverified user as verified when Discord API fails!
+        state.status = "degraded"
+        state.last_error = str(exc)
+        state.consecutive_failures = (state.consecutive_failures or 0) + 1
+        await db.commit()
+        return {
+            "status": "provider_error",
+            "is_server_member": False,
+            "roles_assigned": [],
+            "roles_skipped": [],
+            "message": f"Discord verification temporarily unavailable ({exc}). Failing closed for safety.",
+        }
+    finally:
+        if own_client:
+            await http.aclose()

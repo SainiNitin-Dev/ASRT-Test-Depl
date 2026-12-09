@@ -33,3 +33,43 @@ class WebhookDelivery(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     # queued | delivered | failed
     status: Mapped[str] = mapped_column(String(32), default="queued", nullable=False, index=True)
     error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class DiscordRoleMapping(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """
+    Centrally managed Discord role mappings separating:
+    - automatic: approved automatic assignment on verified membership (e.g. ASRT Member, Driver)
+    - approval_required: granted only after explicit Owner/Admin approval (e.g. Sim Shepherd, Partner)
+    - staff_only: NEVER eligible for automatic assignment (e.g. Moderator, Administrator)
+    """
+
+    __tablename__ = "discord_role_mappings"
+
+    role_key: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    display_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    discord_role_id: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    # automatic | approval_required | staff_only
+    assignment_mode: Mapped[str] = mapped_column(String(32), default="approval_required", nullable=False)
+    auto_assign_on_verify: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    description: Mapped[str] = mapped_column(String(320), default="", nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+
+class DiscordIntegrationState(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """Tracks truthful Discord Bot & Guild verification health, timestamps, and recoverable errors."""
+
+    __tablename__ = "discord_integration_state"
+
+    singleton_key: Mapped[str] = mapped_column(String(32), unique=True, default="primary", nullable=False)
+    guild_id: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    guild_name: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    bot_user_id: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    bot_username: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    bot_top_role_position: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # unconfigured | healthy | degraded | error
+    status: Mapped[str] = mapped_column(String(32), default="unconfigured", nullable=False)
+    last_verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_sync_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    consecutive_failures: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

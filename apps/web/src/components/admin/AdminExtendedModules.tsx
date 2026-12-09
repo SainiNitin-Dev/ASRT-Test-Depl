@@ -13,6 +13,7 @@ import {
   Upload,
 } from "lucide-react";
 
+import { DiscordIntegrationPanel } from "@/components/admin/DiscordIntegrationPanel";
 import { adminApi } from "@/lib/admin-api";
 import { resolveApiMediaUrl } from "@/lib/driver-api";
 
@@ -1067,6 +1068,9 @@ export function AdminExtendedModules({
           ))}
         </div>
       </div>
+
+      {/* Official ASRT Discord Bot, Guild Verification & Role Mappings */}
+      <DiscordIntegrationPanel onNotify={onNotify} />
 
       {/* ARC Bot Service Tokens & System Health */}
       <div className="space-y-4 border-t border-white/10 pt-6">

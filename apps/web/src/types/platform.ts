@@ -168,6 +168,7 @@ export interface PitStopDealCard {
 }
 
 export interface VerifiedPlatformStats {
+  verified_active_members?: number;
   published_drivers: number;
   published_sim_shepherds: number;
   active_events: number;

@@ -123,6 +123,7 @@ class PitStopDealCardOut(BaseModel):
 class VerifiedPlatformStatsOut(BaseModel):
     """Real database counts ONLY — never fabricated."""
 
+    verified_active_members: int = 0
     published_drivers: int = 0
     published_sim_shepherds: int = 0
     active_events: int = 0

@@ -1,21 +1,32 @@
 "use client";
 
+import Link from "next/link";
 import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { ArrowRight, ChevronDown, Radio, ShieldCheck } from "lucide-react";
+import { ArrowRight, CheckCircle2, ChevronDown, Flag, ShieldCheck, Users } from "lucide-react";
 
 import { TelemetryHeroCanvas } from "@/components/canvas/TelemetryHeroCanvas";
-import { MotorsportButton } from "@/components/ui/MotorsportButton";
+import { usePlatformSession } from "@/components/layout/OwnerPreviewContext";
+import { DiscordLogo, SteamLogo } from "@/components/ui/BrandLogos";
 import { MOTORSPORT_EASE } from "@/lib/motion";
-import type { BrandSettings, PageSection } from "@/types/platform";
+import type { BrandSettings, PageSection, VerifiedPlatformStats } from "@/types/platform";
 
 interface HeroSectionProps {
   section: PageSection;
   brand: BrandSettings;
+  verifiedStats: VerifiedPlatformStats;
   apiConnected: boolean;
+  onExploreClick?: () => void;
 }
 
-export function HeroSection({ section, brand, apiConnected }: HeroSectionProps) {
+export function HeroSection({
+  section,
+  brand,
+  verifiedStats,
+  apiConnected,
+  onExploreClick,
+}: HeroSectionProps) {
+  const { effectiveAccessState, openAccountModal } = usePlatformSession();
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
 
   useEffect(() => {
@@ -38,11 +49,9 @@ export function HeroSection({ section, brand, apiConnected }: HeroSectionProps) 
     hero_mobile_image_url?: string;
     hero_video_url?: string;
     hero_video_poster_url?: string;
-    simulators?: { code: string; name: string }[];
     placeholder_media_notice?: string;
   };
 
-  const primaryHref = c.primary_cta?.href || "#asrt-intro";
   const discordInviteUrl = brand.discord_invite_url?.trim() || "";
   const discordExternal = /^https:\/\/(discord\.gg|discord\.com\/invite|discordapp\.com\/invite)\//i.test(
     discordInviteUrl
@@ -56,13 +65,16 @@ export function HeroSection({ section, brand, apiConnected }: HeroSectionProps) 
   const fallbackImage = c.hero_image_url || c.hero_video_poster_url || "";
   const mobileImage = c.hero_mobile_image_url || fallbackImage;
 
+  const activeMembersCount = verifiedStats.verified_active_members ?? 0;
+  const isSignedInView = effectiveAccessState !== "guest";
+
   return (
     <section
       id="hero"
-      aria-label="ASRT Hero"
-      className="relative isolate flex min-h-[88vh] items-center overflow-hidden border-b border-white/[0.08] bg-asrt-bg"
+      aria-label="ASRT.co Driver Network Hero"
+      className="relative isolate flex min-h-[calc(100vh-5rem)] items-center overflow-hidden border-b border-white/[0.08] bg-asrt-bg"
     >
-      {/* CMS-Controlled Background Media: Video (muted, reduced-motion safe) | Responsive Image | Three.js Telemetry */}
+      {/* CMS-Controlled Background Media: Video | Responsive Image | Three.js Telemetry */}
       {hasCustomVideo && !prefersReducedMotion ? (
         <video
           autoPlay
@@ -90,44 +102,41 @@ export function HeroSection({ section, brand, apiConnected }: HeroSectionProps) 
       )}
 
       {/* Readability & Atmospheric Depth Scrims */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-crimson-radial" />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-crimson-radial"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-asrt-bg via-asrt-bg/45 to-asrt-bg/75"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-asrt-bg via-asrt-bg/40 to-asrt-bg/70"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-gradient-to-r from-asrt-bg via-asrt-bg/80 to-transparent"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-r from-asrt-bg via-asrt-bg/85 to-transparent"
       />
 
-      <div className="relative z-10 mx-auto w-full max-w-7xl px-4 pb-20 pt-14 sm:px-6 lg:px-8 lg:py-24">
-        <div className="grid items-end gap-12 lg:grid-cols-12">
+      <div className="relative z-10 mx-auto w-full max-w-7xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
+        <div className="grid items-end gap-10 lg:grid-cols-12">
           {/* Primary Editorial Hero Column */}
           <div className="lg:col-span-8">
             <motion.div
-              initial={{ opacity: 0, y: 14 }}
+              initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, ease: MOTORSPORT_EASE }}
-              className="mb-6 inline-flex flex-wrap items-center gap-2.5 border border-white/10 bg-black/55 px-3 py-2 backdrop-blur-md sm:gap-3 sm:px-3.5"
+              transition={{ duration: 0.45, ease: MOTORSPORT_EASE }}
+              className="mb-5 inline-flex flex-wrap items-center gap-2.5 border border-white/10 bg-black/60 px-3.5 py-2 backdrop-blur-md"
             >
-              <span className="inline-flex items-center gap-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-asrt-accent sm:text-[11px] sm:tracking-[0.22em]">
+              <span className="inline-flex items-center gap-2 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-asrt-accent sm:text-[11px]">
                 <span className="h-2 w-2 shrink-0 rounded-full bg-asrt-accent" />
-                {c.eyebrow || "INDIA & INTERNATIONAL SIM RACING"}
+                ASRT.co · ASRT DRIVER NETWORK
               </span>
               <span className="h-3 w-px bg-white/15" />
-              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-asrt-muted sm:tracking-[0.18em]">
-                {apiConnected ? "CMS LIVE" : "CMS READY"}
+              <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-asrt-muted">
+                {apiConnected ? "LIVE VERIFIED NETWORK" : "CMS READY"}
               </span>
             </motion.div>
 
             <motion.h1
-              initial={{ opacity: 0, y: 22 }}
+              initial={{ opacity: 0, y: 18 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.65, delay: 0.08, ease: MOTORSPORT_EASE }}
-              className="font-display text-5xl font-extrabold uppercase leading-[0.92] tracking-tight text-white sm:text-7xl lg:text-[5.5rem]"
+              transition={{ duration: 0.6, delay: 0.06, ease: MOTORSPORT_EASE }}
+              className="font-display text-5xl font-extrabold uppercase leading-[0.92] tracking-tight text-white sm:text-7xl lg:text-[5.25rem]"
             >
               <span className="block">{c.headline || "ENGINEERED FOR THE GRID."}</span>
               <span className="mt-1 block text-asrt-accent">
@@ -136,98 +145,166 @@ export function HeroSection({ section, brand, apiConnected }: HeroSectionProps) 
             </motion.h1>
 
             <motion.p
-              initial={{ opacity: 0, y: 20 }}
+              initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.65, delay: 0.16, ease: MOTORSPORT_EASE }}
-              className="mt-7 max-w-2xl text-base leading-relaxed text-asrt-muted sm:text-lg lg:text-xl"
+              transition={{ duration: 0.6, delay: 0.14, ease: MOTORSPORT_EASE }}
+              className="mt-6 max-w-2xl text-base leading-relaxed text-asrt-muted sm:text-lg"
             >
               {c.subheadline}
             </motion.p>
 
-            {/* Primary CTA: Explore ASRT | Secondary CTA: Join Our Discord */}
+            {/* Primary Four Homepage Actions: Explore ASRT, Know More About Sim Shepherds, Join ASRT Discord, Account */}
             <motion.div
-              initial={{ opacity: 0, y: 18 }}
+              initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6, delay: 0.24, ease: MOTORSPORT_EASE }}
-              className="mt-10 flex flex-wrap items-center gap-4"
+              transition={{ duration: 0.55, delay: 0.2, ease: MOTORSPORT_EASE }}
+              className="mt-8 flex flex-wrap items-center gap-3"
             >
-              <MotorsportButton href={primaryHref} variant="primary">
+              <a
+                href="#asrt-tabs"
+                onClick={() => onExploreClick?.()}
+                className="asrt-panel-chamfer group inline-flex items-center gap-2 bg-asrt-accent px-5 py-3.5 font-mono text-xs font-semibold uppercase tracking-[0.15em] text-white transition-colors hover:bg-asrt-accentHover"
+              >
                 <span>{c.primary_cta?.label || "Explore ASRT"}</span>
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-              </MotorsportButton>
+              </a>
+
+              <Link
+                href="/sim-shepherds"
+                className="inline-flex items-center gap-2 border border-white/20 bg-white/[0.04] px-5 py-3.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-white transition-colors hover:border-asrt-accent hover:bg-white/[0.08]"
+              >
+                <Flag className="h-3.5 w-3.5 text-asrt-accent" />
+                <span>Know More About Sim Shepherds</span>
+              </Link>
 
               {discordExternal ? (
-                <MotorsportButton href={discordInviteUrl} external variant="secondary">
-                  <span>{c.secondary_cta?.label || "Join ASRT Discord"}</span>
-                </MotorsportButton>
+                <a
+                  href={discordInviteUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 border border-[#5865F2]/60 bg-[#5865F2]/20 px-5 py-3.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-white transition-colors hover:bg-[#5865F2]/40"
+                >
+                  <DiscordLogo className="h-4 w-4" />
+                  <span>Join ASRT Discord</span>
+                </a>
               ) : (
-                <span className="inline-flex items-center border border-white/15 bg-black/50 px-5 py-3.5 font-mono text-xs uppercase tracking-[0.14em] text-asrt-muted">
-                  ASRT Discord Invite Pending Setup
+                <span className="inline-flex items-center border border-white/15 bg-black/50 px-4 py-3.5 font-mono text-xs uppercase tracking-[0.14em] text-asrt-muted">
+                  ASRT Discord Invite Pending
                 </span>
+              )}
+
+              {isSignedInView ? (
+                <Link
+                  href="/drivers/portal"
+                  className="inline-flex items-center gap-2 border border-emerald-500/45 bg-emerald-500/15 px-5 py-3.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-emerald-200 transition-colors hover:bg-emerald-500/25"
+                >
+                  <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                  <span>Account</span>
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={openAccountModal}
+                  className="inline-flex items-center gap-2 border border-white/15 bg-[#171a21] px-5 py-3.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-white transition-colors hover:border-asrt-accent hover:bg-black/80"
+                >
+                  <SteamLogo className="h-4 w-4 text-white" />
+                  <span>Account</span>
+                </button>
               )}
             </motion.div>
           </div>
 
-          {/* Right Telemetry Spec Card */}
+          {/* Right Panel: Genuine Active Members Telemetry Card (Replaces old 3-sim Active Disciplines tiles) */}
           <motion.div
-            initial={{ opacity: 0, y: 24 }}
+            initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, delay: 0.28, ease: MOTORSPORT_EASE }}
+            transition={{ duration: 0.65, delay: 0.24, ease: MOTORSPORT_EASE }}
             className="lg:col-span-4"
           >
             <div className="asrt-panel asrt-panel-chamfer p-6 backdrop-blur-md">
               <div className="flex items-center justify-between border-b border-white/[0.08] pb-4">
                 <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-white">
-                  <Radio className="h-3.5 w-3.5 text-asrt-accent" />
-                  <span>Active Disciplines</span>
+                  <Users className="h-3.5 w-3.5 text-asrt-accent" />
+                  <span>Active Members</span>
                 </div>
-                <span className="font-mono text-[10px] uppercase tracking-widest text-asrt-muted">
-                  {(c.simulators || []).length} SIMS
+                <span className="border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-emerald-300">
+                  Verified Data Only
                 </span>
               </div>
 
-              <div className="mt-4 space-y-3">
-                {(c.simulators || []).map((sim) => (
-                  <div
-                    key={sim.code}
-                    className="flex items-center justify-between border border-white/[0.06] bg-black/35 px-3.5 py-2.5"
-                  >
-                    <span className="text-sm font-medium text-asrt-text">{sim.name}</span>
-                    <span className="rounded-sm bg-asrt-accent/15 px-2 py-0.5 font-mono text-[11px] font-semibold tracking-wider text-asrt-accent">
-                      {sim.code}
-                    </span>
-                  </div>
-                ))}
+              <div className="mt-4">
+                <p className="font-display text-5xl font-extrabold leading-none text-white">
+                  {activeMembersCount}
+                </p>
+                <p className="mt-1.5 font-mono text-[11px] uppercase tracking-[0.16em] text-asrt-muted">
+                  {activeMembersCount === 0
+                    ? "Verified Active Members · Onboarding Open"
+                    : "Verified Steam + ASRT Discord Members"}
+                </p>
               </div>
 
-              {!hasCustomImage && !hasCustomVideo && (
-                <div className="mt-5 flex items-start gap-2.5 border-t border-white/[0.08] pt-4 text-xs text-asrt-muted">
-                  <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-asrt-accent" />
-                  <span>
-                    {c.placeholder_media_notice ||
-                      "Temporary Hero Visual — Replaceable with ASRT Photo or Video in Owner Media Library."}
-                  </span>
+              <div className="mt-5 grid grid-cols-2 gap-2.5">
+                <div className="border border-white/[0.07] bg-black/40 p-3">
+                  <p className="font-mono text-[9px] uppercase tracking-wider text-asrt-muted">
+                    Published Drivers
+                  </p>
+                  <p className="mt-1 font-display text-2xl font-bold text-white">
+                    {verifiedStats.published_drivers}
+                  </p>
                 </div>
-              )}
+                <div className="border border-white/[0.07] bg-black/40 p-3">
+                  <p className="font-mono text-[9px] uppercase tracking-wider text-asrt-muted">
+                    Sim Shepherds
+                  </p>
+                  <p className="mt-1 font-display text-2xl font-bold text-white">
+                    {verifiedStats.published_sim_shepherds}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-4 border-t border-white/[0.08] pt-4">
+                <p className="font-mono text-[9px] uppercase tracking-[0.18em] text-asrt-muted">
+                  4 Official Network Simulators
+                </p>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {["ACC", "LMU", "iRacing", "Assetto Corsa"].map((label) => (
+                    <span
+                      key={label}
+                      className="border border-white/10 bg-black/45 px-2 py-0.5 font-mono text-[10px] uppercase text-asrt-text"
+                    >
+                      {label}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mt-4 flex items-start gap-2 border-t border-white/[0.08] pt-3.5 text-[11px] leading-relaxed text-asrt-muted">
+                <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-asrt-accent" />
+                <span>
+                  Counts reflect genuine verified accounts only — zero fabricated profiles or
+                  simulated member totals.
+                </span>
+              </div>
             </div>
           </motion.div>
         </div>
 
-        {/* Bottom Scroll Telemetry Prompt */}
-        <div className="mt-16 flex items-center justify-between border-t border-white/[0.07] pt-6">
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 font-mono text-[11px] uppercase tracking-[0.2em] text-asrt-muted">
-            <span>INDIA · GLOBAL GRID</span>
+        {/* Bottom One-Screen Telemetry Bar */}
+        <div className="mt-10 flex items-center justify-between border-t border-white/[0.07] pt-5">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-[10px] uppercase tracking-[0.18em] text-asrt-muted">
+            <span>ASRT.co DRIVER NETWORK</span>
             <span className="hidden text-white/20 sm:inline">/</span>
-            <span>STEAM-VERIFIED IDENTITY</span>
+            <span>STEAM OPENID + DISCORD VERIFIED</span>
             <span className="hidden text-white/20 sm:inline">/</span>
-            <span>OWNER CMS POWERED</span>
+            <span>INDIA &amp; INTERNATIONAL GRID</span>
           </div>
 
           <a
-            href="#asrt-intro"
-            className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-asrt-muted transition-colors hover:text-white"
+            href="#asrt-tabs"
+            onClick={() => onExploreClick?.()}
+            className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-asrt-muted transition-colors hover:text-white"
           >
-            <span className="hidden sm:inline">Explore</span>
+            <span className="hidden sm:inline">Explore Sections</span>
             <ChevronDown className="h-4 w-4 text-asrt-accent" />
           </a>
         </div>

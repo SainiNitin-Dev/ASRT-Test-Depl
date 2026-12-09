@@ -21,6 +21,8 @@ import {
 } from "lucide-react";
 
 import { DiscordConnectActions } from "@/components/drivers/DiscordConnectActions";
+import { usePlatformSession } from "@/components/layout/OwnerPreviewContext";
+import { DiscordLogo, SteamLogo } from "@/components/ui/BrandLogos";
 import {
   driverApi,
   getSteamLoginStartUrl,
@@ -54,6 +56,7 @@ export function DriversHubClient() {
   const authReason = searchParams.get("reason");
   const initialSim = searchParams.get("sim") || "all";
 
+  const { effectiveAccessState, isSimulatingPreview, refreshSession } = usePlatformSession();
   const [session, setSession] = useState<AuthSessionResponse | null>(null);
   const [caps, setCaps] = useState<AuthCapabilities | null>(null);
   const [directories, setDirectories] = useState<SimulatorDirectoriesPayload | null>(null);
@@ -62,6 +65,8 @@ export function DriversHubClient() {
   const [searchQuery, setSearchQuery] = useState("");
   const [simFilter, setSimFilter] = useState(initialSim);
   const [verifiedOnly, setVerifiedOnly] = useState(true);
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  const [verifyFeedback, setVerifyFeedback] = useState<string | null>(null);
 
   // Local QA simulated login state (clearly labelled — never real Steam)
   const [showLocalQa, setShowLocalQa] = useState(false);
@@ -70,7 +75,8 @@ export function DriversHubClient() {
   const [qaBusy, setQaBusy] = useState(false);
   const [qaError, setQaError] = useState<string | null>(null);
 
-  const accessState = session?.access_state || (session?.authenticated ? "steam_only" : "guest");
+  const realAccessState = session?.access_state || (session?.authenticated ? "steam_only" : "guest");
+  const accessState = isSimulatingPreview ? effectiveAccessState : realAccessState;
   const isVerifiedMember = accessState === "verified_member";
   const discordInviteUrl = session?.discord_invite_url?.trim() || "";
   const hasDiscordInvite = /^https:\/\/(discord\.gg|discord\.com\/invite|discordapp\.com\/invite)\//i.test(
@@ -126,7 +132,31 @@ export function DriversHubClient() {
   async function handleLogout() {
     await driverApi.logout();
     setSession({ authenticated: false, user: null, driver: null });
+    await refreshSession();
     router.refresh();
+  }
+
+  async function handleCheckDiscordMembership() {
+    setVerifyBusy(true);
+    setVerifyFeedback(null);
+    try {
+      const res = await driverApi.verifyOwnDiscordMembership();
+      setVerifyFeedback(res.message);
+      if (res.is_server_member) {
+        const updated = await driverApi.getSession();
+        setSession(updated);
+        await refreshSession();
+        if (updated.access_state === "verified_member") {
+          driverApi.getSimulatorDirectories().then(setDirectories).catch(() => null);
+        }
+      }
+    } catch (err) {
+      setVerifyFeedback(
+        err instanceof Error ? err.message : "Could not verify Discord server membership."
+      );
+    } finally {
+      setVerifyBusy(false);
+    }
   }
 
   async function handleSimulatedLocalQaLogin(e: React.FormEvent) {
@@ -315,6 +345,7 @@ export function DriversHubClient() {
                       href={getSteamLoginStartUrl()}
                       className="asrt-panel-chamfer mt-6 flex w-full items-center justify-center gap-3 border border-asrt-accent/60 bg-[#171a21] px-6 py-4 font-mono text-xs font-bold uppercase tracking-[0.16em] text-white shadow-[0_0_24px_rgba(225,6,0,0.25)] transition-all hover:bg-asrt-accent"
                     >
+                      <SteamLogo className="h-5 w-5 shrink-0 text-white" />
                       <span>Sign in with Steam (Official OpenID)</span>
                       <ArrowRight className="h-4 w-4" />
                     </a>
@@ -463,8 +494,9 @@ export function DriversHubClient() {
                 {accessState === "guest" && (
                   <a
                     href={getSteamLoginStartUrl()}
-                    className="asrt-panel-chamfer inline-flex items-center gap-2 bg-asrt-accent px-5 py-3 font-mono text-xs font-semibold uppercase tracking-wider text-white hover:bg-asrt-accentHover"
+                    className="asrt-panel-chamfer inline-flex items-center gap-2.5 bg-asrt-accent px-5 py-3 font-mono text-xs font-semibold uppercase tracking-wider text-white hover:bg-asrt-accentHover"
                   >
+                    <SteamLogo className="h-4 w-4" />
                     <span>Sign in with Steam</span>
                     <ArrowRight className="h-4 w-4" />
                   </a>
@@ -475,8 +507,9 @@ export function DriversHubClient() {
                     href={discordInviteUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 border border-indigo-400/50 bg-indigo-500/20 px-5 py-3 font-mono text-xs font-semibold uppercase tracking-wider text-white hover:bg-indigo-500/35"
+                    className="inline-flex items-center gap-2 border border-[#5865F2]/60 bg-[#5865F2]/20 px-5 py-3 font-mono text-xs font-semibold uppercase tracking-wider text-white hover:bg-[#5865F2]/40"
                   >
+                    <DiscordLogo className="h-4 w-4" />
                     <span>Join ASRT Discord</span>
                     <ExternalLink className="h-3.5 w-3.5" />
                   </a>
@@ -484,6 +517,17 @@ export function DriversHubClient() {
                   <span className="border border-amber-400/35 bg-amber-500/10 px-4 py-3 font-mono text-xs text-amber-200">
                     ASRT Discord invite URL not configured yet in Owner Admin
                   </span>
+                )}
+
+                {accessState === "steam_only" && !isSimulatingPreview && (
+                  <button
+                    type="button"
+                    disabled={verifyBusy}
+                    onClick={handleCheckDiscordMembership}
+                    className="border border-emerald-400/40 bg-emerald-500/15 px-5 py-3 font-mono text-xs font-semibold uppercase tracking-wider text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+                  >
+                    {verifyBusy ? "Checking Discord Server..." : "Verify My Discord Membership"}
+                  </button>
                 )}
 
                 {accessState === "steam_only" && (
@@ -495,6 +539,14 @@ export function DriversHubClient() {
                   </Link>
                 )}
               </div>
+              {verifyFeedback && (
+                <p
+                  role="status"
+                  className="mt-4 border border-white/10 bg-black/50 px-4 py-3 text-xs text-amber-200"
+                >
+                  {verifyFeedback}
+                </p>
+              )}
             </div>
           </div>
         </section>

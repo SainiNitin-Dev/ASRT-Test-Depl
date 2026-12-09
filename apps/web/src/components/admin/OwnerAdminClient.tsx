@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 
 import { AdminExtendedModules } from "@/components/admin/AdminExtendedModules";
+import { usePlatformSession } from "@/components/layout/OwnerPreviewContext";
 import { PitShopBrandMark } from "@/components/ui/PitShopBrandMark";
 import {
   adminApi,
@@ -98,6 +99,7 @@ function formatUtcTimestamp(iso: string): string {
 
 export function OwnerAdminClient() {
   const router = useRouter();
+  const { refreshSession } = usePlatformSession();
   const [tab, setTab] = useState<AdminTab>("overview");
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [adminUser, setAdminUser] = useState<{ display_name: string; role: string } | null>(null);
@@ -266,6 +268,7 @@ export function OwnerAdminClient() {
     try {
       const res = await adminApi.ownerLogin(email.trim(), password);
       setAdminUser({ display_name: res.display_name, role: res.role });
+      await refreshSession();
       notify("ok", `Signed in as ${res.display_name} (${res.role}).`);
     } catch (err) {
       notify("err", err instanceof Error ? err.message : "Invalid owner credentials.");
@@ -279,6 +282,7 @@ export function OwnerAdminClient() {
     try {
       const res = await adminApi.createLocalDevOwnerSession();
       setAdminUser({ display_name: res.display_name, role: res.role });
+      await refreshSession();
       notify("ok", res.warning);
     } catch (err) {
       notify("err", err instanceof Error ? err.message : "Local dev owner session unavailable.");
@@ -290,6 +294,7 @@ export function OwnerAdminClient() {
   async function handleLogout() {
     await driverApi.logout();
     setAdminUser(null);
+    await refreshSession();
   }
 
   if (checkingAuth) {
@@ -608,6 +613,23 @@ export function OwnerAdminClient() {
                       className="bg-asrt-accent px-4 py-2 font-mono text-xs font-semibold uppercase text-white"
                     >
                       Save Invite
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const r = await adminApi.checkDiscordInvite(discordInviteInput.trim());
+                          notify(r.valid ? "ok" : "err", r.message);
+                        } catch (err) {
+                          notify(
+                            "err",
+                            err instanceof Error ? err.message : "Could not check Discord invite."
+                          );
+                        }
+                      }}
+                      className="border border-white/20 px-3 py-2 font-mono text-[11px] uppercase text-white hover:border-asrt-accent"
+                    >
+                      Check Invite
                     </button>
                     {discordInviteInput.trim() && (
                       <a

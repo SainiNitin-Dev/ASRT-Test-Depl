@@ -6,6 +6,7 @@ import { EmailSubscribePopup } from "@/components/layout/EmailSubscribePopup";
 import { Footer } from "@/components/layout/Footer";
 import { MotionConfigWrapper } from "@/components/layout/MotionConfigWrapper";
 import { Navbar } from "@/components/layout/Navbar";
+import { PlatformSessionProvider } from "@/components/layout/OwnerPreviewContext";
 import { fetchHomePageData } from "@/lib/api";
 
 import "./globals.css";
@@ -65,16 +66,18 @@ export default async function RootLayout({
     >
       <body className="min-h-screen bg-asrt-bg text-asrt-text antialiased selection:bg-asrt-accent selection:text-white">
         <MotionConfigWrapper>
-          <a
-            href="#main-content"
-            className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:bg-asrt-accent focus:px-4 focus:py-2 focus:font-mono focus:text-xs focus:uppercase focus:text-white"
-          >
-            Skip to content
-          </a>
-          <Navbar brand={b} navigation={data.navigation} />
-          <main id="main-content">{children}</main>
-          <Footer brand={b} />
-          <EmailSubscribePopup />
+          <PlatformSessionProvider>
+            <a
+              href="#main-content"
+              className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:bg-asrt-accent focus:px-4 focus:py-2 focus:font-mono focus:text-xs focus:uppercase focus:text-white"
+            >
+              Skip to content
+            </a>
+            <Navbar brand={b} navigation={data.navigation} />
+            <main id="main-content">{children}</main>
+            <Footer brand={b} />
+            <EmailSubscribePopup />
+          </PlatformSessionProvider>
         </MotionConfigWrapper>
       </body>
     </html>

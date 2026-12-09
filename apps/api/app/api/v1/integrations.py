@@ -276,3 +276,355 @@ async def arc_verify_discord_server_membership(
         "discord_user_id": driver.discord_user_id,
         "discord_server_member_verified": driver.discord_server_member_verified,
     }
+
+
+class ArcDiscordEventRequest(BaseModel):
+    event_type: str = Field(pattern=r"^(member_join|member_leave|member_rejoin|member_role_update)$")
+    guild_id: str = Field(min_length=10, max_length=64)
+    discord_user_id: str = Field(min_length=10, max_length=64)
+    discord_username: str = Field(default="", max_length=120)
+    role_ids: list[str] = Field(default_factory=list)
+
+
+@router.post("/arc/discord-event")
+async def arc_handle_discord_guild_event(
+    payload: ArcDiscordEventRequest,
+    _service: ApiServiceToken = Depends(require_service_token("drivers:verify")),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Event-driven ARC Discord Bot webhook handler for member_join, member_leave, member_rejoin,
+    and member_role_update. Strictly verifies configured guild_id when set, revokes access
+    immediately on leave, and refreshes verification timestamp on join/rejoin/role update.
+    """
+    from app.core.config import get_settings
+    from app.models.drivers import DriverProfile
+    from app.services.discord_bot import get_or_create_integration_state
+
+    settings = get_settings()
+    configured_guild = settings.discord_guild_id.strip()
+    if configured_guild and payload.guild_id.strip() != configured_guild:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Event guild_id does not match the configured official ASRT Discord server.",
+        )
+
+    state = await get_or_create_integration_state(db)
+    now = datetime.now(timezone.utc)
+    state.last_sync_at = now
+    state.status = "healthy"
+    state.last_error = ""
+    state.consecutive_failures = 0
+
+    driver = (
+        await db.execute(
+            select(DriverProfile).where(
+                DriverProfile.discord_user_id == payload.discord_user_id.strip()
+            )
+        )
+    ).scalar_one_or_none()
+
+    if driver is None:
+        await db.commit()
+        return {
+            "processed": True,
+            "matched_driver": False,
+            "event_type": payload.event_type,
+        }
+
+    if payload.discord_username.strip():
+        driver.discord_username = payload.discord_username.strip()
+
+    if payload.event_type == "member_leave":
+        driver.discord_server_member_verified = False
+        driver.discord_server_verified_at = None
+    elif payload.event_type in ("member_join", "member_rejoin", "member_role_update"):
+        driver.discord_server_member_verified = True
+        driver.discord_server_verified_at = now
+
+    await db.commit()
+    return {
+        "processed": True,
+        "matched_driver": True,
+        "driver_id": driver.id,
+        "event_type": payload.event_type,
+        "discord_server_member_verified": driver.discord_server_member_verified,
+        "verified_at": (
+            driver.discord_server_verified_at.isoformat()
+            if driver.discord_server_verified_at
+            else None
+        ),
+    }
+
+
+class DiscordRoleMappingUpdateRequest(BaseModel):
+    discord_role_id: Optional[str] = Field(default=None, max_length=64)
+    assignment_mode: Optional[str] = Field(
+        default=None, pattern=r"^(automatic|approval_required|staff_only)$"
+    )
+    auto_assign_on_verify: Optional[bool] = None
+    description: Optional[str] = Field(default=None, max_length=320)
+    is_active: Optional[bool] = None
+
+
+class DiscordInviteCheckRequest(BaseModel):
+    invite_url: Optional[str] = Field(default=None, max_length=512)
+
+
+@router.get("/admin/discord/status")
+async def admin_get_discord_integration_status(
+    _admin: User = Depends(require_roles("owner", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Returns truthful Discord OAuth, Bot, Guild, Invite, and Role Mapping configuration health."""
+    from app.core.config import get_settings
+    from app.models.cms import BrandSettings
+    from app.models.integrations import DiscordRoleMapping
+    from app.services.discord_bot import get_or_create_integration_state
+
+    settings = get_settings()
+    state = await get_or_create_integration_state(db)
+    brand = (
+        await db.execute(select(BrandSettings).where(BrandSettings.singleton_key == "primary"))
+    ).scalar_one_or_none()
+    roles = (
+        await db.execute(select(DiscordRoleMapping).order_by(DiscordRoleMapping.sort_order.asc()))
+    ).scalars().all()
+    await db.commit()
+
+    bot_configured = bool(settings.discord_bot_token.strip() and settings.discord_guild_id.strip())
+    oauth_configured = bool(
+        settings.discord_client_id.strip() and settings.discord_client_secret.strip()
+    )
+    return {
+        "application_id_configured": bool(settings.discord_application_id.strip()),
+        "oauth_configured": oauth_configured,
+        "bot_token_configured": bool(settings.discord_bot_token.strip()),
+        "guild_id_configured": bool(settings.discord_guild_id.strip()),
+        "guild_id": settings.discord_guild_id.strip() or state.guild_id,
+        "bot_ready_for_live_verification": bot_configured,
+        "canonical_invite_url": brand.discord_invite_url if brand else "",
+        "state": {
+            "status": state.status if bot_configured else "unconfigured",
+            "guild_name": state.guild_name,
+            "bot_username": state.bot_username,
+            "bot_top_role_position": state.bot_top_role_position,
+            "last_verified_at": state.last_verified_at.isoformat() if state.last_verified_at else None,
+            "last_sync_at": state.last_sync_at.isoformat() if state.last_sync_at else None,
+            "last_error": state.last_error,
+            "consecutive_failures": state.consecutive_failures,
+        },
+        "role_mappings": [
+            {
+                "id": r.id,
+                "role_key": r.role_key,
+                "display_name": r.display_name,
+                "discord_role_id": r.discord_role_id,
+                "assignment_mode": r.assignment_mode,
+                "auto_assign_on_verify": r.auto_assign_on_verify,
+                "description": r.description,
+                "is_active": r.is_active,
+            }
+            for r in roles
+        ],
+    }
+
+
+@router.post("/admin/discord/test-connection")
+async def admin_test_discord_bot_connection(
+    request: Request,
+    current_user: User = Depends(require_roles("owner", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Tests configured Discord Bot token & Guild ID via official Discord REST API v10."""
+    from app.services.discord_bot import verify_guild_and_bot_health
+
+    result = await verify_guild_and_bot_health(db)
+    db.add(
+        AdminAuditLog(
+            actor_user_id=current_user.id,
+            action="integrations.discord.test_connection",
+            resource_type="discord_integration_state",
+            resource_id="primary",
+            metadata_json={"status": result.get("status")},
+            ip_address=request.client.host if request.client else None,
+        )
+    )
+    await db.commit()
+    return result
+
+
+@router.post("/admin/discord/check-invite")
+async def admin_check_discord_invite(
+    payload: DiscordInviteCheckRequest,
+    _admin: User = Depends(require_roles("owner", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Validates invite format and checks official Discord Invite API metadata honestly."""
+    from app.models.cms import BrandSettings
+    from app.services.discord_bot import check_discord_invite_status
+
+    url = (payload.invite_url or "").strip()
+    if not url:
+        brand = (
+            await db.execute(select(BrandSettings).where(BrandSettings.singleton_key == "primary"))
+        ).scalar_one_or_none()
+        url = brand.discord_invite_url if brand else ""
+    return await check_discord_invite_status(url)
+
+
+@router.patch("/admin/discord/roles/{role_id}")
+async def admin_update_discord_role_mapping(
+    role_id: str,
+    payload: DiscordRoleMappingUpdateRequest,
+    request: Request,
+    current_user: User = Depends(require_roles("owner", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Updates a centrally managed Discord role mapping.
+    SECURITY GUARD: Privileged staff roles (owner/admin/administrator/moderator/steward)
+    or staff_only mappings can NEVER be set to automatic or auto_assign_on_verify=True.
+    """
+    from app.models.integrations import DiscordRoleMapping
+    from app.services.discord_bot import SNOWFLAKE_RE, is_privileged_role_key
+
+    role = (
+        await db.execute(select(DiscordRoleMapping).where(DiscordRoleMapping.id == role_id))
+    ).scalar_one_or_none()
+    if role is None:
+        raise HTTPException(status_code=404, detail="Discord role mapping not found.")
+
+    target_mode = payload.assignment_mode if payload.assignment_mode is not None else role.assignment_mode
+    target_auto = (
+        payload.auto_assign_on_verify
+        if payload.auto_assign_on_verify is not None
+        else role.auto_assign_on_verify
+    )
+
+    if is_privileged_role_key(role.role_key):
+        if target_mode != "staff_only" or target_auto is True:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    f"Role '{role.display_name}' is a privileged staff role and can NEVER be "
+                    "assigned automatically. It must remain 'staff_only' with auto-assign disabled."
+                ),
+            )
+    if target_mode != "automatic" and target_auto is True:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only roles with assignment_mode='automatic' may enable auto_assign_on_verify.",
+        )
+
+    if payload.discord_role_id is not None:
+        cleaned_rid = payload.discord_role_id.strip()
+        if cleaned_rid and not SNOWFLAKE_RE.match(cleaned_rid):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Discord Role ID must be a valid 17-20 digit numeric Discord Snowflake ID (or empty).",
+            )
+        role.discord_role_id = cleaned_rid
+
+    role.assignment_mode = target_mode
+    role.auto_assign_on_verify = target_auto
+    if payload.description is not None:
+        role.description = payload.description.strip()
+    if payload.is_active is not None:
+        role.is_active = payload.is_active
+
+    db.add(
+        AdminAuditLog(
+            actor_user_id=current_user.id,
+            action="integrations.discord.role_mapping.update",
+            resource_type="discord_role_mapping",
+            resource_id=role.id,
+            metadata_json={
+                "role_key": role.role_key,
+                "assignment_mode": role.assignment_mode,
+                "auto_assign_on_verify": role.auto_assign_on_verify,
+                "has_role_id": bool(role.discord_role_id),
+            },
+            ip_address=request.client.host if request.client else None,
+        )
+    )
+    await db.commit()
+    await db.refresh(role)
+    return {
+        "id": role.id,
+        "role_key": role.role_key,
+        "display_name": role.display_name,
+        "discord_role_id": role.discord_role_id,
+        "assignment_mode": role.assignment_mode,
+        "auto_assign_on_verify": role.auto_assign_on_verify,
+        "description": role.description,
+        "is_active": role.is_active,
+    }
+
+
+@router.post("/admin/discord/verify-driver/{driver_id}")
+async def admin_verify_driver_discord_membership(
+    driver_id: str,
+    request: Request,
+    current_user: User = Depends(require_roles("owner", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Triggers official Discord Bot API membership check & safe automatic role sync for one driver."""
+    from app.models.drivers import DriverProfile
+    from app.services.discord_bot import verify_driver_membership_and_sync_roles
+
+    driver = (
+        await db.execute(select(DriverProfile).where(DriverProfile.id == driver_id))
+    ).scalar_one_or_none()
+    if driver is None:
+        raise HTTPException(status_code=404, detail="Driver profile not found.")
+
+    result = await verify_driver_membership_and_sync_roles(db, driver)
+    db.add(
+        AdminAuditLog(
+            actor_user_id=current_user.id,
+            action="integrations.discord.verify_driver",
+            resource_type="driver_profile",
+            resource_id=driver.id,
+            metadata_json={"status": result.get("status"), "roles_assigned": result.get("roles_assigned")},
+            ip_address=request.client.host if request.client else None,
+        )
+    )
+    await db.commit()
+    return result
+
+
+@router.post("/admin/discord/resync-all")
+async def admin_resync_all_discord_members(
+    request: Request,
+    current_user: User = Depends(require_roles("owner", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Safe retry batch re-verification for all drivers with a linked Discord account."""
+    from app.models.drivers import DriverProfile
+    from app.services.discord_bot import verify_driver_membership_and_sync_roles
+
+    linked_drivers = (
+        await db.execute(
+            select(DriverProfile).where(DriverProfile.discord_user_id.is_not(None)).limit(100)
+        )
+    ).scalars().all()
+    results = []
+    for drv in linked_drivers:
+        res = await verify_driver_membership_and_sync_roles(db, drv)
+        results.append({"driver_id": drv.id, "racing_name": drv.racing_name, "status": res["status"]})
+        if res["status"] == "bot_unconfigured":
+            break
+
+    db.add(
+        AdminAuditLog(
+            actor_user_id=current_user.id,
+            action="integrations.discord.resync_all",
+            resource_type="discord_integration_state",
+            resource_id="primary",
+            metadata_json={"processed": len(results)},
+            ip_address=request.client.host if request.client else None,
+        )
+    )
+    await db.commit()
+    return {"processed": len(results), "results": results}

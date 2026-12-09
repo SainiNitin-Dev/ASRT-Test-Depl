@@ -63,10 +63,13 @@ class Settings(BaseSettings):
     steam_openid_return_url: str = "http://127.0.0.1:8000/api/v1/auth/steam/callback"
     steam_web_api_key: str = ""
 
-    # Discord OAuth2
+    # Discord OAuth2 & Official ASRT Discord Bot
+    discord_application_id: str = ""
     discord_client_id: str = ""
     discord_client_secret: str = ""
     discord_redirect_uri: str = "http://127.0.0.1:8000/api/v1/auth/discord/callback"
+    discord_bot_token: str = ""
+    discord_guild_id: str = ""
 
     # Official iRacing OAuth2 / Data API (currently paused for new client registrations by iRacing)
     iracing_client_id: str = ""

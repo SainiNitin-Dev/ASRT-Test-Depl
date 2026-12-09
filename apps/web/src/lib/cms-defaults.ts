@@ -6,9 +6,9 @@ import type { HomePagePayload } from "@/types/platform";
  */
 export const DEFAULT_HOME_PAYLOAD: HomePagePayload = {
   brand: {
-    organization_name: "ASRT",
-    full_name: "ASRT Sim Racing Organisation",
-    tagline: "Bringing Indian and international sim racers together.",
+    organization_name: "ASRT.co",
+    full_name: "ASRT Driver Network",
+    tagline: "International sim-racing driver network uniting Indian and global racers.",
     background_color: "#07080A",
     surface_color: "#101216",
     surface_elevated_color: "#171A21",
@@ -20,11 +20,11 @@ export const DEFAULT_HOME_PAYLOAD: HomePagePayload = {
     body_font: "Plus Jakarta Sans",
     mono_font: "JetBrains Mono",
     logo_url: "",
-    discord_invite_url: "",
+    discord_invite_url: "https://discord.gg/PqNvPMYnZ",
     copyright_text:
-      "ASRT Platform. All logos, media & styling configurable via Owner Control Centre.",
+      "ASRT.co Driver Network. All logos, media & styling configurable via Owner Control Centre.",
     social_links_json: [
-      { platform: "Discord", label: "ASRT Discord", url: "", is_configured: false },
+      { platform: "Discord", label: "ASRT Discord", url: "https://discord.gg/PqNvPMYnZ", is_configured: true },
       { platform: "Instagram", label: "Instagram", url: "", is_configured: false },
       { platform: "YouTube", label: "YouTube", url: "", is_configured: false },
       { platform: "X", label: "X / Twitter", url: "", is_configured: false },
