@@ -62,16 +62,20 @@ export function SimShepherdsClient() {
 
   return (
     <div className="min-h-screen bg-asrt-bg">
-      {/* Authoritative Motorsport Division Hero */}
-      <section className="relative overflow-hidden border-b border-white/[0.08] py-16 lg:py-20">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gold-radial" />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-telemetry-grid opacity-20"
-        />
-        <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="mb-4 inline-flex items-center gap-2.5 border border-asrt-gold/35 bg-asrt-gold/10 px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-[0.22em] text-asrt-goldLight">
-            <Flag className="h-3.5 w-3.5 text-asrt-gold" />
+      {/* Authoritative Motorsport Division Hero with Endurance Garage Photography */}
+      <section className="relative overflow-hidden border-b border-white/[0.08] py-20 lg:py-24">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+          <img
+            src="/images/asrt-sim-shepherds.jpg"
+            alt=""
+            className="h-full w-full object-cover object-center opacity-45"
+          />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#07080A] via-[#07080A]/82 to-[#07080A]/55" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#07080A] via-transparent to-[#07080A]/60" />
+        </div>
+        <div className="relative z-10 mx-auto max-w-7xl px-5 sm:px-8">
+          <div className="mb-4 inline-flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.26em] text-asrt-goldLight">
+            <span className="h-[1px] w-7 bg-asrt-gold" />
             <span>ASRT&apos;s Official Competitive Division</span>
           </div>
 

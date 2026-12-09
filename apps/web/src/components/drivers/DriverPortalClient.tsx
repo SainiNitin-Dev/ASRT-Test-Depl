@@ -36,6 +36,7 @@ import {
   type DriverDashboardPayload,
 } from "@/lib/driver-api";
 import { DriverSocialPanel } from "@/components/drivers/DriverSocialPanel";
+import { usePlatformSession } from "@/components/layout/OwnerPreviewContext";
 import { InstagramLogo, YouTubeLogo } from "@/components/ui/BrandLogos";
 
 type PortalTab =
@@ -73,6 +74,7 @@ const TABS: { key: PortalTab; label: string; icon: React.ComponentType<{ classNa
 
 export function DriverPortalClient() {
   const router = useRouter();
+  const { refreshSession } = usePlatformSession();
   const [tab, setTab] = useState<PortalTab>("overview");
   const [loading, setLoading] = useState(true);
   const [authRequired, setAuthRequired] = useState(false);
@@ -281,6 +283,7 @@ export function DriverPortalClient() {
     e.preventDefault();
     try {
       await driverApi.deleteAccount(deletePhrase);
+      await refreshSession();
       router.push("/drivers?auth_status=deleted");
     } catch (err) {
       notify("error", err instanceof Error ? err.message : "Account deletion failed.");
@@ -289,6 +292,7 @@ export function DriverPortalClient() {
 
   async function handleLogout() {
     await driverApi.logout();
+    await refreshSession();
     router.push("/drivers");
   }
 

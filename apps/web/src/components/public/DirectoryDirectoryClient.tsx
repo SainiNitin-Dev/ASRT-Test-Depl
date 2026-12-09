@@ -102,31 +102,39 @@ export function DirectoryListClient({ config }: { config: DirectoryListConfig })
                 <Link
                   key={item.id}
                   href={`/${config.kind}/${item.slug}`}
-                  className="asrt-panel asrt-panel-chamfer asrt-card-hover group flex flex-col justify-between p-6"
+                  className="asrt-panel asrt-card-hover group flex flex-col justify-between overflow-hidden"
                 >
-                  <div>
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="border border-white/10 bg-black/40 px-2.5 py-1 font-mono text-[10px] uppercase text-asrt-accent">
+                  {/* Premium Architectural Brand Logo Showcase */}
+                  <div className="flex h-36 items-center justify-center border-b border-white/[0.07] bg-[#090B0F] px-8 py-6">
+                    {item.logo_url ? (
+                      <img
+                        src={resolveApiMediaUrl(item.logo_url)}
+                        alt={`${item.name} official logo`}
+                        className="max-h-20 max-w-[200px] object-contain transition-transform duration-300 group-hover:scale-105"
+                      />
+                    ) : (
+                      <span className="font-display text-3xl font-extrabold uppercase tracking-[0.08em] text-white/80">
+                        {item.name}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-1 flex-col justify-between p-6">
+                    <div>
+                      <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-asrt-goldLight">
                         {item.category_label}
                       </span>
-                      {item.logo_url && (
-                        <img
-                          src={resolveApiMediaUrl(item.logo_url)}
-                          alt={item.name}
-                          className="h-10 w-auto max-w-[120px] object-contain"
-                        />
-                      )}
-                    </div>
-                    <h2 className="mt-4 font-display text-3xl font-bold uppercase text-white group-hover:text-asrt-accent">
-                      {item.name}
+                      <h2 className="mt-2 font-display text-3xl font-bold uppercase text-white group-hover:text-asrt-goldLight">
+                        {item.name}
                     </h2>
                     {item.tagline && (
                       <p className="mt-2 text-sm text-asrt-muted">{item.tagline}</p>
                     )}
                   </div>
-                  <div className="mt-6 flex items-center justify-between border-t border-white/[0.06] pt-3 font-mono text-[11px] uppercase text-asrt-muted group-hover:text-white">
-                    <span>Open Profile</span>
-                    <ArrowRight className="h-3.5 w-3.5 text-asrt-accent" />
+                    <div className="mt-6 flex items-center justify-between border-t border-white/[0.06] pt-3 font-mono text-[11px] uppercase text-asrt-muted group-hover:text-white">
+                      <span>Open Profile</span>
+                      <ArrowRight className="h-3.5 w-3.5 text-asrt-goldLight" />
+                    </div>
                   </div>
                 </Link>
               ))}

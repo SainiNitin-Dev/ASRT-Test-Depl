@@ -27,7 +27,6 @@ export const DEFAULT_HOME_PAYLOAD: HomePagePayload = {
       { platform: "Discord", label: "ASRT Discord", url: "https://discord.gg/PqNvPMYnZ", is_configured: true },
       { platform: "Instagram", label: "Instagram", url: "", is_configured: false },
       { platform: "YouTube", label: "YouTube", url: "", is_configured: false },
-      { platform: "X", label: "X / Twitter", url: "", is_configured: false },
     ],
     public_contact_json: {
       approved_public_email: "",

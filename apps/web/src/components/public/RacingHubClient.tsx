@@ -25,17 +25,20 @@ export function RacingHubClient() {
 
   return (
     <div className="min-h-screen bg-asrt-bg">
-      <section className="relative overflow-hidden border-b border-white/[0.08] py-16 lg:py-20">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gold-radial" />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-telemetry-grid opacity-20"
-        />
-        <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="mb-4 inline-flex items-center gap-3 font-mono text-[11px] uppercase tracking-[0.22em] text-asrt-muted">
-            <span className="text-asrt-goldLight">04</span>
-            <span className="h-px w-6 bg-white/15" />
-            <span>TRACK OPERATIONS &amp; CHAMPIONSHIPS</span>
+      <section className="relative overflow-hidden border-b border-white/[0.08] py-20 lg:py-24">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+          <img
+            src="/images/asrt-racing-grid.jpg"
+            alt=""
+            className="h-full w-full object-cover object-center opacity-45"
+          />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#07080A] via-[#07080A]/82 to-[#07080A]/50" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#07080A] via-transparent to-[#07080A]/60" />
+        </div>
+        <div className="relative z-10 mx-auto max-w-7xl px-5 sm:px-8">
+          <div className="mb-4 inline-flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.26em] text-asrt-goldLight">
+            <span className="h-[1px] w-7 bg-asrt-gold" />
+            <span>Track Operations &amp; Championships</span>
           </div>
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div>

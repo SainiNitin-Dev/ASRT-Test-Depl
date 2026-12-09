@@ -48,6 +48,7 @@ class RequestSizeLimitMiddleware(BaseHTTPMiddleware):
             "/media" in request.url.path
             or "/portrait" in request.url.path
             or "/homepage-banner/upload" in request.url.path
+            or "/upload-logo" in request.url.path
         )
         limit = (
             settings.max_upload_body_bytes if is_upload else settings.max_json_body_bytes

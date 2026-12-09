@@ -173,7 +173,7 @@ export function PlatformSessionProvider({ children }: { children: React.ReactNod
             }}
             role="status"
             aria-label="Owner preview simulation active"
-            className="sticky top-0 z-[70] overflow-hidden border-b border-asrt-gold/40 bg-[#100E09]/95 px-4 py-2 text-xs text-asrt-goldLight backdrop-blur-md"
+            className="fixed inset-x-0 top-[72px] z-[65] overflow-hidden border-b border-asrt-gold/40 bg-[#100E09]/95 px-4 py-2 text-xs text-asrt-goldLight backdrop-blur-md"
           >
             <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider">

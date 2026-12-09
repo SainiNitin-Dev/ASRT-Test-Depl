@@ -416,7 +416,6 @@ async def ensure_structural_seed(db: AsyncSession) -> None:
                 },
                 {"platform": "Instagram", "label": "Instagram", "url": "", "is_configured": False},
                 {"platform": "YouTube", "label": "YouTube", "url": "", "is_configured": False},
-                {"platform": "X", "label": "X / Twitter", "url": "", "is_configured": False},
             ],
             public_contact_json={
                 "approved_public_email": "",
@@ -425,18 +424,26 @@ async def ensure_structural_seed(db: AsyncSession) -> None:
         )
         db.add(brand)
     else:
-        # Non-destructively set the canonical user-provided ASRT Discord invite when unset
+        # Non-destructively set canonical ASRT Discord invite when unset & strip deprecated Twitter/X
+        cleaned_socials = []
+        socials_changed = False
+        for s in list(brand.social_links_json or []):
+            plat = str(s.get("platform", "")).strip().lower()
+            lbl = str(s.get("label", "")).strip().lower()
+            if plat in ("x", "twitter", "tiktok") or "twitter" in lbl:
+                socials_changed = True
+                continue
+            if plat == "discord" and not (s.get("url") or "").strip():
+                cleaned_socials.append(
+                    {**s, "url": CANONICAL_ASRT_DISCORD_INVITE, "is_configured": True}
+                )
+                socials_changed = True
+            else:
+                cleaned_socials.append(s)
         if not (brand.discord_invite_url or "").strip():
             brand.discord_invite_url = CANONICAL_ASRT_DISCORD_INVITE
-            updated_socials = []
-            for s in list(brand.social_links_json or []):
-                if str(s.get("platform", "")).lower() == "discord" and not (s.get("url") or "").strip():
-                    updated_socials.append(
-                        {**s, "url": CANONICAL_ASRT_DISCORD_INVITE, "is_configured": True}
-                    )
-                else:
-                    updated_socials.append(s)
-            brand.social_links_json = updated_socials
+        if socials_changed:
+            brand.social_links_json = cleaned_socials
 
     # 2. Header Navigation
     nav_result = await db.execute(select(NavigationItem).limit(1))

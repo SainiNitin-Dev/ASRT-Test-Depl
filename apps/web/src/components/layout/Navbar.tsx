@@ -11,7 +11,6 @@ import {
   Eye,
   Menu,
   Shield,
-  ShoppingBag,
   UserCheck,
   X,
 } from "lucide-react";
@@ -23,7 +22,6 @@ import {
 import { PublicSignInModal } from "@/components/layout/PublicSignInModal";
 import { AsrtBrandMark } from "@/components/ui/AsrtBrandMark";
 import { DiscordLogo, SteamLogo } from "@/components/ui/BrandLogos";
-import { PitShopBrandMark } from "@/components/ui/PitShopBrandMark";
 import {
   drawerOverlayTransition,
   drawerPanelTransition,
@@ -46,10 +44,11 @@ const PREVIEW_OPTIONS: { mode: OwnerPreviewMode; label: string; tag: string }[] 
 ];
 
 /**
- * Unified ASRT.co Global Navigation:
- * - Three-Dot Menu completely removed.
- * - Single three-line Hamburger Menu retained consistently across Desktop, Tablet & Mobile.
- * - Private Owner-Only Admin / User Preview Switch visible strictly to real authenticated Owner.
+ * Clean, Uncrowded International Motorsport Header:
+ * - Left: ASRT.co Driver Network brand identity.
+ * - Center: Clean, unboxed typographic page links + Partners dropdown + subtle Pit Shop link.
+ * - Right: Single restrained Account control + compact Owner-only switch (when authenticated) + single 3-line Hamburger menu.
+ * - Zero boxed button clutter; zero duplicated Join Discord or Account buttons in header; zero Three-Dot Menu.
  */
 export function Navbar({ brand, navigation }: NavbarProps) {
   const pathname = usePathname();
@@ -73,21 +72,21 @@ export function Navbar({ brand, navigation }: NavbarProps) {
   const dropdownRef = useRef<HTMLDivElement | null>(null);
   const previewRef = useRef<HTMLDivElement | null>(null);
 
+  const isHomeRoute = pathname === "/";
   const isPitShopRoute = pathname.startsWith("/pit-shop") || pathname.startsWith("/pit-stop");
   const pitShopPublicEnabled = brand.pit_shop_public_enabled !== false;
 
   // Respect Owner preview simulation visually without altering backend RBAC
-  const showAsSignedInDriver =
-    effectiveAccessState !== "guest" && (Boolean(realSession?.driver) || isSimulatingPreview);
-  const showEligibleDriverItem = effectiveAccessState === "verified_member";
-  const driverLabel =
+  const isSignedInAccount =
+    effectiveAccessState !== "guest" && (Boolean(realSession?.authenticated) || isSimulatingPreview);
+  const showEligibleDriverBadge = effectiveAccessState === "verified_member";
+  const accountLabel =
     isSimulatingPreview && previewMode === "verified_member"
       ? "Verified Preview"
       : isSimulatingPreview && previewMode === "steam_only"
         ? "Steam Preview"
-        : realSession?.driver?.racing_name || "Account";
+        : realSession?.driver?.racing_name || realSession?.user?.display_name || "Portal";
 
-  // Close drawer on route change
   useEffect(() => {
     setDrawerOpen(false);
     setPartnersOpen(false);
@@ -95,7 +94,7 @@ export function Navbar({ brand, navigation }: NavbarProps) {
   }, [pathname]);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 24);
+    const onScroll = () => setScrolled(window.scrollY > 28);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setPartnersOpen(false);
@@ -123,14 +122,9 @@ export function Navbar({ brand, navigation }: NavbarProps) {
     };
   }, []);
 
-  // Lock body scroll while navigation drawer is open
   useEffect(() => {
     if (typeof document === "undefined") return;
-    if (drawerOpen) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "";
-    }
+    document.body.style.overflow = drawerOpen ? "hidden" : "";
     return () => {
       document.body.style.overflow = "";
     };
@@ -186,44 +180,40 @@ export function Navbar({ brand, navigation }: NavbarProps) {
   return (
     <>
       <header
-        className={`sticky top-0 z-50 border-b transition-all duration-200 ${
-          scrolled
-            ? "border-white/[0.11] bg-[#07080A]/94 shadow-[0_12px_36px_rgba(0,0,0,0.65)] backdrop-blur-xl"
-            : "border-white/[0.07] bg-asrt-bg/84 backdrop-blur-lg"
+        className={`fixed inset-x-0 top-0 z-50 transition-all duration-300 ${
+          scrolled || !isHomeRoute
+            ? "border-b border-white/[0.08] bg-[#07080A] shadow-[0_10px_32px_rgba(0,0,0,0.65)]"
+            : "bg-gradient-to-b from-[#07080A]/85 via-[#07080A]/45 to-transparent"
         }`}
       >
-        <div
-          className={`mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 transition-all duration-200 sm:px-6 lg:px-8 ${
-            scrolled ? "h-16" : "h-[74px]"
-          }`}
-        >
+        <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-4 px-5 sm:px-8">
           {/* Left: Clean ASRT.co Brand Identity */}
           <Link
             href="/"
-            className="group flex shrink-0 items-center gap-3 focus-visible:outline-none"
+            className="group flex shrink-0 items-center gap-3 focus:outline-none"
             aria-label="ASRT.co Driver Network Home"
           >
             {brand.logo_url ? (
               <img
                 src={brand.logo_url}
                 alt={`${brand.organization_name} Logo`}
-                className="h-8 w-auto object-contain"
+                className="h-7 w-auto object-contain"
               />
             ) : (
               <AsrtBrandMark className="h-7 w-7 transition-transform duration-200 group-hover:scale-105" />
             )}
             <div className="flex flex-col">
-              <span className="font-display text-[22px] font-extrabold leading-none tracking-[0.07em] text-asrt-text">
+              <span className="font-display text-[21px] font-extrabold leading-none tracking-[0.07em] text-white">
                 ASRT<span className="text-asrt-gold">.co</span>
               </span>
-              <span className="mt-0.5 font-mono text-[8.5px] uppercase tracking-[0.26em] text-asrt-muted">
+              <span className="mt-0.5 text-[9px] font-medium uppercase tracking-[0.26em] text-white/55">
                 Driver Network
               </span>
             </div>
           </Link>
 
-          {/* Center: Clean Minimal Desktop Navigation */}
-          <nav aria-label="Main navigation" className="hidden items-center gap-1 lg:flex">
+          {/* Center: Clean, Unboxed Primary Navigation */}
+          <nav aria-label="Main navigation" className="hidden items-center gap-7 lg:flex">
             {primaryLinks.slice(0, 3).map((item) => {
               const active =
                 item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
@@ -232,39 +222,39 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                   key={item.href}
                   href={item.href}
                   aria-current={active ? "page" : undefined}
-                  className={`relative px-3 py-2 font-mono text-[11px] uppercase tracking-[0.15em] transition-colors ${
-                    active ? "text-white" : "text-asrt-muted hover:text-white"
+                  className={`relative py-2 text-[12px] font-medium uppercase tracking-[0.14em] transition-colors ${
+                    active ? "text-white" : "text-white/65 hover:text-white"
                   }`}
                 >
                   {item.label}
                   {active && (
-                    <span className="absolute inset-x-3 -bottom-[1px] h-[2px] bg-asrt-gold" />
+                    <span className="absolute inset-x-0 -bottom-0.5 h-[1.5px] bg-asrt-gold" />
                   )}
                 </Link>
               );
             })}
 
-            {/* Partners / Collaborators / Sponsors Dropdown */}
+            {/* Partners Dropdown */}
             <div ref={dropdownRef} className="relative">
               <button
                 type="button"
                 onClick={() => setPartnersOpen((v) => !v)}
                 aria-expanded={partnersOpen}
                 aria-haspopup="menu"
-                className={`relative inline-flex items-center gap-1 px-3 py-2 font-mono text-[11px] uppercase tracking-[0.15em] transition-colors ${
+                className={`relative inline-flex items-center gap-1.5 py-2 text-[12px] font-medium uppercase tracking-[0.14em] transition-colors ${
                   PARTNERS_GROUP_HREFS.has(pathname)
                     ? "text-white"
-                    : "text-asrt-muted hover:text-white"
+                    : "text-white/65 hover:text-white"
                 }`}
               >
                 <span>Partners</span>
                 <ChevronDown
                   className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                    partnersOpen ? "rotate-180 text-asrt-gold" : ""
+                    partnersOpen ? "rotate-180 text-asrt-gold" : "opacity-70"
                   }`}
                 />
                 {PARTNERS_GROUP_HREFS.has(pathname) && (
-                  <span className="absolute inset-x-3 -bottom-[1px] h-[2px] bg-asrt-gold" />
+                  <span className="absolute inset-x-0 -bottom-0.5 h-[1.5px] bg-asrt-gold" />
                 )}
               </button>
 
@@ -275,9 +265,9 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                     initial={dropdownTransition.initial}
                     animate={dropdownTransition.animate}
                     exit={dropdownTransition.exit}
-                    className="absolute left-0 top-full z-[60] w-52 pt-2.5"
+                    className="absolute left-0 top-full z-[60] w-52 pt-3"
                   >
-                    <div className="asrt-panel p-1.5 shadow-2xl">
+                    <div className="border border-white/10 bg-[#0B0D12] p-1.5 shadow-2xl">
                       {partnerSubLinks.map((item) => {
                         const subActive = pathname === item.href;
                         return (
@@ -287,14 +277,14 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                             role="menuitem"
                             aria-current={subActive ? "page" : undefined}
                             onClick={() => setPartnersOpen(false)}
-                            className={`flex items-center justify-between px-3.5 py-2.5 font-mono text-[11px] uppercase tracking-[0.14em] transition-colors ${
+                            className={`flex items-center justify-between px-3.5 py-2.5 text-[11px] font-medium uppercase tracking-[0.14em] transition-colors ${
                               subActive
-                                ? "bg-asrt-gold/15 text-asrt-goldLight"
-                                : "text-asrt-muted hover:bg-white/[0.04] hover:text-white"
+                                ? "bg-asrt-gold/12 text-asrt-goldLight"
+                                : "text-white/70 hover:bg-white/[0.04] hover:text-white"
                             }`}
                           >
                             <span>{item.label}</span>
-                            <ChevronRight className="h-3 w-3 opacity-60" />
+                            <ChevronRight className="h-3 w-3 opacity-50" />
                           </Link>
                         );
                       })}
@@ -311,72 +301,61 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                   key={item.href}
                   href={item.href}
                   aria-current={active ? "page" : undefined}
-                  className={`relative px-3 py-2 font-mono text-[11px] uppercase tracking-[0.15em] transition-colors ${
-                    active ? "text-white" : "text-asrt-muted hover:text-white"
+                  className={`relative py-2 text-[12px] font-medium uppercase tracking-[0.14em] transition-colors ${
+                    active ? "text-white" : "text-white/65 hover:text-white"
                   }`}
                 >
                   {item.label}
                   {active && (
-                    <span className="absolute inset-x-3 -bottom-[1px] h-[2px] bg-asrt-gold" />
+                    <span className="absolute inset-x-0 -bottom-0.5 h-[1.5px] bg-asrt-gold" />
                   )}
                 </Link>
               );
             })}
 
-            {/* Distinct Destination: ASRT.co PIT SHOP (strictly removed when Hidden) */}
+            {/* Pit Shop: Subtle, clean typographic link — no bulky box */}
             {pitShopPublicEnabled && (
               <Link
                 href="/pit-shop"
                 aria-current={isPitShopRoute ? "page" : undefined}
-                className={`ml-2 inline-flex items-center gap-2 border px-3 py-1.5 transition-colors ${
-                  isPitShopRoute
-                    ? "border-asrt-gold/70 bg-asrt-gold/12"
-                    : "border-white/12 bg-white/[0.02] hover:border-asrt-gold/55"
+                className={`relative inline-flex items-center gap-1.5 py-2 text-[12px] font-semibold uppercase tracking-[0.14em] transition-colors ${
+                  isPitShopRoute ? "text-asrt-goldLight" : "text-asrt-gold/90 hover:text-asrt-goldLight"
                 }`}
               >
-                <ShoppingBag className="h-3.5 w-3.5 text-asrt-gold" />
-                <PitShopBrandMark size="nav" />
+                <span className="h-1 w-1 rounded-full bg-asrt-gold" />
+                <span>Pit Shop</span>
+                {isPitShopRoute && (
+                  <span className="absolute inset-x-0 -bottom-0.5 h-[1.5px] bg-asrt-gold" />
+                )}
               </Link>
             )}
           </nav>
 
-          {/* Right Action Cluster: Account + Discord + Owner-Only Switch + Single Hamburger Menu */}
-          <div className="flex items-center gap-2">
-            {/* Desktop Account & Discord */}
-            <div className="hidden items-center gap-2 md:flex">
-              {showAsSignedInDriver ? (
+          {/* Right: Clean, Restrained Controls (Account + Owner Pill + Single Hamburger) */}
+          <div className="flex items-center gap-4">
+            {/* Single Restrained Account Control */}
+            <div className="hidden md:flex">
+              {isSignedInAccount ? (
                 <Link
                   href="/drivers/portal"
-                  className="inline-flex items-center gap-1.5 border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 font-mono text-[11px] uppercase tracking-[0.12em] text-emerald-200 transition-colors hover:border-emerald-400 hover:text-white"
+                  className="inline-flex items-center gap-2 text-[12px] font-medium uppercase tracking-[0.12em] text-white/90 transition-colors hover:text-asrt-goldLight"
                 >
-                  <UserCheck className="h-3.5 w-3.5 text-emerald-400" />
-                  <span className="max-w-[110px] truncate">{driverLabel}</span>
+                  <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                  <span className="max-w-[120px] truncate">{accountLabel}</span>
                 </Link>
               ) : (
                 <button
                   type="button"
                   onClick={openAccountModal}
-                  className="inline-flex items-center gap-2 border border-white/14 bg-white/[0.03] px-3 py-2 font-mono text-[11px] uppercase tracking-[0.12em] text-asrt-text transition-colors hover:border-asrt-gold/50 hover:bg-white/[0.06] hover:text-white"
+                  className="inline-flex items-center gap-2 text-[12px] font-medium uppercase tracking-[0.14em] text-white/80 transition-colors hover:text-white"
                 >
                   <SteamLogo className="h-3.5 w-3.5 text-asrt-goldLight" />
                   <span>Account</span>
                 </button>
               )}
-
-              {hasDiscordInvite ? (
-                <a
-                  href={discordInviteUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="asrt-panel-chamfer hidden items-center gap-1.5 bg-[#5865F2] px-3.5 py-2 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-white transition-colors hover:bg-[#4752C4] xl:inline-flex"
-                >
-                  <DiscordLogo className="h-3.5 w-3.5" />
-                  <span>Join Discord</span>
-                </a>
-              ) : null}
             </div>
 
-            {/* PRIVATE OWNER-ONLY ADMIN / USER PREVIEW SWITCH (Visible strictly to authenticated Owner) */}
+            {/* Compact Private Owner Mode Switch (Visible strictly to authenticated Owner) */}
             {isRealOwner && (
               <div ref={previewRef} className="relative">
                 <button
@@ -386,19 +365,19 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                   aria-haspopup="menu"
                   aria-label="Owner admin and user preview switch"
                   title="Owner Mode Switch: Admin vs User Preview"
-                  className={`inline-flex items-center gap-1.5 border px-2.5 py-2 font-mono text-[10px] font-semibold uppercase tracking-wider transition-all ${
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] transition-all ${
                     isSimulatingPreview
                       ? "border-asrt-gold bg-asrt-gold/20 text-asrt-goldLight"
-                      : "border-asrt-gold/45 bg-[#14120D] text-asrt-goldLight hover:border-asrt-gold hover:bg-asrt-gold/15"
+                      : "border-asrt-gold/40 bg-asrt-gold/10 text-asrt-goldLight hover:border-asrt-gold"
                   }`}
                 >
                   {isSimulatingPreview ? (
-                    <Eye className="h-3.5 w-3.5 text-asrt-goldLight" />
+                    <Eye className="h-3 w-3" />
                   ) : (
-                    <Shield className="h-3.5 w-3.5 text-asrt-gold" />
+                    <Shield className="h-3 w-3" />
                   )}
                   <span className="hidden sm:inline">
-                    {isSimulatingPreview ? "User Preview" : "Admin"}
+                    {isSimulatingPreview ? "Preview" : "Admin"}
                   </span>
                   <ChevronDown
                     className={`h-3 w-3 transition-transform ${previewMenuOpen ? "rotate-180" : ""}`}
@@ -413,7 +392,7 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                       initial={dropdownTransition.initial}
                       animate={dropdownTransition.animate}
                       exit={dropdownTransition.exit}
-                      className="absolute right-0 top-full z-[70] mt-2 w-64 border border-asrt-gold/30 bg-[#0B0C10] p-1.5 shadow-2xl"
+                      className="absolute right-0 top-full z-[70] mt-3 w-64 border border-white/12 bg-[#0B0D12] p-1.5 shadow-2xl"
                     >
                       <div className="border-b border-white/10 px-3 py-2">
                         <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-asrt-goldLight">
@@ -436,16 +415,16 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                                 setPreviewMode(opt.mode);
                                 setPreviewMenuOpen(false);
                               }}
-                              className={`flex w-full items-center justify-between px-3 py-2 text-left font-mono text-[11px] uppercase transition-colors ${
+                              className={`flex w-full items-center justify-between px-3 py-2 text-left text-[11px] font-medium uppercase tracking-wider transition-colors ${
                                 selected
-                                  ? "bg-asrt-gold/18 text-white"
-                                  : "text-asrt-muted hover:bg-white/[0.04] hover:text-white"
+                                  ? "bg-asrt-gold/15 text-white"
+                                  : "text-white/65 hover:bg-white/[0.04] hover:text-white"
                               }`}
                             >
                               <span>{opt.label}</span>
                               <span
-                                className={`text-[9px] tracking-widest ${
-                                  selected ? "text-asrt-goldLight" : "text-asrt-muted/70"
+                                className={`font-mono text-[9px] ${
+                                  selected ? "text-asrt-goldLight" : "text-white/40"
                                 }`}
                               >
                                 {opt.tag}
@@ -459,7 +438,7 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                           href="/admin"
                           role="menuitem"
                           onClick={() => setPreviewMenuOpen(false)}
-                          className="flex items-center justify-between px-3 py-2 font-mono text-[11px] font-semibold uppercase text-asrt-goldLight transition-colors hover:bg-asrt-gold/12 hover:text-white"
+                          className="flex items-center justify-between px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-asrt-goldLight transition-colors hover:bg-asrt-gold/12 hover:text-white"
                         >
                           <span className="inline-flex items-center gap-2">
                             <Shield className="h-3.5 w-3.5" />
@@ -474,30 +453,28 @@ export function Navbar({ brand, navigation }: NavbarProps) {
               </div>
             )}
 
-            {/* SINGLE UNIFIED THREE-LINE HAMBURGER NAVIGATION MENU (Desktop, Tablet & Mobile) */}
+            {/* Single Unified Three-Line Hamburger Menu (Desktop, Tablet & Mobile) */}
             <button
               type="button"
               onClick={() => setDrawerOpen((v) => !v)}
               aria-label={drawerOpen ? "Close navigation menu" : "Open navigation menu"}
               aria-expanded={drawerOpen}
               aria-controls="asrt-navigation-drawer"
-              className={`inline-flex h-9 w-9 items-center justify-center border transition-colors ${
-                drawerOpen
-                  ? "border-asrt-gold bg-asrt-gold/15 text-white"
-                  : "border-white/15 bg-white/[0.03] text-asrt-text hover:border-asrt-gold/60 hover:text-white"
-              }`}
+              className="inline-flex h-9 w-9 items-center justify-center text-white/80 transition-colors hover:text-asrt-goldLight"
             >
-              {drawerOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+              {drawerOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
           </div>
         </div>
       </header>
 
-      {/* UNIFIED SLIDE-OVER NAVIGATION DRAWER (Desktop, Tablet & Mobile) */}
+      {/* Spacer for non-home routes so fixed header never overlaps page content */}
+      {!isHomeRoute && <div className="h-[72px]" aria-hidden="true" />}
+
+      {/* Unified Slide-Over Navigation Drawer (Desktop, Tablet & Mobile) */}
       <AnimatePresence>
         {drawerOpen && (
           <div className="fixed inset-0 z-[80]" id="asrt-navigation-drawer">
-            {/* Backdrop */}
             <motion.div
               initial={drawerOverlayTransition.initial}
               animate={drawerOverlayTransition.animate}
@@ -507,7 +484,6 @@ export function Navbar({ brand, navigation }: NavbarProps) {
               aria-hidden="true"
             />
 
-            {/* Slide-Over Drawer Panel */}
             <motion.aside
               role="dialog"
               aria-modal="true"
@@ -515,39 +491,32 @@ export function Navbar({ brand, navigation }: NavbarProps) {
               initial={drawerPanelTransition.initial}
               animate={drawerPanelTransition.animate}
               exit={drawerPanelTransition.exit}
-              className="fixed inset-y-0 right-0 flex w-full max-w-sm flex-col border-l border-white/12 bg-[#090B0F] shadow-2xl"
+              className="fixed inset-y-0 right-0 flex w-full max-w-sm flex-col border-l border-white/10 bg-[#090B0F] shadow-2xl"
             >
-              {/* Drawer Header */}
-              <div className="flex items-center justify-between border-b border-white/10 px-6 py-5">
+              <div className="flex items-center justify-between border-b border-white/[0.08] px-6 py-5">
                 <div className="flex items-center gap-3">
                   <AsrtBrandMark className="h-6 w-6" />
-                  <div className="flex flex-col">
-                    <span className="font-display text-xl font-extrabold leading-none tracking-[0.08em] text-white">
-                      ASRT<span className="text-asrt-gold">.co</span>
-                    </span>
-                    <span className="mt-0.5 font-mono text-[9px] uppercase tracking-[0.24em] text-asrt-muted">
-                      Navigation
-                    </span>
-                  </div>
+                  <span className="font-display text-xl font-extrabold tracking-[0.08em] text-white">
+                    ASRT<span className="text-asrt-gold">.co</span>
+                  </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setDrawerOpen(false)}
                   aria-label="Close navigation menu"
-                  className="inline-flex h-8 w-8 items-center justify-center border border-white/12 text-asrt-muted transition-colors hover:border-asrt-gold/60 hover:text-white"
+                  className="inline-flex h-8 w-8 items-center justify-center text-white/65 transition-colors hover:text-white"
                 >
-                  <X className="h-4 w-4" />
+                  <X className="h-5 w-5" />
                 </button>
               </div>
 
-              {/* Drawer Body */}
-              <div className="flex-1 overflow-y-auto px-6 py-5">
-                {/* Category 1: Main Platform */}
+              <div className="flex-1 overflow-y-auto px-6 py-6">
+                {/* Primary Platform Destinations */}
                 <div>
-                  <p className="mb-2.5 font-mono text-[10px] uppercase tracking-[0.24em] text-asrt-gold">
-                    Platform
+                  <p className="mb-3 font-mono text-[10px] uppercase tracking-[0.24em] text-asrt-gold">
+                    Navigate
                   </p>
-                  <nav aria-label="Primary drawer navigation" className="space-y-1">
+                  <nav aria-label="Drawer navigation" className="space-y-1">
                     {primaryLinks.map((item) => {
                       const active =
                         item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
@@ -557,19 +526,17 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                           href={item.href}
                           aria-current={active ? "page" : undefined}
                           onClick={() => setDrawerOpen(false)}
-                          className={`flex items-center justify-between border-l-2 px-3.5 py-2.5 font-mono text-xs uppercase tracking-[0.15em] transition-colors ${
+                          className={`flex items-center justify-between py-2.5 text-sm font-medium uppercase tracking-[0.12em] transition-colors ${
                             active
-                              ? "border-asrt-gold bg-asrt-gold/10 text-white"
-                              : "border-transparent text-asrt-muted hover:border-white/25 hover:bg-white/[0.03] hover:text-white"
+                              ? "text-asrt-goldLight"
+                              : "text-white/75 hover:text-white"
                           }`}
                         >
                           <span>{item.label}</span>
-                          {item.href === "/drivers" && showEligibleDriverItem ? (
-                            <span className="border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 text-[9px] text-emerald-300">
-                              Verified
-                            </span>
+                          {item.href === "/drivers" && showEligibleDriverBadge ? (
+                            <span className="font-mono text-[10px] text-emerald-400">Verified</span>
                           ) : (
-                            <ChevronRight className="h-3.5 w-3.5 opacity-50" />
+                            <ChevronRight className="h-4 w-4 opacity-40" />
                           )}
                         </Link>
                       );
@@ -577,10 +544,10 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                   </nav>
                 </div>
 
-                {/* Category 2: Partnerships & Ecosystem */}
-                <div className="mt-6 border-t border-white/[0.08] pt-5">
-                  <p className="mb-2.5 font-mono text-[10px] uppercase tracking-[0.24em] text-asrt-gold">
-                    Ecosystem
+                {/* Ecosystem & Secondary Pages */}
+                <div className="mt-6 border-t border-white/[0.08] pt-6">
+                  <p className="mb-3 font-mono text-[10px] uppercase tracking-[0.24em] text-asrt-gold">
+                    Partnerships &amp; More
                   </p>
                   <div className="space-y-1">
                     {partnerSubLinks.map((item) => {
@@ -591,14 +558,12 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                           href={item.href}
                           aria-current={active ? "page" : undefined}
                           onClick={() => setDrawerOpen(false)}
-                          className={`flex items-center justify-between border-l-2 px-3.5 py-2 font-mono text-xs uppercase tracking-[0.14em] transition-colors ${
-                            active
-                              ? "border-asrt-gold bg-asrt-gold/10 text-white"
-                              : "border-transparent text-asrt-muted hover:border-white/25 hover:bg-white/[0.03] hover:text-white"
+                          className={`flex items-center justify-between py-2 text-xs font-medium uppercase tracking-[0.14em] transition-colors ${
+                            active ? "text-asrt-goldLight" : "text-white/65 hover:text-white"
                           }`}
                         >
                           <span>{item.label}</span>
-                          <ChevronRight className="h-3.5 w-3.5 opacity-50" />
+                          <ChevronRight className="h-3.5 w-3.5 opacity-40" />
                         </Link>
                       );
                     })}
@@ -606,57 +571,47 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                       href="/contact"
                       aria-current={pathname === "/contact" ? "page" : undefined}
                       onClick={() => setDrawerOpen(false)}
-                      className={`flex items-center justify-between border-l-2 px-3.5 py-2 font-mono text-xs uppercase tracking-[0.14em] transition-colors ${
+                      className={`flex items-center justify-between py-2 text-xs font-medium uppercase tracking-[0.14em] transition-colors ${
                         pathname === "/contact"
-                          ? "border-asrt-gold bg-asrt-gold/10 text-white"
-                          : "border-transparent text-asrt-muted hover:border-white/25 hover:bg-white/[0.03] hover:text-white"
+                          ? "text-asrt-goldLight"
+                          : "text-white/65 hover:text-white"
                       }`}
                     >
                       <span>Get in Touch</span>
-                      <ChevronRight className="h-3.5 w-3.5 opacity-50" />
+                      <ChevronRight className="h-3.5 w-3.5 opacity-40" />
                     </Link>
 
-                    {/* ASRT.co PIT SHOP (Strictly gated on global visibility) */}
                     {pitShopPublicEnabled && (
                       <Link
                         href="/pit-shop"
                         aria-current={isPitShopRoute ? "page" : undefined}
                         onClick={() => setDrawerOpen(false)}
-                        className={`mt-3 flex items-center justify-between border px-3.5 py-3 transition-colors ${
-                          isPitShopRoute
-                            ? "border-asrt-gold bg-asrt-gold/12"
-                            : "border-white/12 bg-black/50 hover:border-asrt-gold/60"
-                        }`}
+                        className="mt-3 flex items-center justify-between border-t border-white/[0.06] pt-3 text-xs font-semibold uppercase tracking-[0.16em] text-asrt-goldLight hover:text-white"
                       >
-                        <div className="flex items-center gap-2.5">
-                          <ShoppingBag className="h-4 w-4 text-asrt-gold" />
-                          <PitShopBrandMark size="nav" />
-                        </div>
-                        <span className="font-mono text-[10px] uppercase tracking-wider text-asrt-goldLight">
-                          India →
-                        </span>
+                        <span>ASRT.co PIT SHOP · India</span>
+                        <ChevronRight className="h-3.5 w-3.5" />
                       </Link>
                     )}
                   </div>
                 </div>
 
-                {/* Category 3: Account & Official Community (Zero Duplicate Controls) */}
-                <div className="mt-6 border-t border-white/[0.08] pt-5">
-                  <p className="mb-2.5 font-mono text-[10px] uppercase tracking-[0.24em] text-asrt-gold">
+                {/* Account & Official Discord Community (Single Canonical Location in Nav) */}
+                <div className="mt-6 border-t border-white/[0.08] pt-6">
+                  <p className="mb-3 font-mono text-[10px] uppercase tracking-[0.24em] text-asrt-gold">
                     Account &amp; Community
                   </p>
                   <div className="space-y-2.5">
-                    {showAsSignedInDriver ? (
+                    {isSignedInAccount ? (
                       <Link
                         href="/drivers/portal"
                         onClick={() => setDrawerOpen(false)}
-                        className="flex w-full items-center justify-between border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 font-mono text-xs uppercase tracking-wider text-emerald-200 transition-colors hover:border-emerald-400 hover:text-white"
+                        className="flex w-full items-center justify-between bg-white/[0.06] px-4 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-white transition-colors hover:bg-white/[0.1]"
                       >
                         <span className="inline-flex items-center gap-2.5">
                           <UserCheck className="h-4 w-4 text-emerald-400" />
-                          <span>{driverLabel} · Portal</span>
+                          <span>{accountLabel} · Driver Portal</span>
                         </span>
-                        <ChevronRight className="h-3.5 w-3.5" />
+                        <ChevronRight className="h-4 w-4 opacity-60" />
                       </Link>
                     ) : (
                       <button
@@ -665,57 +620,51 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                           setDrawerOpen(false);
                           openAccountModal();
                         }}
-                        className="asrt-panel-chamfer flex w-full items-center justify-between bg-asrt-accent px-4 py-3 font-mono text-xs font-semibold uppercase tracking-wider text-white transition-colors hover:bg-asrt-accentHover"
+                        className="flex w-full items-center justify-between bg-asrt-accent px-4 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-white transition-colors hover:bg-asrt-accentHover"
                       >
                         <span className="inline-flex items-center gap-2.5">
                           <SteamLogo className="h-4 w-4" />
-                          <span>Account · Steam Sign In</span>
+                          <span>Sign In with Steam</span>
                         </span>
-                        <ChevronRight className="h-3.5 w-3.5" />
+                        <ChevronRight className="h-4 w-4" />
                       </button>
                     )}
 
-                    {hasDiscordInvite ? (
+                    {hasDiscordInvite && (
                       <a
                         href={discordInviteUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={() => setDrawerOpen(false)}
-                        className="flex w-full items-center justify-between border border-[#5865F2]/55 bg-[#5865F2]/18 px-4 py-3 font-mono text-xs font-semibold uppercase tracking-wider text-white transition-colors hover:bg-[#5865F2]/30"
+                        className="flex w-full items-center justify-between border border-white/12 bg-white/[0.03] px-4 py-3 text-xs font-medium uppercase tracking-[0.14em] text-white/90 transition-colors hover:border-[#5865F2]/60 hover:bg-[#5865F2]/15 hover:text-white"
                       >
                         <span className="inline-flex items-center gap-2.5">
-                          <DiscordLogo className="h-4 w-4 text-[#B9C2FF]" />
+                          <DiscordLogo className="h-4 w-4 text-[#9AA5FF]" />
                           <span>Join ASRT Discord</span>
                         </span>
-                        <ExternalLink className="h-3.5 w-3.5 opacity-80" />
+                        <ExternalLink className="h-3.5 w-3.5 opacity-60" />
                       </a>
-                    ) : (
-                      <div className="border border-white/10 bg-black/40 px-4 py-3 font-mono text-[10px] uppercase text-asrt-muted">
-                        Official Discord Invite Pending
-                      </div>
                     )}
 
-                    {/* Owner Control Centre shown ONLY to real authenticated Owner */}
                     {isRealOwner && (
                       <Link
                         href="/admin"
                         onClick={() => setDrawerOpen(false)}
-                        className="flex w-full items-center justify-between border border-asrt-gold/45 bg-asrt-gold/10 px-4 py-3 font-mono text-xs font-semibold uppercase tracking-wider text-asrt-goldLight transition-colors hover:bg-asrt-gold/20 hover:text-white"
+                        className="flex w-full items-center justify-between border border-asrt-gold/35 bg-asrt-gold/10 px-4 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-asrt-goldLight transition-colors hover:bg-asrt-gold/20 hover:text-white"
                       >
                         <span className="inline-flex items-center gap-2.5">
                           <Shield className="h-4 w-4 text-asrt-gold" />
                           <span>Owner Admin Centre</span>
                         </span>
-                        <ChevronRight className="h-3.5 w-3.5" />
+                        <ChevronRight className="h-4 w-4" />
                       </Link>
                     )}
                   </div>
                 </div>
               </div>
 
-              {/* Drawer Footer */}
               <div className="border-t border-white/[0.08] px-6 py-4">
-                <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-asrt-muted">
+                <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-white/45">
                   One Team, One Territory
                 </p>
               </div>

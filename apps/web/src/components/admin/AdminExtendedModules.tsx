@@ -3,12 +3,15 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   Check,
+  ExternalLink,
+  Image as ImageIcon,
   KeyRound,
   Mail,
   Plus,
   RotateCcw,
   Send,
   Shield,
+  Star,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -29,8 +32,13 @@ export function AdminExtendedModules({
   const [dirItems, setDirItems] = useState<Record<string, unknown>[]>([]);
   const [dirName, setDirName] = useState("");
   const [dirTagline, setDirTagline] = useState("");
+  const [dirDescription, setDirDescription] = useState("");
   const [dirUrl, setDirUrl] = useState("");
+  const [dirInstagram, setDirInstagram] = useState("");
+  const [dirYoutube, setDirYoutube] = useState("");
   const [dirTier, setDirTier] = useState("");
+  const [dirSortOrder, setDirSortOrder] = useState("0");
+  const [dirUploadingId, setDirUploadingId] = useState<string | null>(null);
 
   // Racing & News state
   const [events, setEvents] = useState<Record<string, unknown>[]>([]);
@@ -159,24 +167,30 @@ export function AdminExtendedModules({
   }, [loadSection]);
 
   // -------------------------------------------------------------------------
-  // 1. PARTNERS, COLLABORATORS & SPONSORS (3 Independent Directories)
+  // 1. PARTNERS, COLLABORATORS & SPONSORS (Full Brand Identity & Logo Manager)
   // -------------------------------------------------------------------------
   if (section === "directories") {
     return (
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-display text-2xl font-bold uppercase text-white">
-            Independent Directories Management
-          </h2>
+          <div>
+            <h2 className="font-display text-2xl font-bold uppercase text-white">
+              Partners, Collaborators &amp; Sponsors
+            </h2>
+            <p className="mt-1 text-xs text-asrt-muted">
+              Upload official brand logos, manage descriptions &amp; social links, control display
+              order, and publish only approved organisations. New entries start safely as Draft.
+            </p>
+          </div>
           <div className="flex gap-2">
             {(["partners", "collaborators", "sponsors"] as const).map((k) => (
               <button
                 key={k}
                 type="button"
                 onClick={() => setDirKind(k)}
-                className={`border px-3 py-1.5 font-mono text-xs uppercase ${
+                className={`border px-3.5 py-1.5 font-mono text-xs uppercase transition-colors ${
                   dirKind === k
-                    ? "border-asrt-accent bg-asrt-accent/20 text-white"
+                    ? "border-asrt-gold/70 bg-asrt-gold/15 text-white"
                     : "border-white/15 text-asrt-muted hover:text-white"
                 }`}
               >
@@ -193,87 +207,233 @@ export function AdminExtendedModules({
               await adminApi.createDirectory(dirKind, {
                 name: dirName.trim(),
                 tagline: dirTagline.trim(),
+                description: dirDescription.trim(),
                 website_url: dirUrl.trim() || null,
+                instagram_url: dirInstagram.trim() || null,
+                youtube_url: dirYoutube.trim() || null,
                 category_or_tier: dirTier.trim(),
-                is_published: true,
-                is_featured: true,
+                sort_order: Number(dirSortOrder) || 0,
+                is_published: false,
+                is_featured: false,
               });
               setDirName("");
               setDirTagline("");
+              setDirDescription("");
               setDirUrl("");
+              setDirInstagram("");
+              setDirYoutube("");
               setDirTier("");
+              setDirSortOrder("0");
               await loadSection();
-              onNotify("ok", `Published new entry in ${dirKind}.`);
+              onNotify(
+                "ok",
+                `Created Draft in ${dirKind}. Upload its official logo and click Publish when approved.`
+              );
             } catch (err) {
               onNotify("err", err instanceof Error ? err.message : "Create failed.");
             }
           }}
-          className="grid gap-3 border border-white/10 bg-black/40 p-4 sm:grid-cols-12"
+          className="grid gap-3 border border-white/10 bg-black/40 p-5 sm:grid-cols-12"
         >
           <input
             type="text"
             required
             value={dirName}
             onChange={(e) => setDirName(e.target.value)}
-            placeholder={`New ${dirKind.slice(0, -1)} name`}
-            className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white sm:col-span-3"
-          />
-          <input
-            type="text"
-            value={dirTagline}
-            onChange={(e) => setDirTagline(e.target.value)}
-            placeholder="Tagline"
-            className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white sm:col-span-3"
-          />
-          <input
-            type="url"
-            value={dirUrl}
-            onChange={(e) => setDirUrl(e.target.value)}
-            placeholder="https://website.com"
-            className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white sm:col-span-2"
+            placeholder={`Organisation name (${dirKind.slice(0, -1)})`}
+            className="asrt-input text-xs sm:col-span-4"
           />
           <input
             type="text"
             value={dirTier}
             onChange={(e) => setDirTier(e.target.value)}
-            placeholder="Category / Tier"
-            className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white sm:col-span-2"
+            placeholder="Category / Tier (e.g. Hardware Partner)"
+            className="asrt-input text-xs sm:col-span-4"
+          />
+          <input
+            type="url"
+            value={dirUrl}
+            onChange={(e) => setDirUrl(e.target.value)}
+            placeholder="https://official-website.com"
+            className="asrt-input text-xs sm:col-span-4"
+          />
+          <input
+            type="text"
+            value={dirTagline}
+            onChange={(e) => setDirTagline(e.target.value)}
+            placeholder="Short tagline"
+            className="asrt-input text-xs sm:col-span-5"
+          />
+          <input
+            type="url"
+            value={dirInstagram}
+            onChange={(e) => setDirInstagram(e.target.value)}
+            placeholder="Instagram URL (optional)"
+            className="asrt-input text-xs sm:col-span-3"
+          />
+          <input
+            type="url"
+            value={dirYoutube}
+            onChange={(e) => setDirYoutube(e.target.value)}
+            placeholder="YouTube URL (optional)"
+            className="asrt-input text-xs sm:col-span-3"
+          />
+          <input
+            type="number"
+            value={dirSortOrder}
+            onChange={(e) => setDirSortOrder(e.target.value)}
+            placeholder="Order"
+            title="Display order"
+            className="asrt-input text-xs sm:col-span-1"
+          />
+          <textarea
+            rows={2}
+            value={dirDescription}
+            onChange={(e) => setDirDescription(e.target.value)}
+            placeholder="Full approved brand / partnership description..."
+            className="asrt-input text-xs sm:col-span-10"
           />
           <button
             type="submit"
-            className="inline-flex items-center justify-center gap-1 bg-asrt-accent px-3 py-2 font-mono text-xs font-semibold uppercase text-white sm:col-span-2"
+            className="inline-flex items-center justify-center gap-1.5 bg-asrt-accent px-4 py-2 font-mono text-xs font-semibold uppercase text-white transition-colors hover:bg-asrt-accentHover sm:col-span-2"
           >
-            <Plus className="h-3.5 w-3.5" /> Add
+            <Plus className="h-3.5 w-3.5" /> Add Draft
           </button>
         </form>
 
-        <div className="space-y-2 text-xs">
+        <div className="space-y-3 text-xs">
           {dirItems.map((item) => {
             const id = String(item.id);
+            const slug = String(item.slug || "");
             const pub = Boolean(item.is_published);
+            const featured = Boolean(item.is_featured);
+            const logoUrl = String(item.logo_url || "");
+            const sortOrder = Number(item.sort_order || 0);
             return (
               <div
                 key={id}
-                className="flex flex-wrap items-center justify-between gap-3 border border-white/10 bg-black/40 p-3.5"
+                className="flex flex-wrap items-center justify-between gap-4 border border-white/10 bg-black/45 p-4"
               >
-                <div>
-                  <p className="font-semibold text-white">{String(item.name)}</p>
-                  <p className="font-mono text-[10px] uppercase text-asrt-muted">
-                    /{dirKind}/{String(item.slug)} · {pub ? "Published" : "Draft"}
-                  </p>
+                <div className="flex items-center gap-4">
+                  <div className="flex h-14 w-24 shrink-0 items-center justify-center border border-white/10 bg-[#0A0C10] p-2">
+                    {logoUrl ? (
+                      <img
+                        src={resolveApiMediaUrl(logoUrl)}
+                        alt={`${String(item.name)} logo`}
+                        className="max-h-10 max-w-full object-contain"
+                      />
+                    ) : (
+                      <ImageIcon className="h-5 w-5 text-white/25" />
+                    )}
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-display text-lg font-bold uppercase text-white">
+                        {String(item.name)}
+                      </p>
+                      <span
+                        className={`border px-2 py-0.5 font-mono text-[9px] uppercase ${
+                          pub
+                            ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                            : "border-white/15 text-asrt-muted"
+                        }`}
+                      >
+                        {pub ? "Published" : "Draft"}
+                      </span>
+                      {featured && (
+                        <span className="border border-asrt-gold/40 bg-asrt-gold/10 px-2 py-0.5 font-mono text-[9px] uppercase text-asrt-goldLight">
+                          Featured
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 font-mono text-[10px] text-asrt-muted">
+                      /{dirKind}/{slug} · Order #{sortOrder}
+                      {item.tagline ? ` · ${String(item.tagline)}` : ""}
+                    </p>
+                  </div>
                 </div>
-                <div className="flex gap-2">
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 border border-asrt-gold/45 bg-asrt-gold/10 px-3 py-1.5 font-mono text-[10px] uppercase text-asrt-goldLight transition-colors hover:bg-asrt-gold/20">
+                    <Upload className="h-3 w-3" />
+                    <span>{dirUploadingId === id ? "Uploading..." : logoUrl ? "Replace Logo" : "Upload Logo"}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      disabled={dirUploadingId === id}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (!file) return;
+                        setDirUploadingId(id);
+                        try {
+                          const uploaded = await adminApi.uploadMedia(
+                            file,
+                            "cms",
+                            `${String(item.name)} official logo`
+                          );
+                          await adminApi.updateDirectory(dirKind, id, {
+                            logo_url: uploaded.public_url,
+                          });
+                          await loadSection();
+                          onNotify("ok", `Uploaded logo for ${String(item.name)}.`);
+                        } catch (err) {
+                          onNotify(
+                            "err",
+                            err instanceof Error ? err.message : "Logo upload failed."
+                          );
+                        } finally {
+                          setDirUploadingId(null);
+                        }
+                      }}
+                      className="sr-only"
+                      aria-label={`Upload logo for ${String(item.name)}`}
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await adminApi.updateDirectory(dirKind, id, { is_featured: !featured });
+                      await loadSection();
+                      onNotify("ok", featured ? "Removed from featured." : "Marked as featured.");
+                    }}
+                    title="Toggle featured"
+                    className={`inline-flex items-center gap-1 border px-2.5 py-1.5 font-mono text-[10px] uppercase ${
+                      featured
+                        ? "border-asrt-gold/50 text-asrt-goldLight"
+                        : "border-white/15 text-asrt-muted hover:text-white"
+                    }`}
+                  >
+                    <Star className="h-3 w-3" />
+                    <span>Featured</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={async () => {
                       await adminApi.updateDirectory(dirKind, id, { is_published: !pub });
                       await loadSection();
-                      onNotify("ok", pub ? "Unpublished." : "Published.");
+                      onNotify("ok", pub ? "Unpublished entry." : "Published entry live.");
                     }}
-                    className="border border-white/15 px-2.5 py-1 font-mono text-[10px] uppercase text-white"
+                    className="border border-white/15 px-3 py-1.5 font-mono text-[10px] uppercase text-white hover:border-asrt-gold/50"
                   >
                     {pub ? "Unpublish" : "Publish"}
                   </button>
+
+                  {pub && (
+                    <a
+                      href={`/${dirKind}/${slug}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Preview public profile"
+                      className="inline-flex items-center gap-1 border border-white/15 px-2.5 py-1.5 font-mono text-[10px] uppercase text-asrt-muted hover:text-white"
+                    >
+                      <span>View</span>
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
+
                   <button
                     type="button"
                     onClick={async () => {
@@ -282,7 +442,7 @@ export function AdminExtendedModules({
                       await loadSection();
                       onNotify("ok", "Deleted entry.");
                     }}
-                    className="border border-red-500/40 p-1.5 text-red-300"
+                    className="border border-red-500/40 p-1.5 text-red-300 hover:bg-red-500/10"
                     title="Delete"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -292,7 +452,10 @@ export function AdminExtendedModules({
             );
           })}
           {dirItems.length === 0 && (
-            <p className="text-asrt-muted">No entries in {dirKind} yet.</p>
+            <p className="border border-dashed border-white/10 p-6 text-center text-asrt-muted">
+              No entries in {dirKind} yet. Add a draft above and upload its official logo before
+              publishing.
+            </p>
           )}
         </div>
       </div>

@@ -169,6 +169,7 @@ export function DriversHubClient() {
         qaName.trim() || "Local QA Racer",
         cleanSuffix
       );
+      await refreshSession();
       if (res.onboarding_status !== "completed") {
         router.push("/drivers/onboarding?welcome=1");
       } else {
