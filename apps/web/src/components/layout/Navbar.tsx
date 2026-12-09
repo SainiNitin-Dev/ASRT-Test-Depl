@@ -213,8 +213,8 @@ export function Navbar({ brand, navigation }: NavbarProps) {
             aria-label="ASRT Home"
           >
             <AsrtBrandMark
-              src={brand.logo_url || "/images/asrt-logo.png"}
-              className="h-9 sm:h-10 transition-opacity duration-200 group-hover:opacity-95"
+              src={brand.logo_url || undefined}
+              className="h-7 sm:h-8 transition-opacity duration-200 group-hover:opacity-90"
             />
           </Link>
 
@@ -501,8 +501,8 @@ export function Navbar({ brand, navigation }: NavbarProps) {
             >
               <div className="flex items-center justify-between border-b border-white/[0.08] px-6 py-5">
                 <AsrtBrandMark
-                  src={brand.logo_url || "/images/asrt-logo.png"}
-                  className="h-9"
+                  src={brand.logo_url || undefined}
+                  className="h-7"
                 />
                 <button
                   type="button"

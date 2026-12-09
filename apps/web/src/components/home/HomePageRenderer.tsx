@@ -22,7 +22,9 @@ const SIM_TITLES = [
     name: "Assetto Corsa Competizione",
     discipline: "GT3 & GT4 Endurance",
     summary: "Dedicated GT endurance racing, sprint leagues, and structured driver standards.",
-    image: "/images/asrt-sim-acc.jpg",
+    image: "/images/sims/acc-screenshot.jpg",
+    logo: "/images/sims/acc-logo.svg",
+    logoClass: "h-7 max-w-[175px]",
     href: "/drivers?sim=acc",
   },
   {
@@ -30,7 +32,9 @@ const SIM_TITLES = [
     name: "Le Mans Ultimate",
     discipline: "Hypercar & Endurance",
     summary: "Multi-class prototype and GT3 endurance competition across iconic circuits.",
-    image: "/images/asrt-sim-lmu.jpg",
+    image: "/images/sims/lmu-screenshot.jpg",
+    logo: "/images/sims/lmu-logo.svg",
+    logoClass: "h-7 max-w-[165px]",
     href: "/drivers?sim=lmu",
   },
   {
@@ -38,7 +42,9 @@ const SIM_TITLES = [
     name: "iRacing",
     discipline: "Formula & Multi-Class",
     summary: "Scheduled official series, special endurance events, and competitive open-wheel grids.",
-    image: "/images/asrt-sim-iracing.jpg",
+    image: "/images/sims/iracing-screenshot.jpg",
+    logo: "/images/sims/iracing-logo.png",
+    logoClass: "h-7 max-w-[140px]",
     href: "/drivers?sim=iracing",
   },
   {
@@ -46,7 +52,9 @@ const SIM_TITLES = [
     name: "Assetto Corsa",
     discipline: "Track Days & No Hesi",
     summary: "Versatile circuit sessions, GT grids, and organised No Hesi community drives.",
-    image: "/images/asrt-sim-ac.jpg",
+    image: "/images/sims/ac-screenshot.jpg",
+    logo: "/images/sims/ac-logo.svg",
+    logoClass: "h-7 max-w-[170px]",
     href: "/drivers?sim=ac",
   },
 ];
@@ -186,142 +194,178 @@ export function HomePageRenderer({ payload, apiConnected }: HomePageRendererProp
             initial="hidden"
             whileInView="visible"
             viewport={{ once: true, amount: 0.08 }}
-            className="grid gap-5 md:grid-cols-2 lg:grid-cols-4"
+            className="grid gap-5 md:grid-cols-6"
           >
-            {/* 01 · Drivers Network */}
-            <motion.div variants={staggerItem}>
+            {/* 01 · Drivers */}
+            <motion.div variants={staggerItem} className="md:col-span-3">
               <Link
                 href="/drivers"
                 className="asrt-media-card group flex min-h-[290px] flex-col justify-between bg-[#0E1117] p-7"
               >
                 <img
-                  src="/images/asrt-drivers-network.jpg"
+                  src="/images/asrt-drivers-pack.jpg"
                   alt=""
                   aria-hidden="true"
-                  className="asrt-media-img absolute inset-0 h-full w-full object-cover"
+                  className="asrt-media-img absolute inset-0 h-full w-full object-cover object-center"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#07080A] via-[#07080A]/62 to-[#07080A]/25" />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#07080A] via-[#07080A]/52 to-[#07080A]/20" />
                 <div className="relative z-10 flex items-center justify-between">
                   <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-asrt-goldLight">
-                    01 · Community
+                    01 · Drivers
                   </span>
-                  <ArrowUpRight className="h-4 w-4 text-white/60 transition-all group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-asrt-goldLight" />
+                  <ArrowUpRight className="h-4 w-4 text-white/65 transition-all group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-asrt-goldLight" />
                 </div>
                 <div className="relative z-10">
-                  <h3 className="font-display text-3xl font-bold uppercase text-white">
+                  <h3 className="font-display text-3xl font-bold uppercase text-white sm:text-4xl">
                     Drivers
                   </h3>
-                  <p className="mt-2 text-xs leading-relaxed text-white/75">
-                    Connected driver profiles across ACC, LMU, iRacing, and Assetto Corsa.
+                  <p className="mt-2 max-w-md text-xs leading-relaxed text-white/80">
+                    Connected verified driver profiles and independent simulator directories across
+                    ACC, LMU, iRacing, and Assetto Corsa.
                   </p>
                 </div>
               </Link>
             </motion.div>
 
-            {/* 02 · Sim Shepherds */}
-            <motion.div variants={staggerItem}>
+            {/* 02 · ASRT Network (Real Sim-Racing Esports Arena Photography) */}
+            <motion.div variants={staggerItem} className="md:col-span-3">
+              <Link
+                href="/contact#discord"
+                className="asrt-media-card group flex min-h-[290px] flex-col justify-between bg-[#0E1117] p-7"
+              >
+                <img
+                  src="/images/asrt-network-esports.jpg"
+                  alt=""
+                  aria-hidden="true"
+                  className="asrt-media-img absolute inset-0 h-full w-full object-cover object-[50%_78%]"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#07080A] via-[#07080A]/58 to-[#07080A]/25" />
+                <div className="relative z-10 flex items-center justify-between">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-asrt-goldLight">
+                    02 · Community
+                  </span>
+                  <ArrowUpRight className="h-4 w-4 text-white/65 transition-all group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-asrt-goldLight" />
+                </div>
+                <div className="relative z-10">
+                  <h3 className="font-display text-3xl font-bold uppercase text-white sm:text-4xl">
+                    ASRT Network
+                  </h3>
+                  <p className="mt-2 max-w-md text-xs leading-relaxed text-white/80">
+                    Live Discord paddock, driver friends, private messaging, and verified community
+                    membership uniting Indian and international racers.
+                  </p>
+                </div>
+              </Link>
+            </motion.div>
+
+            {/* 03 · Sim Shepherds */}
+            <motion.div
+              variants={staggerItem}
+              className={pitShopPublicEnabled ? "md:col-span-2" : "md:col-span-2"}
+            >
               <Link
                 href="/sim-shepherds"
-                className="asrt-media-card group flex min-h-[290px] flex-col justify-between bg-[#0E1117] p-7"
+                className="asrt-media-card group flex min-h-[260px] flex-col justify-between bg-[#0E1117] p-7"
               >
                 <img
                   src="/images/asrt-sim-shepherds.jpg"
                   alt=""
                   aria-hidden="true"
-                  className="asrt-media-img absolute inset-0 h-full w-full object-cover"
+                  className="asrt-media-img absolute inset-0 h-full w-full object-cover object-center"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#07080A] via-[#07080A]/62 to-[#07080A]/25" />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#07080A] via-[#07080A]/56 to-[#07080A]/20" />
                 <div className="relative z-10 flex items-center justify-between">
                   <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-asrt-goldLight">
-                    02 · Division
+                    03 · Division
                   </span>
-                  <ArrowUpRight className="h-4 w-4 text-white/60 transition-all group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-asrt-goldLight" />
+                  <ArrowUpRight className="h-4 w-4 text-white/65 transition-all group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-asrt-goldLight" />
                 </div>
                 <div className="relative z-10">
                   <h3 className="font-display text-3xl font-bold uppercase text-white">
                     Sim Shepherds
                   </h3>
-                  <p className="mt-2 text-xs leading-relaxed text-white/75">
+                  <p className="mt-2 text-xs leading-relaxed text-white/80">
                     ASRT&apos;s Official Competitive Division for endurance and GT competition.
                   </p>
                 </div>
               </Link>
             </motion.div>
 
-            {/* 03 · Racing & Events */}
-            <motion.div variants={staggerItem}>
+            {/* 04 · Racing & Events */}
+            <motion.div variants={staggerItem} className="md:col-span-2">
               <Link
                 href="/racing"
-                className="asrt-media-card group flex min-h-[290px] flex-col justify-between bg-[#0E1117] p-7"
+                className="asrt-media-card group flex min-h-[260px] flex-col justify-between bg-[#0E1117] p-7"
               >
                 <img
                   src="/images/asrt-racing-grid.jpg"
                   alt=""
                   aria-hidden="true"
-                  className="asrt-media-img absolute inset-0 h-full w-full object-cover"
+                  className="asrt-media-img absolute inset-0 h-full w-full object-cover object-center"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#07080A] via-[#07080A]/62 to-[#07080A]/25" />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#07080A] via-[#07080A]/56 to-[#07080A]/20" />
                 <div className="relative z-10 flex items-center justify-between">
                   <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-asrt-goldLight">
-                    03 · Track
+                    04 · Track
                   </span>
-                  <ArrowUpRight className="h-4 w-4 text-white/60 transition-all group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-asrt-goldLight" />
+                  <ArrowUpRight className="h-4 w-4 text-white/65 transition-all group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-asrt-goldLight" />
                 </div>
                 <div className="relative z-10">
                   <h3 className="font-display text-3xl font-bold uppercase text-white">
                     Racing &amp; Events
                   </h3>
-                  <p className="mt-2 text-xs leading-relaxed text-white/75">
+                  <p className="mt-2 text-xs leading-relaxed text-white/80">
                     Official calendars, race briefings, grid registrations, and verified results.
                   </p>
                 </div>
               </Link>
             </motion.div>
 
-            {/* 04 · ASRT.co Pit Shop (or Partners when Pit Shop is hidden) */}
-            <motion.div variants={staggerItem}>
+            {/* 05 · ASRT.co Pit Shop (Real Sim-Racing Hardware Photo; or Partners when Pit Shop is hidden) */}
+            <motion.div variants={staggerItem} className="md:col-span-2">
               {pitShopPublicEnabled ? (
                 <Link
                   href="/pit-shop"
-                  className="asrt-media-card group flex min-h-[290px] flex-col justify-between bg-[#0E1117] p-7"
+                  className="asrt-media-card group flex min-h-[260px] flex-col justify-between bg-[#0E1117] p-7"
                 >
                   <img
-                    src="/images/asrt-pitshop-rig.jpg"
+                    src="/images/pitshop-hardware-real.jpg"
                     alt=""
                     aria-hidden="true"
-                    className="asrt-media-img absolute inset-0 h-full w-full object-cover"
+                    className="asrt-media-img absolute inset-0 h-full w-full object-cover object-center"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#07080A] via-[#07080A]/65 to-[#07080A]/30" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#07080A] via-[#07080A]/60 to-[#07080A]/24" />
                   <div className="relative z-10 flex items-center justify-between">
                     <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-asrt-goldLight">
-                      04 · Hardware
+                      05 · Hardware
                     </span>
-                    <ArrowUpRight className="h-4 w-4 text-white/60 transition-all group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-asrt-goldLight" />
+                    <ArrowUpRight className="h-4 w-4 text-white/65 transition-all group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-asrt-goldLight" />
                   </div>
                   <div className="relative z-10">
                     <PitShopBrandMark size="nav" className="mb-2" />
-                    <p className="mt-2 text-xs leading-relaxed text-white/75">
-                      Verified INR sim-racing gear listings from approved Indian retailers.
+                    <p className="mt-2 text-xs leading-relaxed text-white/80">
+                      Real INR sim-racing hardware price comparison across approved Indian
+                      retailers.
                     </p>
                   </div>
                 </Link>
               ) : (
                 <Link
                   href="/partners"
-                  className="asrt-media-card group flex min-h-[290px] flex-col justify-between bg-[#0E1117] p-7"
+                  className="asrt-media-card group flex min-h-[260px] flex-col justify-between bg-[#0E1117] p-7"
                 >
                   <div className="absolute inset-0 bg-gradient-to-br from-asrt-gold/[0.1] via-[#0C0E14] to-[#07080A]" />
                   <div className="relative z-10 flex items-center justify-between">
                     <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-asrt-goldLight">
-                      04 · Ecosystem
+                      05 · Ecosystem
                     </span>
-                    <ArrowUpRight className="h-4 w-4 text-white/60 transition-all group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-asrt-goldLight" />
+                    <ArrowUpRight className="h-4 w-4 text-white/65 transition-all group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-asrt-goldLight" />
                   </div>
                   <div className="relative z-10">
                     <h3 className="font-display text-3xl font-bold uppercase text-white">
                       Partners
                     </h3>
-                    <p className="mt-2 text-xs leading-relaxed text-white/70">
+                    <p className="mt-2 text-xs leading-relaxed text-white/75">
                       Approved official partners, community collaborators, and sponsors.
                     </p>
                   </div>
@@ -332,7 +376,7 @@ export function HomePageRenderer({ payload, apiConnected }: HomePageRendererProp
         </div>
       </section>
 
-      {/* 4. Sim Racing Titles — Distinct Editorial Visuals for ACC, LMU, iRacing & AC */}
+      {/* 4. Sim Racing Titles — Official Game Screenshots & Developer Logos */}
       <section
         id="sim-racing-titles"
         aria-label="Sim Racing Titles"
@@ -347,8 +391,9 @@ export function HomePageRenderer({ payload, apiConnected }: HomePageRendererProp
               </h2>
             </div>
             <p className="max-w-md text-xs leading-relaxed text-white/55 sm:text-right">
-              Each simulator keeps independent driver records and directories. Original ASRT
-              editorial imagery represents each racing discipline.
+              Each simulator keeps independent driver records and directories. Official game
+              screenshots and logos belong to Kunos Simulazioni, Studio 397 / Motorsport Games, and
+              iRacing.com.
             </p>
           </div>
 
@@ -368,26 +413,31 @@ export function HomePageRenderer({ payload, apiConnected }: HomePageRendererProp
                   <div className="relative aspect-[16/10] w-full overflow-hidden bg-black">
                     <img
                       src={sim.image}
-                      alt={`${sim.name} — ${sim.discipline}`}
+                      alt={`${sim.name} official screenshot`}
                       loading="lazy"
-                      className="asrt-media-img h-full w-full object-cover"
+                      className="asrt-media-img h-full w-full object-cover object-center"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#0D1016] via-transparent to-transparent" />
-                    <span className="absolute left-3.5 top-3.5 border border-white/15 bg-[#07080A]/80 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-asrt-goldLight backdrop-blur-sm">
-                      {sim.code}
-                    </span>
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#0D1016] via-[#0D1016]/25 to-transparent" />
+                    <div className="absolute inset-x-4 bottom-3.5 flex items-end justify-between gap-3">
+                      <img
+                        src={sim.logo}
+                        alt={`${sim.name} logo`}
+                        loading="lazy"
+                        className={`${sim.logoClass} w-auto object-contain object-left drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]`}
+                      />
+                    </div>
                   </div>
                   <div className="flex flex-1 flex-col justify-between p-5">
                     <div>
-                      <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-white/45">
+                      <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-asrt-goldLight/85">
                         {sim.discipline}
                       </p>
                       <h3 className="mt-1.5 font-display text-2xl font-bold uppercase text-white transition-colors group-hover:text-asrt-goldLight">
                         {sim.name}
                       </h3>
-                      <p className="mt-2 text-xs leading-relaxed text-white/60">{sim.summary}</p>
+                      <p className="mt-2 text-xs leading-relaxed text-white/65">{sim.summary}</p>
                     </div>
-                    <span className="mt-5 inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-white/60 transition-colors group-hover:text-white">
+                    <span className="mt-5 inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-white/65 transition-colors group-hover:text-white">
                       <span>Explore Directory</span>
                       <ArrowRight className="h-3 w-3 text-asrt-goldLight transition-transform group-hover:translate-x-1" />
                     </span>

@@ -193,9 +193,9 @@ export function DriversHubClient() {
       >
         <div aria-hidden="true" className="pointer-events-none absolute inset-0">
           <img
-            src="/images/asrt-drivers-network.jpg"
+            src="/images/asrt-network-esports.jpg"
             alt=""
-            className="h-full w-full object-cover object-center opacity-40"
+            className="h-full w-full object-cover object-[50%_75%] opacity-42"
           />
           <div className="absolute inset-0 bg-gradient-to-r from-[#07080A] via-[#07080A]/86 to-[#07080A]/58" />
           <div className="absolute inset-0 bg-gradient-to-t from-[#07080A] via-transparent to-[#07080A]/60" />

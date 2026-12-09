@@ -50,8 +50,8 @@ export function Footer({ brand }: FooterProps) {
           <div className="lg:col-span-4">
             <Link href="/" className="inline-flex items-center" aria-label="ASRT Home">
               <AsrtBrandMark
-                src={brand.logo_url || "/images/asrt-logo.png"}
-                className="h-10"
+                src={brand.logo_url || undefined}
+                className="h-8"
               />
             </Link>
             <p className="mt-4 max-w-xs text-xs leading-relaxed text-white/55">

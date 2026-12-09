@@ -32,7 +32,7 @@ interface PublishedBannerConfig {
   alt_text?: string;
 }
 
-const DEFAULT_HERO_PHOTO = "/images/asrt-hero-driver-gt3.jpg";
+const DEFAULT_HERO_PHOTO = "/images/asrt-hero-gt3.jpg";
 
 /**
  * Full-Bleed Art-Directed ASRT Hero:
@@ -101,8 +101,8 @@ export function HeroSection({ section, brand }: HeroSectionProps) {
       ? resolveMediaUrl(c.hero_mobile_image_url)
       : desktopImage;
 
-  const focalX = publishedBanner?.focal_x ?? 72;
-  const focalY = publishedBanner?.focal_y ?? 42;
+  const focalX = publishedBanner?.focal_x ?? 68;
+  const focalY = publishedBanner?.focal_y ?? 52;
   const zoom = publishedBanner?.zoom ?? 1;
   const overlayOpacity =
     publishedBanner && typeof publishedBanner.overlay_opacity === "number"

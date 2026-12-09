@@ -131,22 +131,22 @@ body {
 
 .asrt-media-card:hover {
   transform: translateY(-3px);
-  border-color: rgba(201, 164, 92, 0.45);
+  border-color: rgba(201, 164, 92, 0.48);
   box-shadow: 0 28px 60px -24px rgba(0, 0, 0, 0.95);
 }
 
 .asrt-media-img {
-  filter: brightness(0.84) contrast(1.03) saturate(0.96);
+  filter: brightness(0.9) contrast(1.03) saturate(0.98);
   transform: scale(1);
   transition:
-    transform 620ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 640ms cubic-bezier(0.22, 1, 0.36, 1),
     filter 520ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform, filter;
 }
 
 .asrt-media-card:hover .asrt-media-img {
-  filter: brightness(1.06) contrast(1.06) saturate(1.05);
-  transform: scale(1.045);
+  filter: brightness(1.09) contrast(1.06) saturate(1.06);
+  transform: scale(1.048);
 }
 
 .asrt-gold-hairline {

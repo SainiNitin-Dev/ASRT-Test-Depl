@@ -143,16 +143,16 @@ export function PitStopMarketplaceClient() {
           Owner / Admin Preview — ASRT.co PIT SHOP is currently HIDDEN from public visitors.
         </div>
       )}
-      {/* Distinct Marketplace Hero Header with Direct-Drive Hardware Photography */}
+      {/* Distinct Marketplace Hero Header with Real Sim-Racing Hardware Photography */}
       <section className="relative overflow-hidden border-b border-white/[0.08] bg-[#07080B] py-16 lg:py-20">
         <div aria-hidden="true" className="pointer-events-none absolute inset-0">
           <img
-            src="/images/asrt-pitshop-rig.jpg"
+            src="/images/pitshop-hardware-real.jpg"
             alt=""
-            className="h-full w-full object-cover object-right opacity-45"
+            className="h-full w-full object-cover object-center opacity-50"
           />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#07080A] via-[#07080A]/85 to-[#07080A]/45" />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#07080A] via-transparent to-[#07080A]/60" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#07080A] via-[#07080A]/84 to-[#07080A]/40" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#07080A] via-transparent to-[#07080A]/55" />
         </div>
         <div className="relative z-10 mx-auto max-w-7xl px-5 sm:px-8">
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
@@ -374,26 +374,102 @@ export function PitStopMarketplaceClient() {
               ))}
             </div>
           ) : (
-            <div className="asrt-panel p-10 text-center">
-              <ShoppingBag className="mx-auto h-10 w-10 text-asrt-accent/70" />
-              <h2 className="mt-4 font-display text-3xl font-bold uppercase text-white">
-                {hasActiveFilters
-                  ? "No Matching Hardware Offers Found"
-                  : "No Live Retailer Offers Published Yet"}
-              </h2>
-              <p className="mx-auto mt-3 max-w-xl text-sm text-asrt-muted">
-                ASRT.co Pit Shop never fabricates prices, stock, or affiliate links. Once Indian
-                sim-racing retailers are onboarded and approved feeds are imported through the Owner
-                Admin Control Centre, verified comparisons appear here automatically.
-              </p>
-              <div className="mt-6 flex flex-wrap justify-center gap-3">
-                <Link
-                  href="/admin"
-                  className="asrt-panel-chamfer inline-flex items-center gap-2 bg-asrt-accent px-5 py-2.5 font-mono text-xs font-semibold uppercase tracking-wider text-white hover:bg-asrt-accentHover"
-                >
-                  <Package className="h-4 w-4" />
-                  <span>Onboard Retailers in Owner Admin</span>
-                </Link>
+            <div className="space-y-8">
+              <div className="asrt-panel p-8 sm:p-10">
+                <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+                  <div className="max-w-2xl">
+                    <p className="asrt-eyebrow">Verified Hardware Catalog · Zero Invented Offers</p>
+                    <h2 className="mt-3 font-display text-3xl font-bold uppercase text-white sm:text-4xl">
+                      {hasActiveFilters
+                        ? "No Matching Hardware Offers Found"
+                        : "Awaiting Approved Indian Retailer Feeds"}
+                    </h2>
+                    <p className="mt-3 text-sm leading-relaxed text-asrt-muted">
+                      ASRT.co Pit Shop displays genuine manufacturer and retailer product
+                      photography, live INR pricing, and verified stock strictly from onboarded
+                      Indian retailers. No placeholder products, invented models, or artificial gear
+                      listings are shown.
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 flex-wrap gap-3">
+                    <Link
+                      href="/admin"
+                      className="asrt-panel-chamfer inline-flex items-center gap-2 bg-asrt-accent px-5 py-3 font-mono text-xs font-semibold uppercase tracking-wider text-white hover:bg-asrt-accentHover"
+                    >
+                      <Package className="h-4 w-4" />
+                      <span>Onboard Retailers in Admin</span>
+                    </Link>
+                  </div>
+                </div>
+
+                {/* Supported Equipment Domains Ready For Authorised Retailer Feeds */}
+                <div className="mt-8 border-t border-white/[0.08] pt-8">
+                  <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-white/50">
+                    Supported Sim-Racing Equipment Categories
+                  </p>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    {[
+                      {
+                        key: "wheelbases",
+                        title: "Direct-Drive Wheelbases",
+                        note: "Entry to flagship high-torque servo bases with INR comparison.",
+                      },
+                      {
+                        key: "steering_wheels",
+                        title: "GT & Formula Wheels",
+                        note: "Quick-release rims, carbon plates, rotary encoders, and dual clutches.",
+                      },
+                      {
+                        key: "pedals",
+                        title: "Load-Cell & Hydraulic Pedals",
+                        note: "Progressive brake feel, elastomer stacks, and heel plates.",
+                      },
+                      {
+                        key: "cockpits",
+                        title: "Aluminium Profile Rigs",
+                        note: "8020/4080 extrusion cockpits, wheel stands, and stiff mounts.",
+                      },
+                      {
+                        key: "seats",
+                        title: "Racing Bucket Seats",
+                        note: "Fibreglass and reclining sim seats with bracket compatibility.",
+                      },
+                      {
+                        key: "shifters_handbrakes",
+                        title: "Shifters & Handbrakes",
+                        note: "H-pattern, sequential shifters, and load-cell handbrakes.",
+                      },
+                      {
+                        key: "monitors",
+                        title: "Triples & Ultrawide Displays",
+                        note: "High-refresh sim displays and integrated freestanding mounts.",
+                      },
+                      {
+                        key: "accessories",
+                        title: "Telemetry & Accessories",
+                        note: "Button boxes, DDU screens, bass shakers, and racing gloves.",
+                      },
+                    ].map((cat) => (
+                      <button
+                        key={cat.key}
+                        type="button"
+                        onClick={() => setCategory(cat.key)}
+                        className="group border border-white/[0.08] bg-[#0B0D12] p-4 text-left transition-colors hover:border-asrt-gold/45 hover:bg-[#10131B]"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-display text-lg font-bold uppercase text-white group-hover:text-asrt-goldLight">
+                            {cat.title}
+                          </span>
+                          <ShoppingBag className="h-3.5 w-3.5 shrink-0 text-white/35 group-hover:text-asrt-goldLight" />
+                        </div>
+                        <p className="mt-1.5 text-xs leading-relaxed text-white/55">{cat.note}</p>
+                        <p className="mt-3 font-mono text-[10px] uppercase tracking-wider text-white/40">
+                          0 live retailer offers
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             </div>
           )}

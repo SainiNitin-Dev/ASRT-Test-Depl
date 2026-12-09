@@ -25,7 +25,7 @@ interface HomepageBannerManagerProps {
 
 type PreviewViewport = "desktop" | "tablet" | "mobile";
 
-const DEFAULT_HERO_IMAGE = "/images/asrt-hero-driver-gt3.jpg";
+const DEFAULT_HERO_IMAGE = "/images/asrt-hero-gt3.jpg";
 
 export function HomepageBannerManager({ onNotify }: HomepageBannerManagerProps) {
   const [state, setState] = useState<HomepageBannerState | null>(null);

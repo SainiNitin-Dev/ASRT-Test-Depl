@@ -1,49 +1,86 @@
-# ASRT.co Driver Network — Final Polish, Typography, Brand Identity, Imagery, Live Discord & Motion Verification Report
+# ASRT — Final Visual Rework Acceptance Report
 
 **Date:** 2026-12-09  
 **Project Root:** `E:\ASRT-Platform`  
-**Git Branch:** `main` (Prior baseline: `d2c9811`; Final Professional Polish, Brand Crest, Hero Driver+GT3 Visual, Sim Racing Titles, Live Official Discord Counts, Sim Shepherds Sync & Floating Access Preview Switcher committed cleanly on `main`)  
+**Git Branch:** `main` (Prior baseline: `d6d0090`; Visual Rework committed cleanly on `main`)  
 **Environment:** Local Windows Full-Stack Preview (`http://127.0.0.1:3000` Next.js 15 production build, `http://127.0.0.1:8000` FastAPI + SQLite local dev DB `apps/api/asrt_dev.db`).  
-**Deployment Status:** **Local-only.** Oracle Cloud remains untouched until explicit Owner approval.
+**Deployment Status:** **Local-only.** Oracle Cloud remains untouched; mandatory monthly cost remains **\$0.00 / month**.
 
 ---
 
-## 1. Finishing Pass Audit & Verification Matrix
+## 1. Honest Stage-by-Stage Visual Rework Status
 
-| Area | What Was Delivered & Verified | Truthful Status |
-| :--- | :--- | :---: |
-| **Typography & Layout (`globals.css`, all pages)** | Established a consistent motorsport editorial scale (`.asrt-eyebrow`, `.asrt-display-hero`, `.asrt-display-section`, `.asrt-lead`), clean line heights, balanced paragraph widths, and consistent spacing across Desktop (`1440×900`), Tablet (`768×1024`), and Mobile (`390×844`) with **`0px` horizontal overflow**. | **PASS** |
-| **Official ASRT Brand Crest & Favicon (`AsrtBrandMark.tsx`, `app/icon.svg`)** | Replaced styled-text placeholder with a custom chamfered geometric motorsport shield crest + twin-apex chevron + metallic gold crossbar (`dark` and `light` variants) wired across Header, Mobile Drawer, Footer, and browser Favicon (`/icon.svg`, `200 OK`). | **PASS** |
-| **Homepage Hero — GT3 Car + Racing Driver (`HeroSection.tsx`, `asrt-hero-driver-gt3.jpg`)** | Retained **`ONE TEAM, ONE TERRITORY`** + **`Engineered for the grid. Built for the racers.`** over bespoke watermark-free motorsport photography featuring BOTH a matte-black GT3 race car AND a racing driver visibly standing beside it holding a helmet, with controlled scroll-linked depth parallax (`useScroll`/`useTransform`, reduced-motion safe). | **PASS** |
-| **Distinct Destination & Sim Racing Titles Imagery (10 Unique Assets)** | Added unique bespoke imagery per destination — **Hero** (`asrt-hero-driver-gt3.jpg`), **Drivers** (`asrt-drivers-network.jpg`), **Sim Shepherds** (`asrt-sim-shepherds.jpg`), **Racing & Events** (`asrt-racing-grid.jpg`), **ASRT.co Pit Shop** (`asrt-pitshop-rig.jpg`), plus dedicated **"Sim Racing Titles"** homepage section with 4 distinct visuals (**ACC** `asrt-sim-acc.jpg`, **LMU** `asrt-sim-lmu.jpg`, **iRacing** `asrt-sim-iracing.jpg`, **AC** `asrt-sim-ac.jpg`). Transparently labelled as original ASRT editorial artwork (never falsely claimed as official publisher game art). | **PASS** |
-| **LMU-Inspired Image Illumination & Motion (`globals.css`, `HomePageRenderer.tsx`)** | Added `.asrt-media-card` / `.asrt-media-img` subtle hover illumination (brightness/contrast lift + `1.045×` scale depth) and refined section transitions while preserving existing Framer Motion navigation/tab animations and respecting `prefers-reduced-motion`. | **PASS** |
-| **Copy Polish & Navigation Naming (`Navbar.tsx`, `Footer.tsx`, `RacingHubClient.tsx`, `SimShepherdsClient.tsx`, `seed.py`)** | Renamed **"Racing"** → **"Racing & Events"** across Header, Drawer, Footer, and Racing page. Removed **"Original AC"** / **"Original Assetto Corsa"** and unexplained **"International Sim Racing Network"** across all public UI and backend seed/sync metadata (`0` public occurrences). Confirmed zero Three-Dot menu, zero Twitter/X, zero TikTok. | **PASS** |
-| **Live Real Discord Community Counts (`discord_bot.py`, `integrations.py`, `HeroSection.tsx`)** | Built `GET /api/v1/integrations/discord/community-stats` (5-min cache; prefers Bot Guild API `/guilds/{id}?with_counts=true`, falls back to official Discord Invite API `/invites/{code}?with_counts=true`, fails honestly as `available: false` when unreachable). **Live verification against official `https://discord.gg/PqNvPMYnZ` (`ASRT.co`) returned live server counts (`Discord Members: 38`, `Online Now: 5–7`)** with zero fabricated numbers and zero bot-token exposure. | **PASS** |
-| **Sim Shepherds Discord Roster Sync (`discord_bot.py`, `integrations.py`, `DiscordIntegrationPanel.tsx`)** | Added audited `POST /api/v1/integrations/admin/discord/sync-sim-shepherds` + **"Sync Sim Shepherds Roster"** control in `/admin` (`Staff, ARC & Health`). Verified via automated test with mocked Discord Guild Members API (grants/revokes `SimShepherd` strictly by configured `sim_shepherd` role ID, fails closed when unconfigured). **Live production guild sync awaits Owner `DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`, and `sim_shepherd` Role Snowflake ID.** | **PASS** (Code & Mocked Test) / **BLOCKED** (Live Bot Sync awaits Owner credentials) |
-| **Redesigned Floating Access Preview Switcher (`OwnerPreviewContext.tsx`, `Navbar.tsx`)** | Replaced the full-width top horizontal preview bar with an unobtrusive **floating bottom-right glass pill** (`Previewing: ...` + `Exit Preview`, verified at `x=1086, y=838, 319×42px` on `1440×900`) and a clean 4-mode Header dropdown (`Public Visitor`, `Steam Registered`, `Verified Member`, `Owner / Admin`) + **`Open Admin Center`** link. Hidden completely for non-owners; backend authorization remains strictly enforced. | **PASS** |
-| **Hero Visual Studio & Partner Brand Wall (`HomepageBannerManager.tsx`, `AdminExtendedModules.tsx`)** | Preserved full Desktop + Mobile Hero upload, crop/focal-point, overlay, Draft/Publish/Unpublish/Rollback studio (default updated to `asrt-hero-driver-gt3.jpg`) and Partners/Collaborators/Sponsors logo upload & public Brand Logo Wall. | **PASS** |
+| Stage / Requirement | Status | Exact Implementation & Honest Notes |
+| :--- | :---: | :--- |
+| **1. New Original ASRT Brand Identity & Favicon** | **COMPLETE & LIVE** | Evaluated 3 original Swiss/endurance-motorsport vector concepts (`Concept A`, `Concept B`, `Concept C`). Removed previous generated crest and unsuccessful JPEG logo completely. Implemented **Refined Concept A**: standalone 16° architectural **Split-Apex `A` Monogram** (`#F5F6F8` + single disciplined `#E10600` crimson apex kerb, zero shields, zero wings, zero speed lines, zero gradients, zero `"Driver Network"` subtitle, zero `.co` duplication) paired with a custom-drawn geometric vector `ASRT` wordmark (`AsrtBrandMark.tsx`, dark & light variants) + matching crisp `app/icon.svg` favicon. Retained **`ONE TEAM, ONE TERRITORY`** / **`Engineered for the grid. Built for the racers.`** |
+| **2. Homepage Hero (Ferrari 296 GT3 + Closed-Helmet Driver, ASRT Livery)** | **BLOCKED BY IMAGE-GENERATOR QUOTA** | Removed the previous unhelmeted visible-face render (`asrt-hero-driver-gt3.jpg`) so zero visible human faces remain. Set clean zero-face night GT3 photography (`asrt-hero-gt3.jpg`) as interim background. Generating the bespoke Ferrari 296 GT3 with fictional ASRT livery + closed-helmet driver failed with `HTTP 429 RESOURCE_EXHAUSTED` (*image-generation model quota exhausted; resets in ~3h 36m*). Ready to generate and hot-swap immediately after quota reset. |
+| **3. Drivers Page — Exact 5-Driver Closed-Helmet V-Formation** | **BLOCKED BY IMAGE-GENERATOR QUOTA** | Removed previous 2-unhelmeted-faces image (`asrt-drivers-network.jpg`). Currently displays verified real CC BY-SA 4.0 multi-rig sim-racing photography (`asrt-network-esports.jpg`, zero visible faces) as a clean interim header. Generating the exact 5-driver closed-helmet V-formation (`Driver 1, 2 | Driver 3 center forward | Driver 4, 5`) requires `image-generator` once the ~3h 36m quota resets. |
+| **4. Sim Shepherds Competitive Team Visual** | **PARTIAL (QUOTA-PENDING UPGRADE)** | Preserved clean zero-face night endurance garage visual (`asrt-sim-shepherds.jpg`) with zero fake WEC/team branding and zero visible faces. Upgrading to include live race engineering screens, pit equipment, and helmeted crew is queued alongside Stages 2 & 3 once `image-generator` quota resets. |
+| **5. Racing & Events Preservation & Polish** | **COMPLETE & LIVE** | Preserved the approved Racing & Events visual direction (`asrt-racing-grid.jpg`), clean typography, filter tabs, and honest zero-fabrication empty state. |
+| **6. ASRT.co Pit Shop — Real Sim-Racing Hardware** | **COMPLETE & LIVE** | Replaced artificial AI hardware image (`asrt-pitshop-rig.jpg`) with verified **100% real CC BY-SA 4.0** sim-racing wheel macro photography (`pitshop-hardware-real.jpg`). Rebuilt the empty catalog state into an authentic 8-category real-equipment architecture (Direct-Drive Wheelbases, GT & Formula Wheels, Load-Cell & Hydraulic Pedals, Aluminium Profile Rigs, Racing Bucket Seats, Shifters & Handbrakes, Triples & Ultrawide Displays, Telemetry & Accessories) with zero invented products, models, prices, or brands. |
+| **7. Official Simulator Titles Artwork & Official Logos (ACC, LMU, iRacing, AC)** | **COMPLETE & LIVE** | Replaced all 4 AI-generated discipline substitutes with genuine official 1920×1080 publisher screenshots from Steam Store CDN and official transparent developer logos from `assettocorsa.gg`, `lemansultimate.com`, and Steam CDN (`iracing-logo.png` trimmed of 220px dead top alpha padding so all 4 logos align at matching optical height). Transparently attributed to Kunos Simulazioni, Studio 397 / Motorsport Games, and iRacing.com. |
+| **8. Homepage 5-Destination Bento, Typography & LMU-Inspired Motion** | **COMPLETE & LIVE** | Reworked **Explore ASRT** into a 5-destination editorial bento grid (**Drivers**, **ASRT Network**, **Sim Shepherds**, **Racing & Events**, **ASRT.co Pit Shop** — automatically hiding Pit Shop when Owner disables public visibility) where all 5 tiles have distinct non-duplicated visuals. Refined `.asrt-media-img` brightness (`0.90` → `1.09`), `1.048×` depth zoom, golden border hover highlight, and preserved reduced-motion safety. |
 
 ---
 
-## 2. Automated Tests, Static Checks & Live Browser Verification
+## 2. Complete Image Provenance, Licensing & Usage Inventory
 
-- **Backend `pytest` Suite (`apps/api`):** **36 / 36 PASSED** in `10.95s` (`0` failed, `0` skipped, `0` weakened) — including new `test_discord_community_stats_and_sim_shepherds_sync`.
-- **Frontend TypeScript Check (`npx tsc --noEmit`):** **0 errors**.
-- **Frontend Production Security Audit (`npm audit --omit=dev`):** **0 vulnerabilities**.
-- **Frontend Production Build (`npm run build`):** **PASS — 28 / 28 routes compiled cleanly** (including `/icon.svg`, `/` First Load JS `168 kB`).
-- **Live Multi-Viewport Visual & Functional Browser Audit (`http://127.0.0.1:3000`):**
-  - **Console / React Hydration Errors:** `0`
+### A. Official Publisher Game Media (Nominative / Editorial Identification — Copyright Belongs to Publishers)
+| Local Asset | Source URL | Copyright Holder | Intended Use & Note |
+| :--- | :--- | :--- | :--- |
+| `apps/web/public/images/sims/acc-screenshot.jpg` | Steam Store Official CDN (`AppID 805550`, `ss_6f21e352...1920x1080.jpg`) | Kunos Simulazioni / 505 Games | ACC card in Homepage Sim Racing Titles. Publisher copyright applies; verify press/editorial permission prior to commercial launch. |
+| `apps/web/public/images/sims/acc-logo.svg` | `https://assettocorsa.gg/wp-content/uploads/ACC-logo.svg` | Kunos Simulazioni | Official ACC logo overlay on ACC simulator card. |
+| `apps/web/public/images/asrt-drivers-pack.jpg` | Steam Store Official CDN (`AppID 805550`, `ss_b6f40ede...1920x1080.jpg`) | Kunos Simulazioni / 505 Games | Homepage Destination `01 · Drivers` interim visual (until 5-driver closed-helmet V-formation renders after quota reset). |
+| `apps/web/public/images/sims/lmu-screenshot.jpg` | Steam Store Official CDN (`AppID 2399420`, `ss_7cc5ec08...1920x1080.jpg`) | Studio 397 / Motorsport Games | LMU card in Homepage Sim Racing Titles. Publisher copyright applies. |
+| `apps/web/public/images/sims/lmu-logo.svg` | `https://lemansultimate.com/wp-content/uploads/2024/02/LeMans-Logo.svg` | Studio 397 / Motorsport Games | Official LMU vector logo overlay on LMU simulator card. |
+| `apps/web/public/images/sims/iracing-screenshot.jpg` | Steam Store Official CDN (`AppID 266410`, `ss_9c899ec7...1920x1080.jpg`) | iRacing.com Motorsport Simulations | iRacing card in Homepage Sim Racing Titles. Publisher copyright applies. |
+| `apps/web/public/images/sims/iracing-logo.png` | Steam Store Official CDN (`AppID 266410`, `logo.png`, trimmed dead transparent padding only) | iRacing.com Motorsport Simulations | Official iRacing transparent logo overlay on iRacing simulator card. |
+| `apps/web/public/images/sims/ac-screenshot.jpg` | Steam Store Official CDN (`AppID 244210`, `ss_13196360...1920x1080.jpg`) | Kunos Simulazioni | AC card in Homepage Sim Racing Titles. Publisher copyright applies. |
+| `apps/web/public/images/sims/ac-logo.svg` | `https://assettocorsa.gg/wp-content/uploads/AC-logo-b.svg` | Kunos Simulazioni | Official AC vector logo overlay on AC simulator card. |
+
+### B. Genuine Real-World Creative Commons Photography (Wikimedia Commons)
+| Local Asset | Original File & Photographer | License | Intended Use |
+| :--- | :--- | :--- | :--- |
+| `apps/web/public/images/pitshop-hardware-real.jpg` | `File:Thrustmaster TX Racing Wheel Leather edition - closeup2.jpg` (Wikimedia Commons) | **CC BY-SA 4.0** | Real brushed anodized metal & stitched leather sim-racing wheel macro for `/pit-shop` hero & Homepage `05 · ASRT.co Pit Shop` destination card. |
+| `apps/web/public/images/asrt-network-esports.jpg` | `File:DTM esports, EMS 2024, Essen (P1031995).jpg` by Matti Blume (Wikimedia Commons) | **CC BY-SA 4.0** | Real multi-rig esports sim-racing arena (backs turned, zero visible faces) for Homepage `02 · ASRT Network` & interim `/drivers` hero banner. |
+
+### C. Original ASRT Vector & Generated Assets
+| Local Asset | Type | Intended Use |
+| :--- | :--- | :--- |
+| `apps/web/src/components/ui/AsrtBrandMark.tsx` & `apps/web/src/app/icon.svg` | Original hand-crafted architectural SVG vector | Authoritative ASRT brand logo & favicon across Header, Mobile Drawer, Footer, Sign-In screens, Admin Center, and browser tab. |
+| `apps/web/public/images/asrt-hero-gt3.jpg` | Original AI-generated artwork (prior session) | Clean zero-face night GT3 interim hero background until bespoke Ferrari 296 GT3 + closed-helmet driver renders after `image-generator` quota reset. |
+| `apps/web/public/images/asrt-sim-shepherds.jpg` | Original AI-generated artwork (prior session) | Clean zero-face night GT3 garage interim visual until upgraded engineering-screens & helmeted-crew visual renders after quota reset. |
+| `apps/web/public/images/asrt-racing-grid.jpg` | Original AI-generated artwork (prior session) | Approved wet endurance starting grid for `/racing` & Homepage `04 · Racing & Events` (explicitly approved for preservation by Owner). |
+
+*(Removed obsolete/rejected assets: `asrt-logo.png`, `asrt-logo-source.jpg`, `icon.png`, `asrt-hero-driver-gt3.jpg`, `asrt-drivers-network.jpg`, `asrt-pitshop-rig.jpg`, `asrt-sim-acc.jpg`, `asrt-sim-lmu.jpg`, `asrt-sim-iracing.jpg`, `asrt-sim-ac.jpg`.)*
+
+---
+
+## 3. Automated Tests & Multi-Viewport Live Verification Results
+
+- **Backend `pytest` Suite (`apps/api`):** **36 / 36 PASSED** in `12.41s` (`0` failed, `0` skipped, `0` weakened).
+- **Frontend Static & Production Build (`apps/web`):**
+  - `npx tsc --noEmit`: **0 errors**
+  - `npm audit --omit=dev`: **0 vulnerabilities**
+  - `npm run build`: **PASS — 28 / 28 routes built** (including `/icon.svg`, `/` First Load JS `169 kB`).
+- **Live Browser Verification (`http://127.0.0.1:3000`):**
+  - **Console / Hydration Errors:** `0`
   - **Failed Network Requests (`>=400`):** `0`
-  - **Horizontal Overflow:** `0px` across Desktop (`1440×900`), Tablet (`768×1024`), and Mobile (`390×844`)
-  - **All 10 bespoke images** verified HTTP `200` and visually inspected in captured desktop & mobile screenshots.
-  - **Copy regression caught & fixed during browser audit:** Removed final `"Original Assetto Corsa"` occurrence from `SimShepherdsClient.tsx`, `seed.py`, and `sim_sync.py`, rebuilt production Next.js, and re-verified `36/36` pytest + `0` TS errors + clean build.
+  - **Horizontal Overflow:** `0px` across **Desktop (`1440×900`)**, **Tablet (`768×1024`)**, and **Mobile (`390×844`)**
+  - **All 14 live media assets** verified HTTP `200` with positive natural dimensions and visually inspected pixel-by-pixel (catching and fixing `iracing-logo.png` transparent top padding from `640×360` to crisp `634×118`).
 
 ---
 
-## 3. External Items Honestly Pending Owner Credentials / Approval
+## 4. Outstanding Limitations (Honest Disclosure)
 
-1. **Live Discord Bot Guild Sync & Sim Shepherds Role Sync:** Requires Owner-supplied `DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`, OAuth Client ID/Secret, and `sim_shepherd` Role Snowflake ID (see `docs/DISCORD_INTEGRATION_SETUP.md`). Official public Discord Invite API live server counts (`total_members` / `online_members`) already work today.
-2. **Real-Account Steam OpenID & Steam Library Playtime Sync:** Server-side Steam OpenID 2.0 is active; full game-library playtime sync requires a free Owner `STEAM_WEB_API_KEY` in `.env` and a real Steam sign-in test.
-3. **ASRT.co Pit Shop Indian Retailer Feeds:** Awaiting signed affiliate agreements / approved retailer product feeds (zero fabricated products or prices).
-4. **Production Deployment & Load Testing:** Oracle Cloud Always Free (2 OCPU / 12 GB RAM) deployment, live HTTPS, real smartphone testing, and PostgreSQL 16 + Redis 7 load benchmarking remain intentionally postponed until Owner sign-off.
-5. **Exact Monthly Mandatory Cost:** **\$0.00 / month**.
+1. **Three Custom Bespoke Renders Blocked by `image-generator` Quota (`HTTP 429 RESOURCE_EXHAUSTED`, ~3h 36m reset):**
+   - Homepage Hero: Ferrari 296 GT3 (fictional ASRT livery) + standing closed-helmet racing driver (no visible face).
+   - Drivers Page: Exact 5-driver closed-helmet V-formation (`2 left | 1 center forward | 2 right`, no visible faces).
+   - Sim Shepherds Page: Upgraded endurance engineering garage with race car, telemetry screens, pit equipment, and closed-helmet crew.
+   - *Once quota resets, all 3 images can be generated, inspected, and dropped straight into `apps/web/public/images/` with zero structural rework.*
+2. **External Credentials & Retailer Feeds Still Pending Owner Input:**
+   - Live Discord Bot Guild & Sim Shepherds Role Sync (`DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`, `sim_shepherd` Role ID) — live public Discord server counts (`38` total / `6–7` online) already work today.
+   - Steam Game-Library Playtime Sync (`STEAM_WEB_API_KEY`).
+   - Approved Indian retailer affiliate feeds for ASRT.co Pit Shop (zero fabricated offers).
+   - Official publisher media permission check for commercial launch of Steam screenshots/logos.
+3. **Deployment:** Oracle Cloud remains untouched (**\$0.00 / month**).
