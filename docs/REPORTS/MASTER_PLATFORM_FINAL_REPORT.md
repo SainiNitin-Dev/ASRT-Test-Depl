@@ -2,13 +2,52 @@
 
 **Date:** 2026-12-09  
 **Project Root:** `E:\ASRT-Platform`  
-**Git Branch:** `main` (Prior acceptance commit: `280a9e4`; final sign-off fixes & verification tests committed cleanly on `main`)  
-**Environment:** Local Windows Full-Stack Preview (`http://127.0.0.1:3000` Next.js 15, `http://127.0.0.1:8000` FastAPI + SQLite local dev DB `apps/api/asrt_dev.db`).  
+**Git Branch:** `main` (Prior sign-off commit: `eb3e0a2`; final `/admin` hydration fix & State C browser sign-off committed cleanly on `main`)  
+**Environment:** Local Windows Full-Stack Preview (`http://127.0.0.1:3000` Next.js 15 production build, `http://127.0.0.1:8000` FastAPI + SQLite local dev DB `apps/api/asrt_dev.db`).  
 **Deployment Status:** **Local-only.** Oracle Cloud deployment remains strictly postponed and untouched.
 
 > **Honest Overall Status (No False Production-Readiness Claim):**  
 > All local access control policies (States A, B, C), membership revocation & stale/unlink fail-closed rules, strict `Cache-Control: no-store` response headers, Discord contact actions & Snowflake validation, strict local dev owner-session guards, full **ASRT.co PIT SHOP** `Hidden → Published → Hidden` visibility cycle, **31/31 backend automated tests**, **0 npm production vulnerabilities**, **27/27 compiled Next.js routes**, and **live Desktop + Mobile browser E2E checks** **PASS** locally.  
 > **Production readiness is NOT claimed** because live external credentials/authorisations (real Steam Web API sync, real Discord OAuth2 + live ARC bot membership verification, real SMTP inbox delivery, signed Indian retailer affiliate feeds) and production PostgreSQL 16 + Redis 7 capacity testing at 1,000–1,500 simultaneous users remain **PARTIAL** or **BLOCKED**.
+
+---
+
+## 1A. Final Admin Hydration Fix & State C Browser Sign-Off (Post-`eb3e0a2`)
+
+### Root Cause & Proper Fix for `/admin` React Hydration Error (`#418`) & Admin Console Errors
+No warnings were suppressed and `suppressHydrationWarning` was NOT used. The underlying causes were fixed directly:
+1. **Dynamic SSR / Build-Time Prerender Mismatch (`apps/web/src/app/layout.tsx`):** `RootLayout` fetched live CMS/Brand settings via `fetchHomePageData()` without declaring `export const dynamic = "force-dynamic"`, causing `next build` to attempt static prerendering across 20 routes (`Generating static pages (20/20)`) with build-time fallback props that could diverge from live runtime dynamic props during hydration. Adding `export const dynamic = "force-dynamic"` to `RootLayout` reduced build-time static pages cleanly to `(2/2)` (`_not-found` only) so every dynamic route renders fresh per request with matching HTML and RSC payloads.
+2. **Environment-Dependent Date/Locale Rendering (`apps/web/src/components/layout/Footer.tsx`, `apps/web/src/components/admin/OwnerAdminClient.tsx`):** Replaced `new Date().getFullYear()` with deterministic `new Date().getUTCFullYear()` in `Footer.tsx`, and replaced environment-dependent `toLocaleString()` calls in `OwnerAdminClient.tsx` (Audit Logs & Sync Jobs) with deterministic `formatUtcTimestamp()` (`YYYY-MM-DD HH:MM:SS UTC`).
+3. **Admin Mount Unhandled Rejection & Double-Fetch Burst (`apps/web/src/components/admin/OwnerAdminClient.tsx`):**
+   - Added missing `.catch(() => setAdminUser(null))` on `driverApi.getSession()` during mount so transient network/rate-limit errors never trigger an unhandled promise rejection.
+   - Removed `selectedRetailerId` and `commRetailerId` from `loadAllAdminData`'s `useCallback` dependency array (using functional state updates instead), cutting initial mount requests in half (eliminating the double 22-request burst that previously tripped the per-IP rate limiter).
+   - Wrapped the Pit Shop visibility toggle handler in `try/catch` and called `router.refresh()` so Header/Footer sync immediately after toggling.
+
+### Final Production-Build Browser Sign-Off Results (`http://127.0.0.1:3000`, Host-Verified)
+**State C Test Type:** **SIMULATED** (clearly labelled local ARC-verified test fixtures seeded temporarily for QA and removed afterward; **no real Discord bot or real external Steam account was tested**).
+
+#### Part A — `/admin` Hydration & Zero Console Errors (Production Build)
+| Check | Viewport | Result | ConsoleErrors | Notes |
+| :--- | :--- | :---: | :---: | :--- |
+| Fresh `/admin` load (Guest) | `1440×900` | **PASS** | **0** | `0` React `#418` hydration errors; `ASRT Owner Sign In` rendered cleanly. |
+| Start Local Dev Owner Session | `1440×900` | **PASS** | **0** | Owner Dashboard loaded cleanly; Audit Log rendered deterministic UTC timestamps (`2026-12-08 18:29:18 UTC`). |
+| Reload `/admin` while authenticated | `1440×900` | **PASS** | **0** | `0` hydration errors; authenticated session & Audit Log persisted cleanly. |
+| Navigate away (`/`) → Footer `Owner Dashboard` → `/admin` | `1440×900` | **PASS** | **0** | Clean client navigation back to Owner Dashboard with `0` hydration or console errors. |
+| Cycle Owner Dashboard tabs + Pit Shop Hide → Publish toggle | `1440×900` | **PASS** | **0** | Verified 7 tabs (`Drivers & Sim Sync`, `Social Moderation`, `ASRT.co Pit Shop Retailers`, `Dual Email System`, `Homepage CMS`, `Staff, ARC & Health`, `Overview & Audit`) and Pit Shop toggle cleanly. |
+| Fresh Mobile `/admin` reload while authenticated + Sign Out | `390×844` | **PASS** | **0** | `0` hydration errors, `0` console errors, `0` horizontal overflow (`375px <= 375px` innerWidth); Sign Out restored login form cleanly. |
+
+#### Part B — Complete State C Member Experience (**Simulated Local ARC-Verified Fixtures**)
+| Check | Viewport | Result | ConsoleErrors | Notes |
+| :--- | :--- | :---: | :---: | :--- |
+| Guest State A gate on `/drivers` & `/drivers/sim-grid-rival` | `1440×900` | **PASS** | **0** | Blocked by State A gate; neither `Private Legal Name Hidden` nor `222333444555666777` appeared anywhere. |
+| Simulated State C sign-in (`Simulated State C Viewer`, `880001`) | `1440×900` | **PASS** | **0** | Authenticated simulated ARC-verified member session (`SteamID64 76561199999880001`). |
+| Member simulator directories & filtered routes (`/drivers`, `?sim=acc`, `?sim=no_hesi`) | `1440×900` | **PASS** | **0** | All 5 directories visible (`ACC: 3`, `iRacing: 1`, `LMU: 2`, `AC: 2`, `No Hesi: 2`); eligible driver cards & filters matched accurately. |
+| Member profile & distinct Discord identity actions (`/drivers/sim-grid-rival`) | `1440×900` | **PASS** | **0** | Open Discord Profile (`+`) → `https://discord.com/users/222333444555666777`; Open Discord Chat → `discord://-/users/222333444555666777`; `Discord Member (ASRT Server Verified)` badge; separate ASRT-native `Add Friend`; `Private Legal Name Hidden` strictly excluded. |
+| Unsupported Discord destination fallback (`/drivers/sim-handle-only`) | `1440×900` | **PASS** | **0** | Visible honest fallback `"Direct Discord profile & DM links are unavailable for this account"`, `@sim_handle_no_id` copy button, `0` broken `discord.com/users/` links, `Private Handle Name Hidden` strictly excluded. |
+| Mobile State C directories, cards & profile (`/drivers`, `/drivers/sim-grid-rival`) | `390×844` | **PASS** | **0** | `0` console errors and `0` horizontal overflow (`375px <= 390px`) across both views. |
+| Sign Out on `/drivers` | `390×844` | **PASS** | **0** | Immediately reverted to Guest State A (`State A · Guest Access — Verified ASRT Members Only`). |
+
+*(All 3 temporary simulated State C QA fixtures were cleanly removed from `apps/api/asrt_dev.db` immediately after verification.)*
 
 ---
 
@@ -88,7 +127,7 @@
 | :--- | :--- | :--- |
 | **State A — Guest** *(unauthenticated)* | `401 Unauthorized` on `/public/drivers/directories`, all 5 simulator queries (`acc`, `lmu`, `iracing`, `ac`, `no_hesi`), driver search (`?q=`), and `/public/drivers/{slug}`. `200 OK` on `/public/home` and `/public/sim-shepherds` with `discord_user_id`, `discord_username`, `lifetime_minutes`, `recent_2w_minutes`, and `last_played_at` all strictly `None`. `Cache-Control: no-store, private, max-age=0` + `Vary: Cookie, Authorization` verified. | **PASS (Desktop 1440×900 & Mobile 390×844):** `/`, `/sim-shepherds` (`0` Discord Snowflake IDs), and all 6 direct routes (`/drivers`, `/drivers?sim=acc`, `/drivers?sim=lmu`, `/drivers?sim=iracing`, `/drivers?sim=ac`, `/drivers?sim=no_hesi`) rendered `"State A · Guest Access — Verified ASRT Members Only"` with `0` directory cards, `0` member driver cards, `0` public-route console errors, and `0` horizontal overflow. |
 | **State B — Steam Authenticated, Discord Server Membership Unverified** *(tested BOTH without Discord linked AND with Discord OAuth linked only)* | `200 OK` on `/auth/me` (`access_state: "steam_only"`), own `/driver/dashboard`, and own `/public/drivers/{own_slug}`. **`403 Forbidden`** (`code: "discord_membership_required"`) on `/public/drivers/directories`, all 5 simulator queries (`acc`, `lmu`, `iracing`, `ac`, `no_hesi`), driver search, and other drivers' profiles — including when Discord OAuth linking was completed (`discord_linked_at` set, `discord_server_member_verified=False`). | **PASS (Local Dev Simulated Driver `"Signoff QA B"`):** `/drivers/portal` accessible (`HTTP 200`); `/drivers` and `/drivers?sim=acc` both rendered `"State B · Steam Authenticated — Discord Server Verification Required"` (`Steam Sign-In: Verified`, `Discord OAuth Link: Not Linked`, `ASRT Discord Server Member: Not Verified Yet`) with `0` directory cards and `0` other-driver profiles. |
-| **State C — Steam + Authorised ASRT Discord Server Member Verified (ARC)** | Promoted via scoped ARC token `POST /api/v1/integrations/arc/discord-membership` (`is_server_member: true`). `200 OK` on `/auth/me` (`access_state: "verified_member"`), `/public/drivers/directories` (exact counts across all 5 sims), all 5 simulator queries, search, and other drivers' profiles. | Automated ASGI test-client verified; real-account live Discord server verification awaits Owner Discord OAuth credentials + standalone ARC bot. |
+| **State C — Steam + Authorised ASRT Discord Server Member Verified (ARC)** | Promoted via scoped ARC token `POST /api/v1/integrations/arc/discord-membership` (`is_server_member: true`). `200 OK` on `/auth/me` (`access_state: "verified_member"`), `/public/drivers/directories` (exact counts across all 5 sims), all 5 simulator queries, search, and other drivers' profiles. | **PASS (Simulated Local ARC-Verified Fixtures, Desktop `1440×900` & Mobile `390×844`):** All 5 directories (`ACC`, `LMU`, `iRacing`, `AC`, `No Hesi`), eligible driver cards, `/drivers/[slug]` profiles, distinct Discord Profile/Chat URLs, unsupported destination fallback, and private-field exclusion verified with `0` console errors and `0` horizontal overflow (see Section 1A). Real external Discord bot testing remains pending live ARC deployment. |
 
 ---
 
@@ -133,7 +172,7 @@ Verified in BOTH automated test `test_signoff_pit_shop_full_hidden_published_hid
 - **Hide #1:** All public APIs (`/products`, `/products/{slug}`, `/retailers`, `/go/{offer_id}`, `/public/pit-stop`) returned `403`; Desktop Navbar (`0`), Homepage (`0`), and Footer (`0`) contained zero Pit Shop links; `/pit-shop` and `/pit-stop` displayed `"Temporarily Unavailable · Launching Soon / ASRT.co Pit Shop Is Currently Hidden"`; Owner Preview at `/pit-shop` showed `"Owner / Admin Preview — ASRT.co PIT SHOP is currently HIDDEN from public visitors"` with all stored product & offer data intact.
 - **Publish:** Public APIs returned `200`, affiliate redirect returned `302`, Navbar (`1`), Homepage (`1`), and Footer (`1`) restored Pit Shop links cleanly, `/pit-shop` rendered full INR marketplace, and Mobile (`390×844`) menu showed exactly `1` Pit Shop link (`/pit-shop`, `0` `/pit-stop` duplicates) with `0` horizontal overflow (`375px <= 390px`).
 - **Hide #2:** Public APIs & affiliate redirect immediately returned `403` again, Guest `/pit-shop` immediately rendered the hidden screen again (confirming zero stale caching), and Owner Preview confirmed all stored products/offers survived intact. (Preview left cleanly in **Published** state afterward.)
-- **Minor `/admin` Browser QA Observation (Reported Honestly):** Zero console errors occurred on any public route (`/`, `/sim-shepherds`, `/drivers`, `/drivers/portal`, `/pit-shop`, `/pit-stop`). On `/admin`, one `Minified React error #418` hydration warning appeared on Owner Dashboard mount, and rapid back-to-back `/admin` logins/toggles triggered the per-IP `120 req/min` rate limiter (`429`) as designed before clearing normally.
+- **Zero Console Errors Confirmed Across Public & Admin Routes (Post-`eb3e0a2` Fix):** After adding `export const dynamic = "force-dynamic"` to `RootLayout`, deterministic UTC timestamps, missing `.catch()`, and fixing the `loadAllAdminData` double-fetch bug, re-running all 13 Desktop (`1440×900`) and Mobile (`390×844`) production-build checks produced **0 console errors**, **0 React `#418` hydration errors**, and **0 horizontal overflow**.
 
 ---
 

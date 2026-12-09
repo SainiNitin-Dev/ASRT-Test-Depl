@@ -31,6 +31,8 @@ const jetbrainsMono = JetBrains_Mono({
   display: "swap",
 });
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "ASRT — Indian & International Sim Racing Community",
   description:

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   Activity,
@@ -89,7 +90,14 @@ const SAMPLE_FEED_JSON = JSON.stringify(
   2
 );
 
+function formatUtcTimestamp(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toISOString().replace("T", " ").slice(0, 19) + " UTC";
+}
+
 export function OwnerAdminClient() {
+  const router = useRouter();
   const [tab, setTab] = useState<AdminTab>("overview");
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [adminUser, setAdminUser] = useState<{ display_name: string; role: string } | null>(null);
@@ -210,8 +218,8 @@ export function OwnerAdminClient() {
       setReports(repList);
       setProspects(prosp.prospects);
       setRetailers(retList);
-      if (!selectedRetailerId && retList[0]) setSelectedRetailerId(retList[0].id);
-      if (!commRetailerId && retList[0]) setCommRetailerId(retList[0].id);
+      setSelectedRetailerId((prev) => prev || retList[0]?.id || "");
+      setCommRetailerId((prev) => prev || retList[0]?.id || "");
       setImportJobs(impJobs);
       setReviews(matchRevs);
       setOffers(offList);
@@ -228,7 +236,7 @@ export function OwnerAdminClient() {
     } catch (err) {
       notify("err", err instanceof Error ? err.message : "Failed to load admin data.");
     }
-  }, [staleOnly, selectedRetailerId, commRetailerId]);
+  }, [staleOnly]);
 
   useEffect(() => {
     driverApi
@@ -242,6 +250,7 @@ export function OwnerAdminClient() {
           setAdminUser({ display_name: s.user.display_name, role: s.user.role });
         }
       })
+      .catch(() => setAdminUser(null))
       .finally(() => setCheckingAuth(false));
   }, []);
 
@@ -514,16 +523,26 @@ export function OwnerAdminClient() {
                     <button
                       type="button"
                       onClick={async () => {
-                        const next = !pitShopPublicEnabled;
-                        await adminApi.updateBrandSettings({ pit_shop_public_enabled: next });
-                        setPitShopPublicEnabled(next);
-                        await loadAllAdminData();
-                        notify(
-                          "ok",
-                          next
-                            ? "ASRT.co PIT SHOP is now PUBLISHED to public visitors."
-                            : "ASRT.co PIT SHOP is now HIDDEN from public visitors (Owner preview remains active)."
-                        );
+                        try {
+                          const next = !pitShopPublicEnabled;
+                          await adminApi.updateBrandSettings({ pit_shop_public_enabled: next });
+                          setPitShopPublicEnabled(next);
+                          await loadAllAdminData();
+                          router.refresh();
+                          notify(
+                            "ok",
+                            next
+                              ? "ASRT.co PIT SHOP is now PUBLISHED to public visitors."
+                              : "ASRT.co PIT SHOP is now HIDDEN from public visitors (Owner preview remains active)."
+                          );
+                        } catch (err) {
+                          notify(
+                            "err",
+                            err instanceof Error
+                              ? err.message
+                              : "Unable to update Pit Shop visibility."
+                          );
+                        }
                       }}
                       className={`px-4 py-2 font-mono text-xs font-semibold uppercase ${
                         pitShopPublicEnabled
@@ -621,7 +640,7 @@ export function OwnerAdminClient() {
                       {auditLogs.map((log) => (
                         <tr key={log.id}>
                           <td className="px-4 py-2 font-mono text-asrt-muted">
-                            {new Date(log.created_at).toLocaleString()}
+                            {formatUtcTimestamp(log.created_at)}
                           </td>
                           <td className="px-4 py-2 font-mono text-white">{log.action}</td>
                           <td className="px-4 py-2 text-asrt-muted">
@@ -774,7 +793,7 @@ export function OwnerAdminClient() {
                         {j.driver_racing_name} — {j.status.toUpperCase()} ({j.games_detected} sims)
                       </span>
                       <span className="text-asrt-muted">
-                        {j.error_message || new Date(j.created_at).toLocaleString()}
+                        {j.error_message || formatUtcTimestamp(j.created_at)}
                       </span>
                     </div>
                   ))}

@@ -10,7 +10,7 @@ interface FooterProps {
 }
 
 export function Footer({ brand }: FooterProps) {
-  const year = new Date().getFullYear();
+  const year = new Date().getUTCFullYear();
   const approvedPublicEmail = brand.public_contact_json?.approved_public_email?.trim() || "";
 
   return (
