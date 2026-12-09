@@ -694,7 +694,11 @@ async def unlink_discord_account(
     driver = await _get_driver_for_user(user, db)
     driver.discord_user_id = None
     driver.discord_username = None
+    driver.discord_avatar_url = ""
     driver.discord_linked_at = None
+    # Fail closed immediately: unlinking Discord revokes verified server-member access!
+    driver.discord_server_member_verified = False
+    driver.discord_server_verified_at = None
     await db.commit()
     return {"status": "unlinked", "message": "Discord account details removed from your profile."}
 
@@ -983,6 +987,10 @@ async def delete_driver_account(
     driver.achievements_json = []
     driver.discord_user_id = None
     driver.discord_username = None
+    driver.discord_avatar_url = ""
+    driver.discord_linked_at = None
+    driver.discord_server_member_verified = False
+    driver.discord_server_verified_at = None
     driver.steam_id_64 = None
     driver.steam_profile_url = None
     driver.steam_display_name = ""

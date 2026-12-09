@@ -25,7 +25,7 @@ export function SimShepherdsClient() {
     let active = true;
     setLoading(true);
     const qs = sim !== "all" ? `?simulator=${encodeURIComponent(sim)}` : "";
-    fetch(`${PUBLIC_API_BASE}/public/sim-shepherds${qs}`)
+    fetch(`${PUBLIC_API_BASE}/public/sim-shepherds${qs}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : []))
       .then((list) => {
         if (active) setDrivers(Array.isArray(list) ? list : []);

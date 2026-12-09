@@ -20,6 +20,7 @@ class AuthCapabilitiesResponse(BaseModel):
     steam_openid_configured: bool
     steam_web_api_configured: bool
     discord_oauth_configured: bool
+    local_dev_auth_helpers_enabled: bool = False
     ai_portrait_provider: str
     arc_service_independent: bool = True
     notes: list[str]

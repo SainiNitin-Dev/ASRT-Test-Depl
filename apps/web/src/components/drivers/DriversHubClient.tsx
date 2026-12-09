@@ -78,6 +78,11 @@ export function DriversHubClient() {
   );
 
   useEffect(() => {
+    const paramSim = searchParams.get("sim") || "all";
+    setSimFilter(paramSim);
+  }, [searchParams]);
+
+  useEffect(() => {
     driverApi
       .getSession()
       .then((s) => {
@@ -338,59 +343,61 @@ export function DriversHubClient() {
                       </div>
                     )}
 
-                    {/* Clearly Labelled Local Development Testing Option */}
-                    <div className="mt-5 border-t border-white/[0.08] pt-4">
-                      <button
-                        type="button"
-                        onClick={() => setShowLocalQa((v) => !v)}
-                        className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-asrt-muted hover:text-white"
-                      >
-                        <FlaskConical className="h-3.5 w-3.5 text-amber-400" />
-                        <span>
-                          {showLocalQa ? "Hide" : "Local Dev Testing:"} Simulated Test Driver
-                          Session
-                        </span>
-                      </button>
-
-                      {showLocalQa && (
-                        <form
-                          onSubmit={handleSimulatedLocalQaLogin}
-                          className="mt-3 space-y-3 border border-amber-500/30 bg-amber-500/5 p-4"
+                    {/* Clearly Labelled Local Development Testing Option (ONLY when explicitly enabled on loopback) */}
+                    {caps?.local_dev_auth_helpers_enabled && (
+                      <div className="mt-5 border-t border-white/[0.08] pt-4">
+                        <button
+                          type="button"
+                          onClick={() => setShowLocalQa((v) => !v)}
+                          className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-asrt-muted hover:text-white"
                         >
-                          <p className="font-mono text-[10px] uppercase tracking-wider text-amber-300">
-                            SIMULATED LOCAL TEST ACCOUNT — NOT REAL STEAM AUTH (Disabled in
-                            Production)
-                          </p>
-                          <div className="grid gap-2 sm:grid-cols-3">
-                            <input
-                              type="text"
-                              value={qaName}
-                              onChange={(e) => setQaName(e.target.value)}
-                              placeholder="Racing Name"
-                              className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white sm:col-span-2"
-                            />
-                            <input
-                              type="text"
-                              value={qaSuffix}
-                              onChange={(e) => setQaSuffix(e.target.value)}
-                              placeholder="6-digit ID"
-                              maxLength={6}
-                              className="border border-white/15 bg-black/50 px-3 py-2 font-mono text-xs text-white"
-                            />
-                          </div>
-                          <button
-                            type="submit"
-                            disabled={qaBusy}
-                            className="w-full border border-amber-400/50 bg-amber-500/20 px-3 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-amber-200 hover:bg-amber-500/30 disabled:opacity-50"
+                          <FlaskConical className="h-3.5 w-3.5 text-amber-400" />
+                          <span>
+                            {showLocalQa ? "Hide" : "Local Dev Testing:"} Simulated Test Driver
+                            Session
+                          </span>
+                        </button>
+
+                        {showLocalQa && (
+                          <form
+                            onSubmit={handleSimulatedLocalQaLogin}
+                            className="mt-3 space-y-3 border border-amber-500/30 bg-amber-500/5 p-4"
                           >
-                            {qaBusy
-                              ? "Starting Local Test Session..."
-                              : "Start Simulated Local QA Session"}
-                          </button>
-                          {qaError && <p className="text-xs text-red-400">{qaError}</p>}
-                        </form>
-                      )}
-                    </div>
+                            <p className="font-mono text-[10px] uppercase tracking-wider text-amber-300">
+                              SIMULATED LOCAL TEST ACCOUNT — NOT REAL STEAM AUTH (Disabled in
+                              Production)
+                            </p>
+                            <div className="grid gap-2 sm:grid-cols-3">
+                              <input
+                                type="text"
+                                value={qaName}
+                                onChange={(e) => setQaName(e.target.value)}
+                                placeholder="Racing Name"
+                                className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white sm:col-span-2"
+                              />
+                              <input
+                                type="text"
+                                value={qaSuffix}
+                                onChange={(e) => setQaSuffix(e.target.value)}
+                                placeholder="6-digit ID"
+                                maxLength={6}
+                                className="border border-white/15 bg-black/50 px-3 py-2 font-mono text-xs text-white"
+                              />
+                            </div>
+                            <button
+                              type="submit"
+                              disabled={qaBusy}
+                              className="w-full border border-amber-400/50 bg-amber-500/20 px-3 py-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-amber-200 hover:bg-amber-500/30 disabled:opacity-50"
+                            >
+                              {qaBusy
+                                ? "Starting Local Test Session..."
+                                : "Start Simulated Local QA Session"}
+                            </button>
+                            {qaError && <p className="text-xs text-red-400">{qaError}</p>}
+                          </form>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -443,7 +450,11 @@ export function DriversHubClient() {
                     <p className="font-mono text-[10px] uppercase text-asrt-muted">
                       ASRT Discord Server Member
                     </p>
-                    <p className="mt-1 font-semibold text-amber-300">Not Verified Yet</p>
+                    <p className="mt-1 font-semibold text-amber-300">
+                      {session.discord_verification_stale
+                        ? "Verification Expired — Re-Verify Required"
+                        : "Not Verified Yet"}
+                    </p>
                   </div>
                 </div>
               )}

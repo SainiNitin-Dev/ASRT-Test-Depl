@@ -48,6 +48,10 @@ class Settings(BaseSettings):
 
     bootstrap_owner_email: str = ""
     bootstrap_owner_password: str = ""
+    # Strictly disabled by default; MUST remain false in production (fail-fast enforced)
+    enable_local_dev_auth_helpers: bool = False
+    # Max age of ARC Discord server membership verification before failing closed
+    discord_membership_verification_ttl_hours: int = 168
 
     # URLs & Explicit Trusted CORS Origins (no wildcard in production)
     frontend_url: str = "http://127.0.0.1:3000"
@@ -144,6 +148,12 @@ class Settings(BaseSettings):
         if self.bootstrap_owner_password and len(self.bootstrap_owner_password) < 12:
             errors.append(
                 "BOOTSTRAP_OWNER_PASSWORD must be at least 12 characters in production."
+            )
+
+        # 6. Local development auth helper endpoints MUST NEVER be enabled in production
+        if self.enable_local_dev_auth_helpers:
+            errors.append(
+                "ENABLE_LOCAL_DEV_AUTH_HELPERS must be false in production."
             )
 
         if errors:

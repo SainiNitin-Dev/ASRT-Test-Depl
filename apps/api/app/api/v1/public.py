@@ -644,7 +644,11 @@ async def get_public_driver_profile(
             "discord_server_member_verified": driver.discord_server_member_verified,
             "discord_profile_url": (
                 f"https://discord.com/users/{driver.discord_user_id}"
-                if driver.discord_user_id
+                if (
+                    driver.discord_user_id
+                    and driver.discord_user_id.isdigit()
+                    and 17 <= len(driver.discord_user_id) <= 20
+                )
                 else None
             ),
             "social_links": driver.social_links_json or {},

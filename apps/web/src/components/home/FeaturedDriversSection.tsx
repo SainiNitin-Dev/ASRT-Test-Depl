@@ -129,7 +129,7 @@ export function FeaturedDriversSection({
 
                 <div className="mt-6 border-t border-white/[0.08] pt-4">
                   <Link
-                    href={`/drivers?slug=${driver.slug}`}
+                    href={`/drivers/${driver.slug}`}
                     className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-[0.16em] text-white transition-colors group-hover:text-asrt-accent"
                   >
                     <span>View Driver Profile</span>

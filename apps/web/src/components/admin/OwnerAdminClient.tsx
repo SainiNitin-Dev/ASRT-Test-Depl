@@ -93,6 +93,7 @@ export function OwnerAdminClient() {
   const [tab, setTab] = useState<AdminTab>("overview");
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [adminUser, setAdminUser] = useState<{ display_name: string; role: string } | null>(null);
+  const [localDevHelpersEnabled, setLocalDevHelpersEnabled] = useState(false);
   const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   // Login form
@@ -231,6 +232,10 @@ export function OwnerAdminClient() {
 
   useEffect(() => {
     driverApi
+      .getCapabilities()
+      .then((caps) => setLocalDevHelpersEnabled(Boolean(caps.local_dev_auth_helpers_enabled)))
+      .catch(() => setLocalDevHelpersEnabled(false));
+    driverApi
       .getSession()
       .then((s) => {
         if (s.authenticated && s.user && (s.user.role === "owner" || s.user.role === "admin")) {
@@ -349,20 +354,22 @@ export function OwnerAdminClient() {
               </button>
             </form>
 
-            <div className="mt-6 border-t border-white/10 pt-5">
-              <p className="flex items-center gap-1.5 font-mono text-[10px] uppercase text-amber-300">
-                <FlaskConical className="h-3.5 w-3.5" />
-                <span>Local Development Helper (Disabled in Production)</span>
-              </p>
-              <button
-                type="button"
-                disabled={loginBusy}
-                onClick={handleLocalDevOwner}
-                className="mt-2.5 w-full border border-amber-400/40 bg-amber-500/15 py-2.5 font-mono text-[11px] font-semibold uppercase text-amber-200 hover:bg-amber-500/25"
-              >
-                Start Local Dev Owner Session
-              </button>
-            </div>
+            {localDevHelpersEnabled && (
+              <div className="mt-6 border-t border-white/10 pt-5">
+                <p className="flex items-center gap-1.5 font-mono text-[10px] uppercase text-amber-300">
+                  <FlaskConical className="h-3.5 w-3.5" />
+                  <span>Local Development Helper (Explicitly Enabled · Loopback Only)</span>
+                </p>
+                <button
+                  type="button"
+                  disabled={loginBusy}
+                  onClick={handleLocalDevOwner}
+                  className="mt-2.5 w-full border border-amber-400/40 bg-amber-500/15 py-2.5 font-mono text-[11px] font-semibold uppercase text-amber-200 hover:bg-amber-500/25"
+                >
+                  Start Local Dev Owner Session
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>

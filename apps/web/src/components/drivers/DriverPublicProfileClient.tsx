@@ -10,9 +10,7 @@ import {
   BadgeCheck,
   Ban,
   Calendar,
-  Check,
   Clock,
-  Copy,
   ExternalLink,
   Flag,
   MessageSquare,
@@ -44,7 +42,6 @@ export function DriverPublicProfileClient({ slug }: { slug: string }) {
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
-  const [copiedDiscord, setCopiedDiscord] = useState(false);
 
   // Report modal state
   const [showReport, setShowReport] = useState(false);
@@ -102,16 +99,6 @@ export function DriverPublicProfileClient({ slug }: { slug: string }) {
       });
     } finally {
       setActionBusy(false);
-    }
-  }
-
-  async function handleCopyDiscord(handle: string) {
-    try {
-      await navigator.clipboard.writeText(handle);
-      setCopiedDiscord(true);
-      setTimeout(() => setCopiedDiscord(false), 2000);
-    } catch {
-      setStatusMsg({ type: "err", text: "Clipboard copy unavailable in this browser." });
     }
   }
 
@@ -251,34 +238,6 @@ export function DriverPublicProfileClient({ slug }: { slug: string }) {
                       className="inline-flex items-center gap-1 border border-white/15 bg-black/40 px-2.5 py-1 font-mono text-[11px] uppercase text-asrt-text hover:border-asrt-accent"
                     >
                       <span>Steam Profile</span>
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                  )}
-                  {driver.discord_username && (
-                    <button
-                      type="button"
-                      onClick={() => handleCopyDiscord(driver.discord_username!)}
-                      className="inline-flex items-center gap-1.5 border border-indigo-400/40 bg-indigo-500/10 px-2.5 py-1 font-mono text-[11px] text-indigo-200 hover:bg-indigo-500/20"
-                    >
-                      {copiedDiscord ? (
-                        <Check className="h-3 w-3 text-emerald-400" />
-                      ) : (
-                        <Copy className="h-3 w-3" />
-                      )}
-                      <span>
-                        Discord: {driver.discord_username}
-                        {driver.discord_linked ? " (Verified)" : ""}
-                      </span>
-                    </button>
-                  )}
-                  {driver.discord_profile_url && (
-                    <a
-                      href={driver.discord_profile_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 border border-indigo-400/30 px-2.5 py-1 font-mono text-[11px] uppercase text-indigo-300 hover:border-indigo-300"
-                    >
-                      <span>Open Discord</span>
                       <ExternalLink className="h-3 w-3" />
                     </a>
                   )}

@@ -8,8 +8,21 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from app.core.config import get_settings
 
 
+NO_STORE_PREFIXES = (
+    "/api/v1/auth/",
+    "/api/v1/driver/",
+    "/api/v1/social/",
+    "/api/v1/admin/",
+    "/api/v1/cms/",
+    "/api/v1/public/home",
+    "/api/v1/public/sim-shepherds",
+    "/api/v1/public/drivers",
+    "/api/v1/public/pit-stop",
+)
+
+
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
-    """Adds baseline security headers to all API responses."""
+    """Adds baseline security headers and strict no-store caching on access/visibility endpoints."""
 
     async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
@@ -19,6 +32,10 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers.setdefault(
             "Permissions-Policy", "camera=(), microphone=(), geolocation=()"
         )
+        if request.url.path.startswith(NO_STORE_PREFIXES):
+            response.headers["Cache-Control"] = "no-store, private, max-age=0"
+            response.headers["Pragma"] = "no-cache"
+            response.headers["Vary"] = "Cookie, Authorization"
         return response
 
 

@@ -28,7 +28,7 @@
 - **Global `ASRT.co PIT SHOP` Published / Hidden Control:** Owner-only toggle in `/admin` Overview; when Hidden, all public marketplace APIs return `403`, nav/homepage/footer hide Pit Shop links, `/pit-shop` and `/pit-stop` show Temporarily Unavailable, Owner retains full preview, and all catalog/retailer/history data stays intact.
 - **Central Official ASRT Discord Invite URL:** Server-side format validation (`400` on invalid URLs), live Configured/Not Configured status + Test Invite link in `/admin`, and zero `/contact` fallback redirects anywhere.
 - **Welcome / Sign-In Modal & Clean Navigation:** Viewport-centered auto-open for unauthenticated Guests with session persistence and Sign-In reopen; zero duplicate Pit Shop links and zero horizontal overflow on Desktop (`1440×900`) and Mobile (`390×844`).
-- **Verification:** **27/27 backend `pytest` tests passing**, **`0` npm production vulnerabilities**, **`tsc --noEmit` + `next build` (27/27 routes) clean**, and **live Desktop & Mobile Browser E2E passing**. Full audit report: `docs/REPORTS/MASTER_PLATFORM_FINAL_REPORT.md`.
+- **Verification:** **31/31 backend `pytest` tests passing** (including strict local dev owner-session guards, stale/unlink fail-closed revocation, distinct Discord Snowflake targeting, `Cache-Control: no-store` headers, and full Pit Shop `Hidden → Published → Hidden` cycle), **`0` npm production vulnerabilities**, **`tsc --noEmit` + `next build` (27/27 routes) clean**, and **live Desktop & Mobile Browser E2E passing**. Full sign-off report: `docs/REPORTS/MASTER_PLATFORM_FINAL_REPORT.md`.
 
 ---
 

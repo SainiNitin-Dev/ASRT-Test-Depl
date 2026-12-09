@@ -180,11 +180,17 @@ async def get_auth_capabilities():
             "while public display name & avatar import activates once a free Steam Web API key is added."
         )
 
+    local_dev_helpers = bool(
+        not settings.is_production
+        and settings.asrt_env.lower() in ("development", "test")
+        and settings.enable_local_dev_auth_helpers
+    )
     return AuthCapabilitiesResponse(
         owner_login_enabled=True,
         steam_openid_configured=bool(settings.steam_openid_return_url),
         steam_web_api_configured=bool(settings.steam_web_api_key),
         discord_oauth_configured=bool(settings.discord_client_id and settings.discord_client_secret),
+        local_dev_auth_helpers_enabled=local_dev_helpers,
         ai_portrait_provider=settings.ai_portrait_provider,
         notes=notes,
     )
@@ -357,6 +363,7 @@ async def get_current_session(
     return {
         "authenticated": True,
         "access_state": ctx.state,
+        "discord_verification_stale": ctx.verification_stale,
         "discord_invite_url": discord_invite_url,
         "pit_shop_public_enabled": pit_shop_public_enabled,
         "user": {
@@ -377,7 +384,11 @@ async def get_current_session(
                 "steam_import_source": driver.steam_import_source,
                 "discord_linked": driver.discord_linked_at is not None,
                 "discord_username": driver.discord_username,
-                "discord_server_member_verified": driver.discord_server_member_verified,
+                "discord_server_member_verified": (
+                    driver.discord_server_member_verified
+                    if ctx.is_staff
+                    else (ctx.state == "verified_member")
+                ),
                 "is_public": driver.is_public,
                 "is_sim_shepherd": driver.is_sim_shepherd,
             }
@@ -539,20 +550,55 @@ class SimulatedLocalTestRequest(BaseModel):
     steam_id_suffix: str = Field(default="990001", pattern=r"^\d{6}$")
 
 
+LOCAL_LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
+
+
+def _enforce_local_dev_helper_guard(request: Request) -> None:
+    """
+    Strictly restricts local dev helper auth endpoints to:
+    1. Non-production development/test environment
+    2. Explicit opt-in via ENABLE_LOCAL_DEV_AUTH_HELPERS=true
+    3. Direct loopback client only (never proxied remote clients)
+    """
+    settings = get_settings()
+    if (
+        settings.is_production
+        or settings.asrt_env.lower() not in ("development", "test")
+        or not settings.enable_local_dev_auth_helpers
+    ):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found.")
+
+    forwarded = (request.headers.get("x-forwarded-for") or "").strip()
+    if forwarded:
+        first_hop = forwarded.split(",")[0].strip()
+        if first_hop not in LOCAL_LOOPBACK_HOSTS:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Local development auth helpers are restricted to direct loopback access.",
+            )
+
+    client_host = request.client.host if request.client else ""
+    if client_host not in LOCAL_LOOPBACK_HOSTS:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Local development auth helpers are restricted to direct loopback access.",
+        )
+
+
 @router.post("/dev/simulated-driver-session")
 async def create_simulated_local_test_session(
     payload: SimulatedLocalTestRequest,
+    request: Request,
     response: Response,
     db: AsyncSession = Depends(get_db),
 ):
     """
-    LOCAL DEVELOPMENT / AUTOMATED QA ONLY (strictly disabled in production -> HTTP 404).
+    LOCAL DEVELOPMENT / AUTOMATED QA ONLY (disabled by default; HTTP 404 unless explicitly enabled).
     Creates a clearly labelled SIMULATED test session for local onboarding & Driver Portal testing
     without ever representing it as real Steam OpenID authentication.
     """
+    _enforce_local_dev_helper_guard(request)
     settings = get_settings()
-    if settings.is_production or settings.asrt_env.lower() not in ("development", "test"):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found.")
 
     simulated_steam_id = f"76561199999{payload.steam_id_suffix}"
     user, driver, is_new = await _find_or_create_steam_driver(
@@ -580,17 +626,23 @@ async def create_simulated_local_test_session(
 
 @router.post("/dev/simulated-owner-session")
 async def create_simulated_local_owner_session(
+    request: Request,
     response: Response,
+    current_user: User | None = Depends(get_optional_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """
-    LOCAL DEVELOPMENT / AUTOMATED QA ONLY (strictly disabled in production -> HTTP 404).
-    Creates or signs into a clearly labelled local Owner Admin account so the Owner Control Centre
-    can be tested locally without needing production owner credentials in source control.
+    LOCAL DEVELOPMENT / AUTOMATED QA ONLY (disabled by default; HTTP 404 in production
+    or when ENABLE_LOCAL_DEV_AUTH_HELPERS is not explicitly true; restricted to direct
+    loopback access; ordinary authenticated non-owner users are blocked with HTTP 403).
     """
+    _enforce_local_dev_helper_guard(request)
+    if current_user is not None and current_user.role != "owner":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Ordinary authenticated accounts cannot start a local development owner session.",
+        )
     settings = get_settings()
-    if settings.is_production or settings.asrt_env.lower() not in ("development", "test"):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found.")
 
     dev_email = "local-owner@asrt.local"
     owner = (

@@ -41,6 +41,9 @@ async def _create_driver(
             steam_id_64=steam_id_64,
             steam_verified_at=now,
             steam_import_source="steam_web_api",
+            discord_user_id=f"880000{steam_id_64[-12:]}",
+            discord_username=f"{slug}_disc",
+            discord_linked_at=now,
             discord_server_member_verified=True,
             discord_server_verified_at=now,
         )

@@ -4,6 +4,7 @@ import type { DriverCard, DriverSimulator, RacingEventCard } from "@/types/platf
 export interface AuthSessionResponse {
   authenticated: boolean;
   access_state?: "guest" | "steam_only" | "verified_member";
+  discord_verification_stale?: boolean;
   discord_invite_url?: string;
   pit_shop_public_enabled?: boolean;
   user: {
@@ -34,6 +35,7 @@ export interface AuthCapabilities {
   steam_openid_configured: boolean;
   steam_web_api_configured: boolean;
   discord_oauth_configured: boolean;
+  local_dev_auth_helpers_enabled?: boolean;
   ai_portrait_provider: string;
   arc_service_independent: boolean;
   notes: string[];
