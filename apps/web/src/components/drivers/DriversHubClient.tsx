@@ -186,16 +186,20 @@ export function DriversHubClient() {
 
   return (
     <div className="min-h-screen bg-asrt-bg">
-      {/* Steam Sign-In & Driver Portal Entry Hero */}
+      {/* Steam Sign-In & Driver Portal Entry Hero with Pit-Wall Photography */}
       <section
         id="steam-login"
-        className="relative overflow-hidden border-b border-white/[0.08] bg-asrt-bg py-14 lg:py-18"
+        className="relative overflow-hidden border-b border-white/[0.08] bg-asrt-bg py-16 lg:py-20"
       >
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gold-radial" />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-telemetry-grid opacity-20"
-        />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+          <img
+            src="/images/asrt-drivers-network.jpg"
+            alt=""
+            className="h-full w-full object-cover object-center opacity-40"
+          />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#07080A] via-[#07080A]/86 to-[#07080A]/58" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#07080A] via-transparent to-[#07080A]/60" />
+        </div>
         <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           {authStatus === "cancelled" && (
             <div
@@ -233,39 +237,35 @@ export function DriversHubClient() {
 
           <div className="grid items-start gap-10 lg:grid-cols-12">
             <div className="lg:col-span-7">
-              <div className="mb-4 inline-flex items-center gap-3 font-mono text-xs uppercase tracking-[0.22em] text-asrt-muted">
-                <span className="text-asrt-accent">SEC 03</span>
-                <span className="h-px w-6 bg-white/15" />
-                <span>ASRT DRIVER NETWORK &amp; SIMULATOR DIRECTORIES</span>
-              </div>
-              <h1 className="font-display text-5xl font-extrabold uppercase leading-[0.94] tracking-tight text-white sm:text-6xl">
+              <p className="asrt-eyebrow">ASRT Drivers &amp; Sim Racing Titles</p>
+              <h1 className="asrt-display-section mt-4 text-5xl sm:text-6xl">
                 ASRT Drivers Network
               </h1>
-              <p className="mt-5 max-w-2xl text-base leading-relaxed text-asrt-muted sm:text-lg">
-                One central ASRT driver identity reflected across ACC, iRacing, Le Mans Ultimate,
-                Assetto Corsa, and No Hesi. Connect with fellow racers through native ASRT Friends
-                &amp; Private Messaging.
+              <p className="asrt-lead mt-5">
+                One central ASRT driver profile reflected across ACC, Le Mans Ultimate, iRacing,
+                and Assetto Corsa (including No Hesi). Connect with verified community members
+                through ASRT Friends &amp; Private Messaging.
               </p>
 
               <div className="mt-8 grid gap-4 sm:grid-cols-2">
-                <div className="border border-white/[0.08] bg-asrt-surface p-4">
+                <div className="border border-white/[0.08] bg-[#0B0D12]/90 p-5 backdrop-blur-sm">
                   <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-emerald-400">
                     <BadgeCheck className="h-4 w-4" />
                     <span>Authorised Simulator Reflection</span>
                   </div>
-                  <p className="mt-2 text-xs leading-relaxed text-asrt-muted">
+                  <p className="mt-2 text-xs leading-relaxed text-white/65">
                     Uses official Steam OpenID 2.0 &amp; Steam Web API where your Steam Game
                     Details are public. Never scrapes private pages or invents hours.
                   </p>
                 </div>
-                <div className="border border-white/[0.08] bg-asrt-surface p-4">
-                  <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-asrt-accent">
-                    <ShieldCheck className="h-4 w-4" />
-                    <span>Independent Per-Sim Tracking</span>
+                <div className="border border-white/[0.08] bg-[#0B0D12]/90 p-5 backdrop-blur-sm">
+                  <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-asrt-goldLight">
+                    <ShieldCheck className="h-4 w-4 text-asrt-gold" />
+                    <span>Independent Per-Title Records</span>
                   </div>
-                  <p className="mt-2 text-xs leading-relaxed text-asrt-muted">
-                    Each simulator keeps its own verified hours &amp; provenance. No Hesi is
-                    tracked strictly under original Assetto Corsa (AC).
+                  <p className="mt-2 text-xs leading-relaxed text-white/65">
+                    Each simulator maintains independent verified hours &amp; provenance. No Hesi
+                    is organised as a community activity under Assetto Corsa (AC).
                   </p>
                 </div>
               </div>

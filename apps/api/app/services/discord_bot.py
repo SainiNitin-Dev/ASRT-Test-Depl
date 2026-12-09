@@ -434,3 +434,272 @@ async def verify_driver_membership_and_sync_roles(
     finally:
         if own_client:
             await http.aclose()
+
+
+# ---------------------------------------------------------------------------
+# Cached Live Discord Community Counts (Total Server Members vs Online Now)
+# ---------------------------------------------------------------------------
+_COMMUNITY_STATS_CACHE: dict[str, Any] = {"expires_at": 0.0, "payload": None}
+_COMMUNITY_STATS_TTL_SECONDS = 300.0
+
+
+def clear_discord_community_stats_cache() -> None:
+    _COMMUNITY_STATS_CACHE["expires_at"] = 0.0
+    _COMMUNITY_STATS_CACHE["payload"] = None
+
+
+async def fetch_discord_community_stats(
+    db: AsyncSession,
+    *,
+    force_refresh: bool = False,
+    client: httpx.AsyncClient | None = None,
+) -> dict[str, Any]:
+    """
+    Retrieves genuine ASRT Discord server counts (distinct total members vs online presence):
+    1. Prefers official Discord Bot Guild API (/guilds/{guild_id}?with_counts=true) when bot credentials are set.
+    2. Falls back cleanly to official Discord Invite API (/invites/{code}?with_counts=true) for the
+       owner-configured canonical ASRT Discord invite URL (still official Discord API, zero bot token leak).
+    3. Fails honestly as unavailable if Discord cannot be reached — NEVER returns invented counts.
+    """
+    import time
+    from app.models.cms import BrandSettings
+
+    now_mono = time.monotonic()
+    if (
+        not force_refresh
+        and client is None
+        and _COMMUNITY_STATS_CACHE["payload"] is not None
+        and now_mono < float(_COMMUNITY_STATS_CACHE["expires_at"])
+    ):
+        return dict(_COMMUNITY_STATS_CACHE["payload"])
+
+    settings = get_settings()
+    bot_token = (settings.discord_bot_token or "").strip()
+    guild_id = (settings.discord_guild_id or "").strip()
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    brand = (
+        await db.execute(select(BrandSettings).where(BrandSettings.singleton_key == "primary"))
+    ).scalar_one_or_none()
+    invite_url = (brand.discord_invite_url or "").strip() if brand else ""
+    invite_code = extract_discord_invite_code(invite_url)
+
+    own_client = client is None
+    http = client or httpx.AsyncClient(timeout=8.0)
+
+    def _unavailable(reason: str) -> dict[str, Any]:
+        return {
+            "available": False,
+            "guild_name": None,
+            "total_members": None,
+            "online_members": None,
+            "source": "unavailable",
+            "last_updated_at": now_iso,
+            "cache_ttl_seconds": int(_COMMUNITY_STATS_TTL_SECONDS),
+            "note": reason,
+        }
+
+    try:
+        # Path A: Authorised Discord Bot Guild API v10
+        if bot_token and guild_id and SNOWFLAKE_RE.match(guild_id):
+            res = await http.get(
+                f"{DISCORD_API_BASE}/guilds/{guild_id}?with_counts=true",
+                headers={"Authorization": f"Bot {bot_token}"},
+            )
+            if res.status_code == 200:
+                data = res.json()
+                total = data.get("approximate_member_count")
+                online = data.get("approximate_presence_count")
+                payload = {
+                    "available": total is not None,
+                    "guild_name": data.get("name"),
+                    "total_members": int(total) if isinstance(total, int) else None,
+                    "online_members": int(online) if isinstance(online, int) else None,
+                    "source": "discord_bot_guild_api",
+                    "last_updated_at": now_iso,
+                    "cache_ttl_seconds": int(_COMMUNITY_STATS_TTL_SECONDS),
+                    "note": (
+                        "Approximate total server members and currently online presence retrieved "
+                        "via official Discord Bot Guild API (cached 5 minutes)."
+                    ),
+                }
+                if client is None:
+                    _COMMUNITY_STATS_CACHE["payload"] = payload
+                    _COMMUNITY_STATS_CACHE["expires_at"] = now_mono + _COMMUNITY_STATS_TTL_SECONDS
+                return payload
+
+        # Path B: Official Discord Public Invite API v10 for canonical ASRT server invite
+        if invite_code:
+            res = await http.get(f"{DISCORD_API_BASE}/invites/{invite_code}?with_counts=true")
+            if res.status_code == 200:
+                data = res.json()
+                guild = data.get("guild") or {}
+                total = data.get("approximate_member_count")
+                online = data.get("approximate_presence_count")
+                payload = {
+                    "available": total is not None,
+                    "guild_name": guild.get("name"),
+                    "total_members": int(total) if isinstance(total, int) else None,
+                    "online_members": int(online) if isinstance(online, int) else None,
+                    "source": "discord_invite_api",
+                    "last_updated_at": now_iso,
+                    "cache_ttl_seconds": int(_COMMUNITY_STATS_TTL_SECONDS),
+                    "note": (
+                        "Approximate total Discord server members and currently online members "
+                        "retrieved via official Discord API (cached 5 minutes)."
+                    ),
+                }
+                if client is None:
+                    _COMMUNITY_STATS_CACHE["payload"] = payload
+                    _COMMUNITY_STATS_CACHE["expires_at"] = now_mono + _COMMUNITY_STATS_TTL_SECONDS
+                return payload
+            if res.status_code == 429:
+                return _unavailable("Discord API rate limit active; counts will refresh shortly.")
+            return _unavailable(f"Discord API returned HTTP {res.status_code}; live server counts unavailable.")
+
+        return _unavailable("Official ASRT Discord invite or bot credentials are not configured yet.")
+    except httpx.HTTPError:
+        return _unavailable("Discord API is currently unreachable; live server counts unavailable.")
+    finally:
+        if own_client:
+            await http.aclose()
+
+
+async def sync_sim_shepherds_from_discord(
+    db: AsyncSession,
+    *,
+    client: httpx.AsyncClient | None = None,
+) -> dict[str, Any]:
+    """
+    Synchronises Sim Shepherds roster membership strictly from approved ASRT driver records
+    and authorised Discord Bot API role inspection. Never fabricates profiles, never overrides
+    driver public/private visibility preferences, and fails closed when bot or role ID is missing.
+    """
+    settings = get_settings()
+    bot_token = (settings.discord_bot_token or "").strip()
+    guild_id = (settings.discord_guild_id or "").strip()
+    state = await get_or_create_integration_state(db)
+    now = datetime.now(timezone.utc)
+
+    if not bot_token or not guild_id or not SNOWFLAKE_RE.match(guild_id):
+        return {
+            "status": "bot_unconfigured",
+            "synced_at": now.isoformat(),
+            "checked": 0,
+            "promoted": 0,
+            "removed": 0,
+            "unchanged": 0,
+            "errors": 0,
+            "message": (
+                "Sim Shepherds Discord synchronisation requires DISCORD_BOT_TOKEN and a valid "
+                "DISCORD_GUILD_ID in server environment variables."
+            ),
+        }
+
+    ss_role = (
+        await db.execute(
+            select(DiscordRoleMapping).where(
+                DiscordRoleMapping.role_key == "sim_shepherd",
+                DiscordRoleMapping.is_active.is_(True),
+            )
+        )
+    ).scalar_one_or_none()
+    ss_role_id = (ss_role.discord_role_id or "").strip() if ss_role else ""
+    if not ss_role_id or not SNOWFLAKE_RE.match(ss_role_id):
+        return {
+            "status": "role_id_missing",
+            "synced_at": now.isoformat(),
+            "checked": 0,
+            "promoted": 0,
+            "removed": 0,
+            "unchanged": 0,
+            "errors": 0,
+            "message": (
+                "Configure the numeric Discord Role Snowflake ID for 'Sim Shepherd' in Admin "
+                "Role Mappings before running Discord roster synchronisation."
+            ),
+        }
+
+    linked_drivers = (
+        await db.execute(
+            select(DriverProfile).where(DriverProfile.discord_user_id.is_not(None)).limit(250)
+        )
+    ).scalars().all()
+
+    own_client = client is None
+    http = client or httpx.AsyncClient(timeout=10.0)
+    headers = {"Authorization": f"Bot {bot_token}"}
+    promoted = 0
+    removed = 0
+    unchanged = 0
+    errors = 0
+
+    try:
+        for drv in linked_drivers:
+            uid = (drv.discord_user_id or "").strip()
+            if not SNOWFLAKE_RE.match(uid):
+                unchanged += 1
+                continue
+            try:
+                res = await http.get(
+                    f"{DISCORD_API_BASE}/guilds/{guild_id}/members/{uid}",
+                    headers=headers,
+                )
+            except httpx.HTTPError:
+                errors += 1
+                continue
+
+            if res.status_code == 404:
+                # Left server -> revoke guild verification & Sim Shepherds roster status cleanly
+                drv.discord_server_member_verified = False
+                drv.discord_membership_verified_at = None
+                if drv.is_sim_shepherd:
+                    drv.is_sim_shepherd = False
+                    removed += 1
+                else:
+                    unchanged += 1
+                continue
+
+            if res.status_code != 200:
+                errors += 1
+                continue
+
+            member = res.json()
+            roles = set(member.get("roles") or [])
+            drv.discord_server_member_verified = True
+            drv.discord_membership_verified_at = now
+            has_ss_role = ss_role_id in roles and drv.approval_status == "approved"
+
+            if has_ss_role and not drv.is_sim_shepherd:
+                drv.is_sim_shepherd = True
+                if not drv.sim_shepherd_role:
+                    drv.sim_shepherd_role = "Sim Shepherds Driver"
+                promoted += 1
+            elif not has_ss_role and drv.is_sim_shepherd:
+                drv.is_sim_shepherd = False
+                removed += 1
+            else:
+                unchanged += 1
+
+        state.last_sync_at = now
+        if errors == 0:
+            state.status = "healthy"
+            state.last_error = ""
+            state.consecutive_failures = 0
+        await db.commit()
+        return {
+            "status": "synced" if errors == 0 else "partial_errors",
+            "synced_at": now.isoformat(),
+            "checked": len(linked_drivers),
+            "promoted": promoted,
+            "removed": removed,
+            "unchanged": unchanged,
+            "errors": errors,
+            "message": (
+                f"Checked {len(linked_drivers)} Discord-linked drivers: {promoted} added to "
+                f"Sim Shepherds, {removed} removed, {unchanged} unchanged, {errors} errors."
+            ),
+        }
+    finally:
+        if own_client:
+            await http.aclose()

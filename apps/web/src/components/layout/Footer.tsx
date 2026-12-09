@@ -56,7 +56,7 @@ export function Footer({ brand }: FooterProps) {
                   className="h-7 w-auto object-contain"
                 />
               ) : (
-                <AsrtBrandMark className="h-7 w-7" />
+                <AsrtBrandMark className="h-8 w-8" />
               )}
               <div>
                 <p className="font-display text-xl font-extrabold leading-none tracking-[0.08em] text-white">
@@ -98,7 +98,7 @@ export function Footer({ brand }: FooterProps) {
               </li>
               <li>
                 <Link href="/racing" className="transition-colors hover:text-white">
-                  Racing
+                  Racing &amp; Events
                 </Link>
               </li>
               <li>
@@ -210,7 +210,7 @@ export function Footer({ brand }: FooterProps) {
               Terms
             </Link>
             <Link href="/admin" className="text-asrt-gold/80 hover:text-asrt-goldLight">
-              Owner Admin
+              Admin Center
             </Link>
           </div>
         </div>

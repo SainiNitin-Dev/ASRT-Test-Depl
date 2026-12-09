@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="10" fill="#07080A" />
+  <path
+    d="M32 7L54 17V36.5C54 47.4 44.8 54.6 32 58C19.2 54.6 10 47.4 10 36.5V17L32 7Z"
+    fill="#0E1117"
+    stroke="#C9A45C"
+    stroke-width="2"
+  />
+  <!-- Precision A-Apex Twin Racing Blades -->
+  <path d="M17 44L28.6 18H35.4L23.8 44H17Z" fill="#F5F6F8" />
+  <path d="M31.6 31.5L36.2 21.4L47 44H39.8L31.6 31.5Z" fill="#E10600" />
+  <path d="M26.2 38.2H37.8L35.6 42.2H24.2L26.2 38.2Z" fill="#C9A45C" />
+</svg>

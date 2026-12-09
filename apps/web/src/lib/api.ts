@@ -24,6 +24,49 @@ export function resolveMediaUrl(url?: string | null): string {
   return trimmed;
 }
 
+export interface DiscordCommunityStats {
+  available: boolean;
+  guild_name: string | null;
+  total_members: number | null;
+  online_members: number | null;
+  source: string;
+  last_updated_at: string;
+  cache_ttl_seconds: number;
+  note: string;
+}
+
+export async function fetchDiscordCommunityStats(): Promise<DiscordCommunityStats> {
+  try {
+    const res = await fetch(`${PUBLIC_API_BASE}/integrations/discord/community-stats`, {
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      return {
+        available: false,
+        guild_name: null,
+        total_members: null,
+        online_members: null,
+        source: "unavailable",
+        last_updated_at: new Date().toISOString(),
+        cache_ttl_seconds: 300,
+        note: "Live Discord server counts are temporarily unavailable.",
+      };
+    }
+    return (await res.json()) as DiscordCommunityStats;
+  } catch {
+    return {
+      available: false,
+      guild_name: null,
+      total_members: null,
+      online_members: null,
+      source: "unavailable",
+      last_updated_at: new Date().toISOString(),
+      cache_ttl_seconds: 300,
+      note: "Live Discord server counts are temporarily unavailable.",
+    };
+  }
+}
+
 export async function fetchHomePageData(): Promise<{
   data: HomePagePayload;
   apiConnected: boolean;

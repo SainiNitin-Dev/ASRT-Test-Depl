@@ -291,3 +291,131 @@ async def test_discord_bot_guild_verification_role_hierarchy_duplicates_and_staf
             await db.execute(delete(DriverProfile).where(DriverProfile.id == drv_id))
             await db.execute(delete(User).where(User.id.in_([owner_id, u_drv_id])))
             await db.commit()
+
+
+@pytest.mark.asyncio
+async def test_discord_community_stats_and_sim_shepherds_sync():
+    """
+    Verifies:
+    1. Live Discord community stats distinguish total server members vs online presence and fail
+       honestly with available=False (never invented counts) when unreachable.
+    2. Sim Shepherds Discord roster sync promotes approved drivers holding the configured Sim Shepherd
+       role ID, removes drivers whose role was revoked, and fails closed when unconfigured.
+    """
+    from types import SimpleNamespace
+    from app.services.discord_bot import (
+        clear_discord_community_stats_cache,
+        fetch_discord_community_stats,
+        sync_sim_shepherds_from_discord,
+    )
+
+    now = datetime.now(timezone.utc)
+    clear_discord_community_stats_cache()
+
+    async with AsyncSessionLocal() as db:
+        u = User(display_name="SS Sync Driver", role="driver", is_active=True)
+        db.add(u)
+        await db.flush()
+        drv = DriverProfile(
+            user_id=u.id,
+            slug="ss-sync-driver",
+            racing_name="SS Sync Driver",
+            steam_id_64="76561198000999888",
+            steam_verified_at=now,
+            discord_user_id="600000000000000099",
+            discord_username="ss_sync_racer",
+            discord_linked_at=now,
+            approval_status="approved",
+            is_public=True,
+            is_sim_shepherd=False,
+        )
+        db.add(drv)
+        ss_role = (
+            await db.execute(
+                select(DiscordRoleMapping).where(DiscordRoleMapping.role_key == "sim_shepherd")
+            )
+        ).scalar_one()
+        orig_role_id = ss_role.discord_role_id
+        ss_role.discord_role_id = "700000000000000077"
+        await db.commit()
+        u_id, drv_id = u.id, drv.id
+
+    has_ss_role = True
+
+    def mock_discord(req: httpx.Request) -> httpx.Response:
+        path = req.url.path
+        if "/guilds/900000000000000001" in path and path.endswith("/900000000000000001"):
+            return httpx.Response(
+                200,
+                json={
+                    "id": "900000000000000001",
+                    "name": "ASRT Official",
+                    "approximate_member_count": 142,
+                    "approximate_presence_count": 29,
+                },
+            )
+        if "/members/600000000000000099" in path:
+            return httpx.Response(
+                200,
+                json={"roles": ["700000000000000077"] if has_ss_role else []},
+            )
+        return httpx.Response(503, json={"message": "unavailable"})
+
+    bot_cfg = SimpleNamespace(
+        discord_bot_token="fake-bot-token",
+        discord_guild_id="900000000000000001",
+        discord_application_id="123",
+    )
+
+    try:
+        with patch("app.services.discord_bot.get_settings", return_value=bot_cfg):
+            async with httpx.AsyncClient(transport=httpx.MockTransport(mock_discord)) as mock_http:
+                async with AsyncSessionLocal() as db:
+                    stats = await fetch_discord_community_stats(
+                        db, force_refresh=True, client=mock_http
+                    )
+                    assert stats["available"] is True
+                    assert stats["total_members"] == 142
+                    assert stats["online_members"] == 29
+                    assert stats["source"] == "discord_bot_guild_api"
+
+                    res_promote = await sync_sim_shepherds_from_discord(db, client=mock_http)
+                    assert res_promote["status"] == "synced"
+                    assert res_promote["promoted"] == 1
+                    drv_row = (
+                        await db.execute(select(DriverProfile).where(DriverProfile.id == drv_id))
+                    ).scalar_one()
+                    assert drv_row.is_sim_shepherd is True
+
+                    has_ss_role = False
+                    res_remove = await sync_sim_shepherds_from_discord(db, client=mock_http)
+                    assert res_remove["removed"] == 1
+                    await db.refresh(drv_row)
+                    assert drv_row.is_sim_shepherd is False
+
+        # Verify honest unavailable response when Discord cannot be reached (zero invented numbers!)
+        def failing_discord(req: httpx.Request) -> httpx.Response:
+            return httpx.Response(503, json={"message": "down"})
+
+        with patch("app.services.discord_bot.get_settings", return_value=bot_cfg):
+            async with httpx.AsyncClient(transport=httpx.MockTransport(failing_discord)) as fail_http:
+                async with AsyncSessionLocal() as db:
+                    stats_down = await fetch_discord_community_stats(
+                        db, force_refresh=True, client=fail_http
+                    )
+                    assert stats_down["available"] is False
+                    assert stats_down["total_members"] is None
+                    assert stats_down["online_members"] is None
+    finally:
+        clear_discord_community_stats_cache()
+        async with AsyncSessionLocal() as db:
+            ss_role = (
+                await db.execute(
+                    select(DiscordRoleMapping).where(DiscordRoleMapping.role_key == "sim_shepherd")
+                )
+            ).scalar_one_or_none()
+            if ss_role:
+                ss_role.discord_role_id = orig_role_id
+            await db.execute(delete(DriverProfile).where(DriverProfile.id == drv_id))
+            await db.execute(delete(User).where(User.id == u_id))
+            await db.commit()

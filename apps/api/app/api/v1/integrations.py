@@ -628,3 +628,46 @@ async def admin_resync_all_discord_members(
     )
     await db.commit()
     return {"processed": len(results), "results": results}
+
+
+@router.get("/discord/community-stats")
+async def public_discord_community_stats(
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Public, cached (5 min) genuine ASRT Discord server community metrics.
+    Clearly distinguishes total server members vs currently online presence.
+    Never exposes bot tokens and never returns fabricated fallback counts.
+    """
+    from app.services.discord_bot import fetch_discord_community_stats
+
+    return await fetch_discord_community_stats(db)
+
+
+@router.post("/admin/discord/sync-sim-shepherds")
+async def admin_sync_sim_shepherds_from_discord(
+    request: Request,
+    current_user: User = Depends(require_roles("owner", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Synchronises Sim Shepherds roster strictly from approved drivers + Discord Bot role API."""
+    from app.services.discord_bot import sync_sim_shepherds_from_discord
+
+    result = await sync_sim_shepherds_from_discord(db)
+    db.add(
+        AdminAuditLog(
+            actor_user_id=current_user.id,
+            action="integrations.discord.sync_sim_shepherds",
+            resource_type="discord_integration_state",
+            resource_id="primary",
+            metadata_json={
+                "status": result.get("status"),
+                "checked": result.get("checked"),
+                "promoted": result.get("promoted"),
+                "removed": result.get("removed"),
+            },
+            ip_address=request.client.host if request.client else None,
+        )
+    )
+    await db.commit()
+    return result

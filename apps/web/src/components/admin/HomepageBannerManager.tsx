@@ -25,7 +25,7 @@ interface HomepageBannerManagerProps {
 
 type PreviewViewport = "desktop" | "tablet" | "mobile";
 
-const DEFAULT_HERO_IMAGE = "/images/asrt-hero-gt3.jpg";
+const DEFAULT_HERO_IMAGE = "/images/asrt-hero-driver-gt3.jpg";
 
 export function HomepageBannerManager({ onNotify }: HomepageBannerManagerProps) {
   const [state, setState] = useState<HomepageBannerState | null>(null);
@@ -331,7 +331,7 @@ export function HomepageBannerManager({ onNotify }: HomepageBannerManagerProps) 
                 Custom Published · {state.published.width}×{state.published.height}
               </span>
             ) : (
-              <span className="text-asrt-goldLight">Built-In GT3 Night Circuit Active</span>
+              <span className="text-asrt-goldLight">Built-In GT3 + Driver Hero Active</span>
             )}
           </p>
         </div>

@@ -88,7 +88,7 @@ SUPPORTED_SIMULATOR_CATALOG = [
         "steam_appid": 244210,
         "is_community_activity": False,
         "parent_simulator": None,
-        "detection_note": "Original Assetto Corsa (Steam AppID 244210). Hosts the No Hesi community activity.",
+        "detection_note": "Assetto Corsa (Steam AppID 244210). Hosts the No Hesi community activity.",
     },
     {
         "key": "no_hesi",
@@ -98,7 +98,7 @@ SUPPORTED_SIMULATOR_CATALOG = [
         "is_community_activity": True,
         "parent_simulator": "ac",
         "detection_note": (
-            "Community/activity association under original Assetto Corsa (AC). Never adds hours to ACC, LMU, or iRacing."
+            "Community/activity association under Assetto Corsa (AC). Never adds hours to ACC, LMU, or iRacing."
         ),
     },
 ]

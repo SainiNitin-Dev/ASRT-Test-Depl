@@ -1,13 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import React, { useEffect, useState } from "react";
-import { motion } from "framer-motion";
+import React, { useEffect, useRef, useState } from "react";
+import { motion, useScroll, useTransform } from "framer-motion";
 import { ArrowRight, ArrowUpRight, UserCheck } from "lucide-react";
 
 import { usePlatformSession } from "@/components/layout/OwnerPreviewContext";
-import { SteamLogo } from "@/components/ui/BrandLogos";
-import { resolveMediaUrl } from "@/lib/api";
+import { DiscordLogo, SteamLogo } from "@/components/ui/BrandLogos";
+import {
+  fetchDiscordCommunityStats,
+  resolveMediaUrl,
+  type DiscordCommunityStats,
+} from "@/lib/api";
 import { MOTORSPORT_EASE } from "@/lib/motion";
 import type { BrandSettings, PageSection, VerifiedPlatformStats } from "@/types/platform";
 
@@ -28,18 +32,26 @@ interface PublishedBannerConfig {
   alt_text?: string;
 }
 
-const DEFAULT_HERO_PHOTO = "/images/asrt-hero-gt3.jpg";
+const DEFAULT_HERO_PHOTO = "/images/asrt-hero-driver-gt3.jpg";
 
 /**
- * Full-bleed Editorial International Motorsport Hero:
- * - Real high-impact GT3 night endurance photography by default (zero empty black void or cheap wireframe grids).
- * - Fully controllable from Owner Admin Hero Visual Studio (Desktop + optional separate Mobile image, focal point, zoom, overlay strength).
- * - Clean asymmetric left editorial composition so the race car breathes vividly on the right.
- * - Keeps ONLY the essential actions (Explore ASRT, Know More About Sim Shepherds, Account/Driver Portal — no repeated Discord spam).
+ * Full-Bleed Art-Directed ASRT Hero:
+ * - Features our bespoke GT3 endurance race car WITH racing driver visibly standing beside it.
+ * - Controlled scroll-linked subtle depth parallax (disabled under prefers-reduced-motion).
+ * - Displays genuine live Discord community counts (Total Server Members vs Online Now) directly
+ *   from the official Discord API — ZERO invented numbers or fake zero counters.
  */
-export function HeroSection({ section, verifiedStats }: HeroSectionProps) {
+export function HeroSection({ section, brand }: HeroSectionProps) {
   const { effectiveAccessState, openAccountModal } = usePlatformSession();
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+  const [discordStats, setDiscordStats] = useState<DiscordCommunityStats | null>(null);
+  const heroRef = useRef<HTMLElement | null>(null);
+
+  const { scrollYProgress } = useScroll({
+    target: heroRef,
+    offset: ["start start", "end start"],
+  });
+  const bgParallaxY = useTransform(scrollYProgress, [0, 1], ["0%", "8%"]);
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -47,6 +59,16 @@ export function HeroSection({ section, verifiedStats }: HeroSectionProps) {
     const handler = (e: MediaQueryListEvent) => setPrefersReducedMotion(e.matches);
     mq.addEventListener("change", handler);
     return () => mq.removeEventListener("change", handler);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetchDiscordCommunityStats().then((stats) => {
+      if (active) setDiscordStats(stats);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const c = section.content_json as {
@@ -79,13 +101,13 @@ export function HeroSection({ section, verifiedStats }: HeroSectionProps) {
       ? resolveMediaUrl(c.hero_mobile_image_url)
       : desktopImage;
 
-  const focalX = publishedBanner?.focal_x ?? 68;
-  const focalY = publishedBanner?.focal_y ?? 54;
+  const focalX = publishedBanner?.focal_x ?? 72;
+  const focalY = publishedBanner?.focal_y ?? 42;
   const zoom = publishedBanner?.zoom ?? 1;
   const overlayOpacity =
     publishedBanner && typeof publishedBanner.overlay_opacity === "number"
       ? Math.max(0.2, Math.min(0.85, publishedBanner.overlay_opacity))
-      : 0.42;
+      : 0.34;
 
   const rawHeadline = (c.headline || "").trim();
   const displayHeadline =
@@ -98,17 +120,26 @@ export function HeroSection({ section, verifiedStats }: HeroSectionProps) {
       ? (c.subheadline || "").trim()
       : "Engineered for the grid. Built for the racers.";
 
-  const activeMembersCount = verifiedStats.verified_active_members ?? 0;
   const isSignedIn = effectiveAccessState !== "guest";
+  const discordInviteUrl = brand.discord_invite_url?.trim() || "";
+  const hasDiscordInvite =
+    /^https:\/\/(discord\.gg|discord\.com\/invite|discordapp\.com\/invite)\//i.test(
+      discordInviteUrl
+    );
 
   return (
     <section
+      ref={heroRef}
       id="hero"
       aria-label="ASRT Hero"
       className="relative isolate flex min-h-[92vh] flex-col justify-between overflow-hidden bg-[#07080A] pt-[72px]"
     >
-      {/* Full-Bleed Motorsport Photography / Video Background */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+      {/* Full-Bleed Motorsport Photography / Video Background with Controlled Depth Parallax */}
+      <motion.div
+        aria-hidden="true"
+        style={prefersReducedMotion ? undefined : { y: bgParallaxY }}
+        className="pointer-events-none absolute -inset-y-8 inset-x-0 overflow-hidden"
+      >
         {hasCustomVideo && !prefersReducedMotion ? (
           <video
             autoPlay
@@ -128,7 +159,10 @@ export function HeroSection({ section, verifiedStats }: HeroSectionProps) {
             )}
             <img
               src={desktopImage}
-              alt={publishedBanner?.alt_text || "ASRT Official Homepage Banner"}
+              alt={
+                publishedBanner?.alt_text ||
+                "ASRT GT3 race car and racing driver on a twilight circuit"
+              }
               style={{
                 objectPosition: `${focalX}% ${focalY}%`,
                 transform: `scale(${zoom})`,
@@ -138,33 +172,32 @@ export function HeroSection({ section, verifiedStats }: HeroSectionProps) {
           </picture>
         )}
 
-        {/* Controlled Editorial Readability Scrim — preserves vivid motorsport car on right */}
+        {/* Directional Readability Vignettes — keep driver & GT3 crisp on the right */}
         <div
           className="absolute inset-0 bg-[#07080A]"
           style={{ opacity: overlayOpacity }}
         />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#07080A]/92 via-[#07080A]/55 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#07080A]/94 via-[#07080A]/62 to-transparent" />
         <div className="absolute inset-0 bg-gradient-to-t from-[#07080A] via-transparent to-[#07080A]/45" />
-      </div>
+      </motion.div>
 
       {/* Left-Aligned Editorial Lockup */}
       <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 items-center px-5 py-16 sm:px-8 lg:py-24">
-        <div className="max-w-2xl">
+        <div className="max-w-xl">
           <motion.p
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.45, ease: MOTORSPORT_EASE }}
-            className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.28em] text-asrt-goldLight"
+            className="asrt-eyebrow"
           >
-            <span className="h-[1px] w-8 bg-asrt-gold" />
-            <span>International Sim Racing Network</span>
+            ASRT Sim Racing Community
           </motion.p>
 
           <motion.h1
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, delay: 0.06, ease: MOTORSPORT_EASE }}
-            className="mt-5 font-display text-5xl font-extrabold uppercase leading-[0.92] tracking-[0.015em] text-white sm:text-7xl lg:text-[5.6rem]"
+            transition={{ duration: 0.58, delay: 0.06, ease: MOTORSPORT_EASE }}
+            className="asrt-display-hero mt-5 text-5xl sm:text-7xl lg:text-[5.5rem]"
           >
             {displayHeadline}
           </motion.h1>
@@ -173,12 +206,11 @@ export function HeroSection({ section, verifiedStats }: HeroSectionProps) {
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.55, delay: 0.14, ease: MOTORSPORT_EASE }}
-            className="mt-5 max-w-lg text-base font-normal leading-relaxed text-white/80 sm:text-xl"
+            className="mt-5 max-w-md text-base font-normal leading-relaxed text-white/82 sm:text-xl"
           >
             {displaySubheadline}
           </motion.p>
 
-          {/* Clean, Uncluttered Essential Hero Actions */}
           <motion.div
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
@@ -195,7 +227,7 @@ export function HeroSection({ section, verifiedStats }: HeroSectionProps) {
 
             <Link
               href="/sim-shepherds"
-              className="group inline-flex items-center gap-2.5 border border-white/25 bg-black/35 px-6 py-4 text-xs font-semibold uppercase tracking-[0.14em] text-white backdrop-blur-md transition-all hover:border-asrt-gold hover:bg-black/60 active:scale-[0.985]"
+              className="group inline-flex items-center gap-2.5 border border-white/25 bg-black/40 px-6 py-4 text-xs font-semibold uppercase tracking-[0.14em] text-white backdrop-blur-md transition-all hover:border-asrt-gold hover:bg-black/65 active:scale-[0.985]"
             >
               <span>Know More About Sim Shepherds</span>
               <ArrowUpRight className="h-4 w-4 text-asrt-goldLight transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
@@ -223,53 +255,79 @@ export function HeroSection({ section, verifiedStats }: HeroSectionProps) {
         </div>
       </div>
 
-      {/* Airy, Borderless Bottom Network Strip (Genuine DB Data Only) */}
+      {/* Live Discord Community Bar — Genuine Official Discord API Counts Only */}
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.6, delay: 0.28, ease: MOTORSPORT_EASE }}
-        className="relative z-10 border-t border-white/[0.08] bg-[#07080A]/75 backdrop-blur-md"
+        className="relative z-10 border-t border-white/[0.08] bg-[#07080A]/82 backdrop-blur-md"
       >
-        <div className="mx-auto grid max-w-7xl grid-cols-2 gap-6 px-5 py-6 sm:px-8 lg:grid-cols-4">
+        <div className="mx-auto grid max-w-7xl grid-cols-2 gap-6 px-5 py-5 sm:px-8 lg:grid-cols-4 lg:items-center">
           <div>
-            <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-asrt-goldLight">
-              Active Members
+            <p className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.22em] text-asrt-goldLight">
+              <DiscordLogo className="h-3 w-3 text-[#9AA5FF]" />
+              <span>Discord Members</span>
             </p>
-            <div className="mt-1.5 flex items-baseline gap-2.5">
-              <span className="font-display text-3xl font-bold leading-none text-white">
-                {activeMembersCount}
-              </span>
-              <span className="text-xs text-white/55">
-                {activeMembersCount === 0 ? "Onboarding open" : "Verified Steam + Discord"}
-              </span>
+            <div className="mt-1.5 flex items-baseline gap-2">
+              {discordStats?.available && discordStats.total_members !== null ? (
+                <>
+                  <span className="font-display text-3xl font-bold leading-none text-white">
+                    {discordStats.total_members}
+                  </span>
+                  <span className="text-xs text-white/50">Total on server</span>
+                </>
+              ) : (
+                <span className="text-xs text-white/55">
+                  {discordStats === null ? "Syncing Discord..." : "Unavailable right now"}
+                </span>
+              )}
             </div>
           </div>
 
           <div>
-            <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-white/50">
-              Published Drivers
+            <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-white/55">
+              Online Now
             </p>
-            <p className="mt-1.5 font-display text-3xl font-bold leading-none text-white">
-              {verifiedStats.published_drivers}
-            </p>
+            <div className="mt-1.5 flex items-baseline gap-2">
+              {discordStats?.available && discordStats.online_members !== null ? (
+                <>
+                  <span className="inline-flex items-center gap-2 font-display text-3xl font-bold leading-none text-white">
+                    <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                    {discordStats.online_members}
+                  </span>
+                  <span className="text-xs text-white/50">Active on Discord</span>
+                </>
+              ) : (
+                <span className="text-xs text-white/45">—</span>
+              )}
+            </div>
           </div>
 
           <div>
-            <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-white/50">
-              Sim Shepherds
-            </p>
-            <p className="mt-1.5 font-display text-3xl font-bold leading-none text-white">
-              {verifiedStats.published_sim_shepherds}
-            </p>
-          </div>
-
-          <div>
-            <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-white/50">
-              Official Simulators
+            <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-white/55">
+              Sim Racing Titles
             </p>
             <p className="mt-2 text-xs font-medium tracking-wider text-white/85">
-              ACC · LMU · iRacing · Original AC
+              ACC · LMU · iRacing · AC
             </p>
+          </div>
+
+          <div className="flex items-center lg:justify-end">
+            {hasDiscordInvite ? (
+              <a
+                href={discordInviteUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 text-xs font-medium uppercase tracking-[0.14em] text-white/80 transition-colors hover:text-asrt-goldLight"
+              >
+                <span>Join Official Discord</span>
+                <ArrowUpRight className="h-3.5 w-3.5 text-asrt-gold" />
+              </a>
+            ) : (
+              <span className="font-mono text-[10px] uppercase tracking-wider text-white/45">
+                Community Paddock
+              </span>
+            )}
           </div>
         </div>
       </motion.div>

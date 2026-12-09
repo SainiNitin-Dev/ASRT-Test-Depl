@@ -119,10 +119,30 @@ export function DiscordIntegrationPanel({
                 setBusy(false);
               }
             }}
-            className="inline-flex items-center gap-1.5 border border-white/15 px-3 py-2 font-mono text-[11px] uppercase text-white hover:border-asrt-accent disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 border border-white/15 px-3 py-2 font-mono text-[11px] uppercase text-white hover:border-asrt-gold disabled:opacity-50"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             <span>Re-Sync Linked Members</span>
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                const r = await adminApi.syncSimShepherdsFromDiscord();
+                await load();
+                onNotify(r.status === "synced" ? "ok" : "err", r.message);
+              } catch (err) {
+                onNotify("err", err instanceof Error ? err.message : "Sim Shepherds sync failed.");
+              } finally {
+                setBusy(false);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 border border-asrt-gold/50 bg-asrt-gold/12 px-3 py-2 font-mono text-[11px] font-semibold uppercase text-asrt-goldLight hover:bg-asrt-gold/20 disabled:opacity-50"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>Sync Sim Shepherds Roster</span>
           </button>
         </div>
       </div>

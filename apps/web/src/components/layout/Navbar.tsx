@@ -36,19 +36,38 @@ interface NavbarProps {
 
 const PARTNERS_GROUP_HREFS = new Set(["/partners", "/collaborators", "/sponsors"]);
 
-const PREVIEW_OPTIONS: { mode: OwnerPreviewMode; label: string; tag: string }[] = [
-  { mode: "owner", label: "Admin Experience", tag: "Owner" },
-  { mode: "guest", label: "Public Visitor", tag: "State A" },
-  { mode: "steam_only", label: "Registered User", tag: "State B" },
-  { mode: "verified_member", label: "Verified Member", tag: "State C" },
+const PREVIEW_OPTIONS: {
+  mode: OwnerPreviewMode;
+  label: string;
+  description: string;
+}[] = [
+  {
+    mode: "guest",
+    label: "Public Visitor",
+    description: "Not signed in · public pages only",
+  },
+  {
+    mode: "steam_only",
+    label: "Steam Registered",
+    description: "Steam login only · Discord unverified",
+  },
+  {
+    mode: "verified_member",
+    label: "Verified Member",
+    description: "Steam + verified ASRT Discord server",
+  },
+  {
+    mode: "owner",
+    label: "Owner / Admin",
+    description: "Authorised owner controls",
+  },
 ];
 
 /**
- * Clean, Uncrowded International Motorsport Header:
- * - Left: ASRT.co Driver Network brand identity.
- * - Center: Clean, unboxed typographic page links + Partners dropdown + subtle Pit Shop link.
- * - Right: Single restrained Account control + compact Owner-only switch (when authenticated) + single 3-line Hamburger menu.
- * - Zero boxed button clutter; zero duplicated Join Discord or Account buttons in header; zero Three-Dot Menu.
+ * Clean, Art-Directed ASRT Motorsport Header:
+ * - Left: Official ASRT precision crest + wordmark.
+ * - Center: Clean typographic links (Home, Drivers, Sim Shepherds, Partners ▾, Racing & Events, News, Pit Shop).
+ * - Right: Single restrained Account control, compact Owner Mode Switch (Owner only), and unified Hamburger drawer.
  */
 export function Navbar({ brand, navigation }: NavbarProps) {
   const pathname = usePathname();
@@ -76,15 +95,15 @@ export function Navbar({ brand, navigation }: NavbarProps) {
   const isPitShopRoute = pathname.startsWith("/pit-shop") || pathname.startsWith("/pit-stop");
   const pitShopPublicEnabled = brand.pit_shop_public_enabled !== false;
 
-  // Respect Owner preview simulation visually without altering backend RBAC
   const isSignedInAccount =
-    effectiveAccessState !== "guest" && (Boolean(realSession?.authenticated) || isSimulatingPreview);
+    effectiveAccessState !== "guest" &&
+    (Boolean(realSession?.authenticated) || isSimulatingPreview);
   const showEligibleDriverBadge = effectiveAccessState === "verified_member";
   const accountLabel =
     isSimulatingPreview && previewMode === "verified_member"
-      ? "Verified Preview"
+      ? "Verified Member"
       : isSimulatingPreview && previewMode === "steam_only"
-        ? "Steam Preview"
+        ? "Steam Registered"
         : realSession?.driver?.racing_name || realSession?.user?.display_name || "Portal";
 
   useEffect(() => {
@@ -167,7 +186,7 @@ export function Navbar({ brand, navigation }: NavbarProps) {
     { href: "/", label: "Home" },
     { href: "/drivers", label: "Drivers" },
     { href: "/sim-shepherds", label: "Sim Shepherds" },
-    { href: "/racing", label: "Racing" },
+    { href: "/racing", label: "Racing & Events" },
     { href: "/news", label: "News" },
   ];
 
@@ -182,38 +201,39 @@ export function Navbar({ brand, navigation }: NavbarProps) {
       <header
         className={`fixed inset-x-0 top-0 z-50 transition-all duration-300 ${
           scrolled || !isHomeRoute
-            ? "border-b border-white/[0.08] bg-[#07080A] shadow-[0_10px_32px_rgba(0,0,0,0.65)]"
+            ? "border-b border-white/[0.08] bg-[#07080A] shadow-[0_10px_32px_rgba(0,0,0,0.68)]"
             : "bg-gradient-to-b from-[#07080A]/85 via-[#07080A]/45 to-transparent"
         }`}
       >
         <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-4 px-5 sm:px-8">
-          {/* Left: Clean ASRT.co Brand Identity */}
+          {/* Left: Official ASRT Crest & Wordmark */}
           <Link
             href="/"
-            className="group flex shrink-0 items-center gap-3 focus:outline-none"
-            aria-label="ASRT.co Driver Network Home"
+            className="group flex shrink-0 items-center focus:outline-none"
+            aria-label="ASRT.co Home"
           >
             {brand.logo_url ? (
-              <img
-                src={brand.logo_url}
-                alt={`${brand.organization_name} Logo`}
-                className="h-7 w-auto object-contain"
-              />
+              <span className="inline-flex items-center gap-3">
+                <img
+                  src={brand.logo_url}
+                  alt={`${brand.organization_name} Logo`}
+                  className="h-8 w-auto object-contain"
+                />
+                <span className="font-display text-[22px] font-extrabold leading-none tracking-[0.06em] text-white">
+                  ASRT<span className="text-asrt-gold">.co</span>
+                </span>
+              </span>
             ) : (
-              <AsrtBrandMark className="h-7 w-7 transition-transform duration-200 group-hover:scale-105" />
+              <AsrtBrandMark
+                className="h-8 w-8 transition-transform duration-200 group-hover:scale-105"
+                showWordmark
+                subtitle="Driver Network"
+              />
             )}
-            <div className="flex flex-col">
-              <span className="font-display text-[21px] font-extrabold leading-none tracking-[0.07em] text-white">
-                ASRT<span className="text-asrt-gold">.co</span>
-              </span>
-              <span className="mt-0.5 text-[9px] font-medium uppercase tracking-[0.26em] text-white/55">
-                Driver Network
-              </span>
-            </div>
           </Link>
 
           {/* Center: Clean, Unboxed Primary Navigation */}
-          <nav aria-label="Main navigation" className="hidden items-center gap-7 lg:flex">
+          <nav aria-label="Main navigation" className="hidden items-center gap-6 xl:gap-7 lg:flex">
             {primaryLinks.slice(0, 3).map((item) => {
               const active =
                 item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
@@ -222,7 +242,7 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                   key={item.href}
                   href={item.href}
                   aria-current={active ? "page" : undefined}
-                  className={`relative py-2 text-[12px] font-medium uppercase tracking-[0.14em] transition-colors ${
+                  className={`relative whitespace-nowrap py-2 text-[12px] font-medium uppercase tracking-[0.13em] transition-colors ${
                     active ? "text-white" : "text-white/65 hover:text-white"
                   }`}
                 >
@@ -241,7 +261,7 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                 onClick={() => setPartnersOpen((v) => !v)}
                 aria-expanded={partnersOpen}
                 aria-haspopup="menu"
-                className={`relative inline-flex items-center gap-1.5 py-2 text-[12px] font-medium uppercase tracking-[0.14em] transition-colors ${
+                className={`relative inline-flex items-center gap-1.5 whitespace-nowrap py-2 text-[12px] font-medium uppercase tracking-[0.13em] transition-colors ${
                   PARTNERS_GROUP_HREFS.has(pathname)
                     ? "text-white"
                     : "text-white/65 hover:text-white"
@@ -301,7 +321,7 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                   key={item.href}
                   href={item.href}
                   aria-current={active ? "page" : undefined}
-                  className={`relative py-2 text-[12px] font-medium uppercase tracking-[0.14em] transition-colors ${
+                  className={`relative whitespace-nowrap py-2 text-[12px] font-medium uppercase tracking-[0.13em] transition-colors ${
                     active ? "text-white" : "text-white/65 hover:text-white"
                   }`}
                 >
@@ -313,13 +333,14 @@ export function Navbar({ brand, navigation }: NavbarProps) {
               );
             })}
 
-            {/* Pit Shop: Subtle, clean typographic link — no bulky box */}
             {pitShopPublicEnabled && (
               <Link
                 href="/pit-shop"
                 aria-current={isPitShopRoute ? "page" : undefined}
-                className={`relative inline-flex items-center gap-1.5 py-2 text-[12px] font-semibold uppercase tracking-[0.14em] transition-colors ${
-                  isPitShopRoute ? "text-asrt-goldLight" : "text-asrt-gold/90 hover:text-asrt-goldLight"
+                className={`relative inline-flex items-center gap-1.5 whitespace-nowrap py-2 text-[12px] font-semibold uppercase tracking-[0.13em] transition-colors ${
+                  isPitShopRoute
+                    ? "text-asrt-goldLight"
+                    : "text-asrt-gold/90 hover:text-asrt-goldLight"
                 }`}
               >
                 <span className="h-1 w-1 rounded-full bg-asrt-gold" />
@@ -331,9 +352,8 @@ export function Navbar({ brand, navigation }: NavbarProps) {
             )}
           </nav>
 
-          {/* Right: Clean, Restrained Controls (Account + Owner Pill + Single Hamburger) */}
+          {/* Right: Clean, Restrained Controls */}
           <div className="flex items-center gap-4">
-            {/* Single Restrained Account Control */}
             <div className="hidden md:flex">
               {isSignedInAccount ? (
                 <Link
@@ -355,7 +375,7 @@ export function Navbar({ brand, navigation }: NavbarProps) {
               )}
             </div>
 
-            {/* Compact Private Owner Mode Switch (Visible strictly to authenticated Owner) */}
+            {/* Integrated Private Owner Switcher (Visible strictly to real authenticated Owner) */}
             {isRealOwner && (
               <div ref={previewRef} className="relative">
                 <button
@@ -364,7 +384,7 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                   aria-expanded={previewMenuOpen}
                   aria-haspopup="menu"
                   aria-label="Owner admin and user preview switch"
-                  title="Owner Mode Switch: Admin vs User Preview"
+                  title="Owner Controls & Access Preview"
                   className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] transition-all ${
                     isSimulatingPreview
                       ? "border-asrt-gold bg-asrt-gold/20 text-asrt-goldLight"
@@ -377,7 +397,7 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                     <Shield className="h-3 w-3" />
                   )}
                   <span className="hidden sm:inline">
-                    {isSimulatingPreview ? "Preview" : "Admin"}
+                    {isSimulatingPreview ? "Preview" : "Owner"}
                   </span>
                   <ChevronDown
                     className={`h-3 w-3 transition-transform ${previewMenuOpen ? "rotate-180" : ""}`}
@@ -388,21 +408,22 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                   {previewMenuOpen && (
                     <motion.div
                       role="menu"
-                      aria-label="Owner admin and preview modes"
+                      aria-label="Owner preview modes"
                       initial={dropdownTransition.initial}
                       animate={dropdownTransition.animate}
                       exit={dropdownTransition.exit}
-                      className="absolute right-0 top-full z-[70] mt-3 w-64 border border-white/12 bg-[#0B0D12] p-1.5 shadow-2xl"
+                      className="absolute right-0 top-full z-[70] mt-3 w-72 border border-white/12 bg-[#0B0D12] p-2 shadow-2xl"
                     >
-                      <div className="border-b border-white/10 px-3 py-2">
-                        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-asrt-goldLight">
-                          Owner View Switch
+                      <div className="px-2.5 pb-2 pt-1">
+                        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-asrt-goldLight">
+                          Access Preview
                         </p>
-                        <p className="mt-0.5 text-[11px] text-asrt-muted">
-                          Switch between Admin and User Preview
+                        <p className="mt-0.5 text-[11px] text-white/50">
+                          Visual simulation only · real backend permissions unchanged
                         </p>
                       </div>
-                      <div className="py-1">
+
+                      <div className="space-y-1">
                         {PREVIEW_OPTIONS.map((opt) => {
                           const selected = previewMode === opt.mode;
                           return (
@@ -415,34 +436,34 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                                 setPreviewMode(opt.mode);
                                 setPreviewMenuOpen(false);
                               }}
-                              className={`flex w-full items-center justify-between px-3 py-2 text-left text-[11px] font-medium uppercase tracking-wider transition-colors ${
+                              className={`flex w-full items-start justify-between gap-2 px-2.5 py-2 text-left transition-colors ${
                                 selected
                                   ? "bg-asrt-gold/15 text-white"
-                                  : "text-white/65 hover:bg-white/[0.04] hover:text-white"
+                                  : "text-white/75 hover:bg-white/[0.04] hover:text-white"
                               }`}
                             >
-                              <span>{opt.label}</span>
-                              <span
-                                className={`font-mono text-[9px] ${
-                                  selected ? "text-asrt-goldLight" : "text-white/40"
-                                }`}
-                              >
-                                {opt.tag}
-                              </span>
+                              <div>
+                                <p className="text-xs font-semibold">{opt.label}</p>
+                                <p className="text-[10px] text-white/45">{opt.description}</p>
+                              </div>
+                              {selected && (
+                                <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-asrt-gold" />
+                              )}
                             </button>
                           );
                         })}
                       </div>
-                      <div className="border-t border-white/10 pt-1">
+
+                      <div className="mt-2 border-t border-white/10 pt-2">
                         <Link
                           href="/admin"
                           role="menuitem"
                           onClick={() => setPreviewMenuOpen(false)}
-                          className="flex items-center justify-between px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-asrt-goldLight transition-colors hover:bg-asrt-gold/12 hover:text-white"
+                          className="flex items-center justify-between bg-asrt-gold/15 px-3 py-2.5 text-xs font-semibold uppercase tracking-[0.12em] text-asrt-goldLight transition-colors hover:bg-asrt-gold hover:text-[#07080A]"
                         >
                           <span className="inline-flex items-center gap-2">
                             <Shield className="h-3.5 w-3.5" />
-                            <span>Open Admin Centre</span>
+                            <span>Open Admin Center</span>
                           </span>
                           <ChevronRight className="h-3.5 w-3.5" />
                         </Link>
@@ -453,7 +474,7 @@ export function Navbar({ brand, navigation }: NavbarProps) {
               </div>
             )}
 
-            {/* Single Unified Three-Line Hamburger Menu (Desktop, Tablet & Mobile) */}
+            {/* Single Unified Three-Line Hamburger Menu */}
             <button
               type="button"
               onClick={() => setDrawerOpen((v) => !v)}
@@ -468,10 +489,9 @@ export function Navbar({ brand, navigation }: NavbarProps) {
         </div>
       </header>
 
-      {/* Spacer for non-home routes so fixed header never overlaps page content */}
       {!isHomeRoute && <div className="h-[72px]" aria-hidden="true" />}
 
-      {/* Unified Slide-Over Navigation Drawer (Desktop, Tablet & Mobile) */}
+      {/* Unified Slide-Over Navigation Drawer */}
       <AnimatePresence>
         {drawerOpen && (
           <div className="fixed inset-0 z-[80]" id="asrt-navigation-drawer">
@@ -494,12 +514,7 @@ export function Navbar({ brand, navigation }: NavbarProps) {
               className="fixed inset-y-0 right-0 flex w-full max-w-sm flex-col border-l border-white/10 bg-[#090B0F] shadow-2xl"
             >
               <div className="flex items-center justify-between border-b border-white/[0.08] px-6 py-5">
-                <div className="flex items-center gap-3">
-                  <AsrtBrandMark className="h-6 w-6" />
-                  <span className="font-display text-xl font-extrabold tracking-[0.08em] text-white">
-                    ASRT<span className="text-asrt-gold">.co</span>
-                  </span>
-                </div>
+                <AsrtBrandMark className="h-7 w-7" showWordmark subtitle="" />
                 <button
                   type="button"
                   onClick={() => setDrawerOpen(false)}
@@ -511,7 +526,6 @@ export function Navbar({ brand, navigation }: NavbarProps) {
               </div>
 
               <div className="flex-1 overflow-y-auto px-6 py-6">
-                {/* Primary Platform Destinations */}
                 <div>
                   <p className="mb-3 font-mono text-[10px] uppercase tracking-[0.24em] text-asrt-gold">
                     Navigate
@@ -527,9 +541,7 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                           aria-current={active ? "page" : undefined}
                           onClick={() => setDrawerOpen(false)}
                           className={`flex items-center justify-between py-2.5 text-sm font-medium uppercase tracking-[0.12em] transition-colors ${
-                            active
-                              ? "text-asrt-goldLight"
-                              : "text-white/75 hover:text-white"
+                            active ? "text-asrt-goldLight" : "text-white/75 hover:text-white"
                           }`}
                         >
                           <span>{item.label}</span>
@@ -544,10 +556,9 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                   </nav>
                 </div>
 
-                {/* Ecosystem & Secondary Pages */}
                 <div className="mt-6 border-t border-white/[0.08] pt-6">
                   <p className="mb-3 font-mono text-[10px] uppercase tracking-[0.24em] text-asrt-gold">
-                    Partnerships &amp; More
+                    Partnerships &amp; Support
                   </p>
                   <div className="space-y-1">
                     {partnerSubLinks.map((item) => {
@@ -595,7 +606,6 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                   </div>
                 </div>
 
-                {/* Account & Official Discord Community (Single Canonical Location in Nav) */}
                 <div className="mt-6 border-t border-white/[0.08] pt-6">
                   <p className="mb-3 font-mono text-[10px] uppercase tracking-[0.24em] text-asrt-gold">
                     Account &amp; Community
@@ -654,7 +664,7 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                       >
                         <span className="inline-flex items-center gap-2.5">
                           <Shield className="h-4 w-4 text-asrt-gold" />
-                          <span>Owner Admin Centre</span>
+                          <span>Open Admin Center</span>
                         </span>
                         <ChevronRight className="h-4 w-4" />
                       </Link>

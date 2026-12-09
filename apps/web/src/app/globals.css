@@ -21,30 +21,82 @@ html {
   scroll-behavior: smooth;
   background-color: var(--asrt-bg);
   color: var(--asrt-text);
+  text-rendering: optimizeLegibility;
 }
 
 body {
   background-color: var(--asrt-bg);
   color: var(--asrt-text);
   font-family: var(--font-body), system-ui, -apple-system, sans-serif;
+  line-height: 1.6;
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Precision Motorsport Architectural Surfaces */
+/* =========================================================================
+   ASRT Editorial Typography Scale
+   ========================================================================= */
+.asrt-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-family: var(--font-mono), monospace;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--asrt-gold-light);
+}
+
+.asrt-eyebrow::before {
+  content: "";
+  display: inline-block;
+  width: 1.5rem;
+  height: 1px;
+  background-color: var(--asrt-gold);
+}
+
+.asrt-display-hero {
+  font-family: var(--font-display), sans-serif;
+  font-weight: 800;
+  text-transform: uppercase;
+  line-height: 0.92;
+  letter-spacing: 0.015em;
+  color: #ffffff;
+}
+
+.asrt-display-section {
+  font-family: var(--font-display), sans-serif;
+  font-weight: 700;
+  text-transform: uppercase;
+  line-height: 0.96;
+  letter-spacing: 0.01em;
+  color: #ffffff;
+}
+
+.asrt-lead {
+  font-size: 1.0625rem;
+  line-height: 1.65;
+  color: rgba(245, 246, 248, 0.8);
+  max-width: 58ch;
+}
+
+/* =========================================================================
+   Precision Motorsport Architectural Surfaces & LMU-Inspired Image Motion
+   ========================================================================= */
 .asrt-panel {
   background: linear-gradient(
     180deg,
-    rgba(21, 24, 32, 0.86) 0%,
-    rgba(12, 14, 19, 0.96) 100%
+    rgba(21, 24, 32, 0.88) 0%,
+    rgba(12, 14, 19, 0.97) 100%
   );
   border: 1px solid var(--asrt-border);
-  box-shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.85);
+  box-shadow: 0 20px 44px -26px rgba(0, 0, 0, 0.88);
 }
 
 .asrt-panel-subtle {
-  background: rgba(14, 16, 21, 0.78);
+  background: rgba(14, 16, 21, 0.82);
   border: 1px solid var(--asrt-border);
 }
 
@@ -54,16 +106,47 @@ body {
 
 .asrt-card-hover {
   transition:
-    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .asrt-card-hover:hover {
-  transform: translateY(-2px);
-  border-color: rgba(201, 164, 92, 0.34);
-  box-shadow: 0 24px 48px -28px rgba(0, 0, 0, 0.92);
+  transform: translateY(-3px);
+  border-color: rgba(201, 164, 92, 0.38);
+  box-shadow: 0 26px 54px -26px rgba(0, 0, 0, 0.94);
+}
+
+/* LMU-inspired Motorsport Image Hover Illumination & Depth */
+.asrt-media-card {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition:
+    transform 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.asrt-media-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(201, 164, 92, 0.45);
+  box-shadow: 0 28px 60px -24px rgba(0, 0, 0, 0.95);
+}
+
+.asrt-media-img {
+  filter: brightness(0.84) contrast(1.03) saturate(0.96);
+  transform: scale(1);
+  transition:
+    transform 620ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, filter;
+}
+
+.asrt-media-card:hover .asrt-media-img {
+  filter: brightness(1.06) contrast(1.06) saturate(1.05);
+  transform: scale(1.045);
 }
 
 .asrt-gold-hairline {
@@ -102,7 +185,7 @@ body {
   outline: none;
 }
 
-/* High-visibility keyboard focus for accessibility */
+/* High-visibility keyboard focus ONLY (never triggers on mouse clicks) */
 a:focus-visible,
 button:focus-visible,
 input:focus-visible,
@@ -116,6 +199,11 @@ textarea:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+  .asrt-media-card:hover .asrt-media-img,
+  .asrt-media-card:hover,
+  .asrt-card-hover:hover {
+    transform: none !important;
   }
   *,
   *::before,

@@ -143,18 +143,21 @@ export function PitStopMarketplaceClient() {
           Owner / Admin Preview — ASRT.co PIT SHOP is currently HIDDEN from public visitors.
         </div>
       )}
-      {/* Distinct Marketplace Hero Header */}
-      <section className="relative border-b border-white/[0.08] bg-[#07080B] py-14 lg:py-18">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-telemetry-grid opacity-20"
-        />
-        <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      {/* Distinct Marketplace Hero Header with Direct-Drive Hardware Photography */}
+      <section className="relative overflow-hidden border-b border-white/[0.08] bg-[#07080B] py-16 lg:py-20">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+          <img
+            src="/images/asrt-pitshop-rig.jpg"
+            alt=""
+            className="h-full w-full object-cover object-right opacity-45"
+          />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#07080A] via-[#07080A]/85 to-[#07080A]/45" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#07080A] via-transparent to-[#07080A]/60" />
+        </div>
+        <div className="relative z-10 mx-auto max-w-7xl px-5 sm:px-8">
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div>
-              <p className="mb-3 font-mono text-[11px] uppercase tracking-[0.26em] text-asrt-accent">
-                INDIA SIM-RACING COMPARISON MARKETPLACE · INR
-              </p>
+              <p className="asrt-eyebrow mb-4">India Sim-Racing Hardware Comparison · INR</p>
               <h1>
                 <PitShopBrandMark size="hero" />
               </h1>

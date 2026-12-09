@@ -42,12 +42,12 @@ export function RacingHubClient() {
           </div>
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div>
-              <h1 className="font-display text-5xl font-extrabold uppercase leading-[0.94] text-white sm:text-6xl">
-                ASRT Racing Centre
+              <h1 className="asrt-display-section text-5xl sm:text-6xl">
+                Racing &amp; Events
               </h1>
-              <p className="mt-4 max-w-2xl text-base leading-relaxed text-asrt-muted">
-                Official ASRT championships, special endurance events, driver entry lists, race
-                briefings, and steward-verified race results.
+              <p className="asrt-lead mt-4">
+                Official ASRT championships, endurance events, driver entry lists, race briefings,
+                and verified race results.
               </p>
             </div>
             <Link

@@ -22,11 +22,11 @@ import { resolveApiMediaUrl } from "@/lib/driver-api";
 import type { DriverCard } from "@/types/platform";
 
 const SIM_FILTERS = [
-  { key: "all", label: "All 4 Simulators" },
+  { key: "all", label: "All 4 Sim Titles" },
   { key: "acc", label: "Assetto Corsa Competizione" },
   { key: "lmu", label: "Le Mans Ultimate" },
   { key: "iracing", label: "iRacing" },
-  { key: "ac", label: "Original Assetto Corsa" },
+  { key: "ac", label: "Assetto Corsa" },
 ];
 
 export function SimShepherdsClient() {
@@ -143,7 +143,7 @@ export function SimShepherdsClient() {
               <p className="mt-2 text-sm leading-relaxed text-asrt-muted">
                 Structured practice briefings, shared telemetry review, and endurance team entries
                 across <strong>Assetto Corsa Competizione</strong>, <strong>Le Mans Ultimate</strong>,{" "}
-                <strong>iRacing</strong>, and <strong>Original Assetto Corsa</strong> (including
+                <strong>iRacing</strong>, and <strong>Assetto Corsa</strong> (including
                 organised community sessions).
               </p>
             </div>

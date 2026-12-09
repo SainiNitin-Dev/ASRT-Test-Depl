@@ -219,7 +219,7 @@ DEFAULT_HOME_SECTIONS = [
                 },
                 {
                     "key": "ac",
-                    "name": "Original Assetto Corsa",
+                    "name": "Assetto Corsa",
                     "discipline": "Track Days, Open Wheel & No Hesi Community",
                     "summary": "Versatile physics platform covering historic GT, open-wheel leagues, and No Hesi community drives.",
                 },
@@ -540,12 +540,18 @@ async def ensure_structural_seed(db: AsyncSession) -> None:
                     merged["cta"] = section_def["content_json"]["cta"]
                     merged["categories"] = section_def["content_json"]["categories"]
                     changed = True
-            # Ensure Sim Shepherds section includes all 4 official simulators (ACC, LMU, iRacing, Original AC)
+            # Ensure Sim Shepherds section includes all 4 official simulators (ACC, LMU, iRacing, AC)
             if section_def["section_key"] == "sim_shepherds":
-                existing_sim_keys = {str(s.get("key", "")).lower() for s in (merged.get("simulators") or [])}
+                sims = merged.get("simulators") or []
+                existing_sim_keys = {str(s.get("key", "")).lower() for s in sims}
                 if "ac" not in existing_sim_keys:
                     merged["simulators"] = section_def["content_json"]["simulators"]
                     changed = True
+                else:
+                    for item in sims:
+                        if str(item.get("name", "")).strip().lower() == "original assetto corsa":
+                            item["name"] = "Assetto Corsa"
+                            changed = True
             if changed:
                 sec.content_json = merged
 

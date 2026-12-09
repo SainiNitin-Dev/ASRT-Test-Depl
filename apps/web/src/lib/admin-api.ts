@@ -642,6 +642,17 @@ export const adminApi = {
       "/integrations/admin/discord/resync-all",
       { method: "POST" }
     ),
+  syncSimShepherdsFromDiscord: () =>
+    adminRequest<{
+      status: string;
+      synced_at: string;
+      checked: number;
+      promoted: number;
+      removed: number;
+      unchanged: number;
+      errors: number;
+      message: string;
+    }>("/integrations/admin/discord/sync-sim-shepherds", { method: "POST" }),
 
   // Owner-Managed Homepage Banner Studio
   getHomepageBanner: () =>

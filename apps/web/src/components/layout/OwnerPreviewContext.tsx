@@ -3,7 +3,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { usePathname } from "next/navigation";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { Eye, RotateCcw, Shield } from "lucide-react";
+import { Eye, RotateCcw } from "lucide-react";
 
 import { WELCOME_MODAL_DISMISSED_KEY } from "@/components/layout/PublicSignInModal";
 import { driverApi, type AuthSessionResponse } from "@/lib/driver-api";
@@ -30,18 +30,18 @@ const PlatformSessionContext = createContext<PlatformSessionContextValue | null>
 const PREVIEW_MODE_KEY = "asrt_owner_preview_mode_session";
 
 const PREVIEW_LABELS: Record<OwnerPreviewMode, string> = {
-  owner: "Admin Mode",
-  guest: "Public Visitor (State A)",
-  steam_only: "Registered User (State B)",
-  verified_member: "Verified Member (State C)",
+  owner: "Owner / Admin",
+  guest: "Public Visitor",
+  steam_only: "Steam Registered",
+  verified_member: "Verified Member",
 };
 
 /**
- * Central platform session & private Owner-Only Admin / User Preview context.
+ * Central platform session & private Owner-Only Preview context.
  * SECURITY GUARANTEE:
  * - Preview mode is ONLY available when backend GET /api/v1/auth/me confirms real role === "owner" or "admin".
  * - It NEVER alters backend JWT/RBAC permissions and NEVER renders for non-owners or Guests.
- * - Also hosts the single canonical Account / Steam Sign-In modal open state.
+ * - Uses an unobtrusive floating corner pill instead of an awkward full-width top divider bar.
  */
 export function PlatformSessionProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -156,50 +156,48 @@ export function PlatformSessionProvider({ children }: { children: React.ReactNod
 
   return (
     <PlatformSessionContext.Provider value={value}>
-      <AnimatePresence initial={false}>
+      {children}
+
+      {/* Polished Floating Corner Preview Pill (Replaces full-width straight divider bar) */}
+      <AnimatePresence>
         {isSimulatingPreview && (
           <motion.div
-            key="owner-preview-banner"
-            initial={{ height: 0, opacity: 0 }}
+            key="owner-preview-floating-pill"
+            initial={{ opacity: 0, y: 18, scale: 0.96 }}
             animate={{
-              height: "auto",
               opacity: 1,
-              transition: { duration: 0.24, ease: MOTORSPORT_EASE },
+              y: 0,
+              scale: 1,
+              transition: { duration: 0.28, ease: MOTORSPORT_EASE },
             }}
             exit={{
-              height: 0,
               opacity: 0,
+              y: 12,
+              scale: 0.96,
               transition: { duration: 0.18, ease: MOTORSPORT_EASE },
             }}
             role="status"
             aria-label="Owner preview simulation active"
-            className="fixed inset-x-0 top-[72px] z-[65] overflow-hidden border-b border-asrt-gold/40 bg-[#100E09]/95 px-4 py-2 text-xs text-asrt-goldLight backdrop-blur-md"
+            className="fixed bottom-5 right-5 z-[75] flex flex-wrap items-center gap-3 rounded-full border border-asrt-gold/45 bg-[#0C0E14]/95 py-2 pl-4 pr-2.5 shadow-[0_20px_48px_rgba(0,0,0,0.85)] backdrop-blur-xl"
           >
-            <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider">
-                <Eye className="h-3.5 w-3.5 text-asrt-gold" />
-                <span>
-                  <strong className="text-white">User Preview Active:</strong>{" "}
-                  {PREVIEW_LABELS[previewMode]} ·{" "}
-                  <span className="text-asrt-muted">
-                    Visual simulation only · Backend RBAC unchanged
-                  </span>
-                </span>
+            <span className="inline-flex items-center gap-2 text-[11px] font-medium text-white">
+              <Eye className="h-3.5 w-3.5 text-asrt-gold" />
+              <span>
+                Previewing:{" "}
+                <strong className="text-asrt-goldLight">{PREVIEW_LABELS[previewMode]}</strong>
               </span>
-              <button
-                type="button"
-                onClick={() => setPreviewMode("owner")}
-                className="inline-flex items-center gap-1.5 border border-asrt-gold/50 bg-asrt-gold/15 px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-white transition-colors hover:bg-asrt-gold/25"
-              >
-                <RotateCcw className="h-3 w-3 text-asrt-goldLight" />
-                <Shield className="h-3 w-3 text-asrt-goldLight" />
-                <span>Return to Admin Mode</span>
-              </button>
-            </div>
+            </span>
+            <button
+              type="button"
+              onClick={() => setPreviewMode("owner")}
+              className="inline-flex items-center gap-1.5 rounded-full bg-asrt-gold/20 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-asrt-goldLight transition-colors hover:bg-asrt-gold hover:text-[#07080A]"
+            >
+              <RotateCcw className="h-3 w-3" />
+              <span>Exit Preview</span>
+            </button>
           </motion.div>
         )}
       </AnimatePresence>
-      {children}
     </PlatformSessionContext.Provider>
   );
 }
