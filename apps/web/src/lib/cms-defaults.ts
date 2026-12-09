@@ -63,12 +63,11 @@ export const DEFAULT_HOME_PAYLOAD: HomePagePayload = {
         sort_order: 1,
         is_visible: true,
         content_json: {
-          eyebrow: "INDIA & INTERNATIONAL SIM RACING",
-          headline: "ENGINEERED FOR THE GRID.",
-          headline_accent: "BUILT FOR RACERS.",
-          subheadline:
-            "ASRT brings Indian and international sim racers together across endurance, GT, and road competition — uniting clean racing standards, competitive teams, verified driver profiles, and transparent motorsport partnerships.",
-          primary_cta: { label: "Explore ASRT", href: "#asrt-intro" },
+          eyebrow: "ASRT.co · DRIVER NETWORK",
+          headline: "ONE TEAM, ONE TERRITORY",
+          headline_accent: "",
+          subheadline: "Engineered for the grid. Built for the racers.",
+          primary_cta: { label: "Explore ASRT", href: "#explore-asrt" },
           secondary_cta: { label: "Join Our Discord", href: "/contact#discord" },
           hero_media_type: "telemetry",
           hero_image_url: "",

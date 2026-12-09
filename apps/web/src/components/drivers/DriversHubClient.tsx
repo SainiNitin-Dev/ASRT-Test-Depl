@@ -188,11 +188,12 @@ export function DriversHubClient() {
       {/* Steam Sign-In & Driver Portal Entry Hero */}
       <section
         id="steam-login"
-        className="relative border-b border-white/[0.08] bg-asrt-bg py-14 lg:py-18"
+        className="relative overflow-hidden border-b border-white/[0.08] bg-asrt-bg py-14 lg:py-18"
       >
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gold-radial" />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-telemetry-grid opacity-25"
+          className="pointer-events-none absolute inset-0 bg-telemetry-grid opacity-20"
         />
         <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           {authStatus === "cancelled" && (

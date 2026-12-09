@@ -328,6 +328,13 @@ async def get_homepage_payload(
     page_out = SitePageOut.model_validate(page)
     if not pit_shop_visible_to_viewer:
         page_out.sections = [s for s in page_out.sections if s.section_type != "pit_stop_preview"]
+    # Never expose unpublished admin banner drafts or rollback history on the public homepage payload
+    for sec in page_out.sections:
+        if sec.section_type == "cinematic_hero" and isinstance(sec.content_json, dict):
+            sanitized = dict(sec.content_json)
+            sanitized.pop("banner_draft", None)
+            sanitized.pop("banner_previous_published", None)
+            sec.content_json = sanitized
 
     return HomePagePayload(
         brand=BrandSettingsOut.model_validate(brand),
@@ -670,7 +677,11 @@ async def get_public_driver_profile(
                 )
                 else None
             ),
-            "social_links": driver.social_links_json or {},
+            "social_links": {
+                k: v
+                for k, v in (driver.social_links_json or {}).items()
+                if k in ("instagram", "youtube") and isinstance(v, str) and v.startswith("https://")
+            },
             "achievements": driver.achievements_json or [],
             "asrt_member_since": driver.created_at.isoformat(),
             "asrt_participation": {

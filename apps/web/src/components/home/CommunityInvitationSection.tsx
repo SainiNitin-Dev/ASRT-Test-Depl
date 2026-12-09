@@ -60,12 +60,12 @@ export function CommunityInvitationSection({
           initial="hidden"
           whileInView="visible"
           viewport={{ once: true, amount: 0.05 }}
-          className="asrt-panel asrt-panel-chamfer grid overflow-hidden border-asrt-accent/35 lg:grid-cols-12"
+          className="asrt-panel asrt-panel-chamfer grid overflow-hidden border-asrt-gold/30 lg:grid-cols-12"
         >
           {/* Community Invitation Copy & Actions */}
           <div className="p-8 sm:p-12 lg:col-span-7">
-            <div className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-[0.24em] text-asrt-accent">
-              <MessageSquare className="h-3.5 w-3.5" />
+            <div className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-[0.24em] text-asrt-goldLight">
+              <MessageSquare className="h-3.5 w-3.5 text-asrt-gold" />
               <span>{c.eyebrow || "ENTER THE PADDOCK"}</span>
             </div>
 

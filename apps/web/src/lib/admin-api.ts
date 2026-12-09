@@ -102,6 +102,40 @@ export interface AdminAnalyticsPayload {
   }[];
 }
 
+export interface HomepageBannerConfig {
+  media_id: string | null;
+  image_url: string;
+  original_filename: string;
+  width: number;
+  height: number;
+  size_bytes: number;
+  focal_x: number;
+  focal_y: number;
+  zoom: number;
+  overlay_opacity: number;
+  alt_text: string;
+  uploaded_at?: string;
+  updated_at?: string;
+  published_at?: string;
+}
+
+export interface HomepageBannerState {
+  section_id: string;
+  draft: HomepageBannerConfig | null;
+  published: HomepageBannerConfig | null;
+  previous_published: HomepageBannerConfig | null;
+  has_unpublished_changes: boolean;
+  can_rollback: boolean;
+  constraints: {
+    allowed_mime_types: string[];
+    max_size_bytes: number;
+    min_width: number;
+    min_height: number;
+    max_width: number;
+    max_height: number;
+  };
+}
+
 export interface AdminSocialReportItem {
   id: string;
   category: string;
@@ -608,4 +642,46 @@ export const adminApi = {
       "/integrations/admin/discord/resync-all",
       { method: "POST" }
     ),
+
+  // Owner-Managed Homepage Banner Studio
+  getHomepageBanner: () =>
+    adminRequest<HomepageBannerState>("/admin/homepage-banner"),
+  uploadHomepageBanner: async (file: File): Promise<HomepageBannerState> => {
+    const form = new FormData();
+    form.append("file", file);
+    const res = await fetch(`${PUBLIC_API_BASE}/admin/homepage-banner/upload`, {
+      method: "POST",
+      credentials: "include",
+      body: form,
+    });
+    const text = await res.text();
+    const data = text ? JSON.parse(text) : {};
+    if (!res.ok) {
+      throw new Error(data.detail || `Banner upload failed (${res.status})`);
+    }
+    return data as HomepageBannerState;
+  },
+  updateHomepageBannerDraft: (payload: {
+    focal_x?: number;
+    focal_y?: number;
+    zoom?: number;
+    overlay_opacity?: number;
+    alt_text?: string;
+  }) =>
+    adminRequest<HomepageBannerState>("/admin/homepage-banner/draft", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  publishHomepageBanner: () =>
+    adminRequest<HomepageBannerState>("/admin/homepage-banner/publish", {
+      method: "POST",
+    }),
+  unpublishHomepageBanner: () =>
+    adminRequest<HomepageBannerState>("/admin/homepage-banner/unpublish", {
+      method: "POST",
+    }),
+  rollbackHomepageBanner: () =>
+    adminRequest<HomepageBannerState>("/admin/homepage-banner/rollback", {
+      method: "POST",
+    }),
 };

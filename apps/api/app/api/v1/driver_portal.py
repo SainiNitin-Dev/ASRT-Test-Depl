@@ -47,7 +47,23 @@ router = APIRouter(prefix="/driver", tags=["Driver Portal & Onboarding"])
 SAFE_FILENAME_RE = re.compile(r"^[a-f0-9]{32}\.(jpg|png|webp)$")
 
 
+INSTAGRAM_URL_RE = re.compile(
+    r"^https://(?:www\.|m\.)?instagram\.com/[A-Za-z0-9._-]+/?(?:\?[^\s]*)?$",
+    re.IGNORECASE,
+)
+YOUTUBE_URL_RE = re.compile(
+    r"^https://(?:www\.|m\.)?(?:youtube\.com/(?:@[A-Za-z0-9._-]+|channel/[A-Za-z0-9_-]+|c/[A-Za-z0-9._-]+|user/[A-Za-z0-9._-]+)|youtu\.be/[A-Za-z0-9_-]+)/?(?:\?[^\s]*)?$",
+    re.IGNORECASE,
+)
+HANDLE_RE = re.compile(r"^@?([A-Za-z0-9._-]{2,60})$")
+
+
 def _clean_social_links(raw: dict[str, str] | None) -> dict[str, str]:
+    """
+    Supports ONLY approved ASRT driver social platforms: Instagram and YouTube (no TikTok).
+    Accepts full HTTPS platform URLs or @handles (normalized cleanly to canonical HTTPS URLs).
+    Rejects untrusted domains or disallowed platforms with HTTP 400.
+    """
     if not raw:
         return {}
     cleaned: dict[str, str] = {}
@@ -56,8 +72,37 @@ def _clean_social_links(raw: dict[str, str] | None) -> dict[str, str]:
         val = (v or "").strip()[:300]
         if not val:
             continue
-        if val.startswith(("https://", "http://")):
-            cleaned[key] = val
+        if key == "tiktok":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="TikTok links are not supported on ASRT driver profiles. Use Instagram or YouTube.",
+            )
+        if key not in ("instagram", "youtube"):
+            continue
+        if key == "instagram":
+            if INSTAGRAM_URL_RE.match(val):
+                cleaned["instagram"] = val
+            else:
+                m = HANDLE_RE.match(val)
+                if m:
+                    cleaned["instagram"] = f"https://www.instagram.com/{m.group(1)}/"
+                else:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Instagram link must be a valid https://instagram.com/... URL or @username.",
+                    )
+        elif key == "youtube":
+            if YOUTUBE_URL_RE.match(val):
+                cleaned["youtube"] = val
+            else:
+                m = HANDLE_RE.match(val)
+                if m:
+                    cleaned["youtube"] = f"https://www.youtube.com/@{m.group(1)}"
+                else:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="YouTube link must be a valid https://youtube.com/... URL or @handle.",
+                    )
     return cleaned
 
 

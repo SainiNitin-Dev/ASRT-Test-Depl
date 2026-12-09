@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 
 import { DiscordConnectActions } from "@/components/drivers/DiscordConnectActions";
+import { InstagramLogo, SteamLogo, YouTubeLogo } from "@/components/ui/BrandLogos";
 import {
   driverApi,
   resolveApiMediaUrl,
@@ -235,10 +236,37 @@ export function DriverPublicProfileClient({ slug }: { slug: string }) {
                       href={driver.steam_profile_url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 border border-white/15 bg-black/40 px-2.5 py-1 font-mono text-[11px] uppercase text-asrt-text hover:border-asrt-accent"
+                      className="inline-flex items-center gap-1.5 border border-white/15 bg-black/45 px-3 py-1.5 font-mono text-[11px] uppercase text-asrt-text transition-colors hover:border-asrt-gold/60 hover:text-white"
                     >
-                      <span>Steam Profile</span>
-                      <ExternalLink className="h-3 w-3" />
+                      <SteamLogo className="h-3.5 w-3.5 text-asrt-goldLight" />
+                      <span>Steam</span>
+                      <ExternalLink className="h-3 w-3 opacity-70" />
+                    </a>
+                  )}
+                  {driver.social_links?.instagram && (
+                    <a
+                      href={driver.social_links.instagram}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Opens official Instagram link in browser or app if supported"
+                      className="inline-flex items-center gap-1.5 border border-pink-400/35 bg-pink-500/10 px-3 py-1.5 font-mono text-[11px] uppercase text-pink-100 transition-colors hover:border-pink-300/70 hover:bg-pink-500/20"
+                    >
+                      <InstagramLogo className="h-3.5 w-3.5 text-pink-300" />
+                      <span>Instagram</span>
+                      <ExternalLink className="h-3 w-3 opacity-70" />
+                    </a>
+                  )}
+                  {driver.social_links?.youtube && (
+                    <a
+                      href={driver.social_links.youtube}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Opens official YouTube link in browser or app if supported"
+                      className="inline-flex items-center gap-1.5 border border-red-500/40 bg-red-600/12 px-3 py-1.5 font-mono text-[11px] uppercase text-red-100 transition-colors hover:border-red-400/75 hover:bg-red-600/22"
+                    >
+                      <YouTubeLogo className="h-3.5 w-3.5 text-red-400" />
+                      <span>YouTube</span>
+                      <ExternalLink className="h-3 w-3 opacity-70" />
                     </a>
                   )}
                 </div>

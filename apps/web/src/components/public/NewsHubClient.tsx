@@ -26,14 +26,15 @@ export function NewsHubClient() {
 
   return (
     <div className="min-h-screen bg-asrt-bg">
-      <section className="relative border-b border-white/[0.08] py-16 lg:py-20">
+      <section className="relative overflow-hidden border-b border-white/[0.08] py-16 lg:py-20">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gold-radial" />
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 bg-telemetry-grid opacity-20"
         />
         <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="mb-4 inline-flex items-center gap-3 font-mono text-xs uppercase tracking-[0.22em] text-asrt-muted">
-            <span className="text-asrt-accent">SEC 07</span>
+          <div className="mb-4 inline-flex items-center gap-3 font-mono text-[11px] uppercase tracking-[0.22em] text-asrt-muted">
+            <span className="text-asrt-goldLight">05</span>
             <span className="h-px w-6 bg-white/15" />
             <span>PADDOCK BRIEFING &amp; ANNOUNCEMENTS</span>
           </div>
@@ -87,7 +88,7 @@ export function NewsHubClient() {
                 <Link
                   key={art.id}
                   href={`/news/${art.slug}`}
-                  className="asrt-panel asrt-panel-chamfer group flex flex-col justify-between p-6 hover:border-asrt-accent/60"
+                  className="asrt-panel asrt-panel-chamfer asrt-card-hover group flex flex-col justify-between p-6"
                 >
                   <div>
                     {art.cover_image_url && (

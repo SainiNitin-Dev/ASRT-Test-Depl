@@ -33,14 +33,15 @@ export function DirectoryListClient({ config }: { config: DirectoryListConfig })
 
   return (
     <div className="min-h-screen bg-asrt-bg">
-      <section className="relative border-b border-white/[0.08] py-16 lg:py-20">
+      <section className="relative overflow-hidden border-b border-white/[0.08] py-16 lg:py-20">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gold-radial" />
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 bg-telemetry-grid opacity-20"
         />
         <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="mb-4 inline-flex items-center gap-3 font-mono text-xs uppercase tracking-[0.22em] text-asrt-muted">
-            <span className="text-asrt-accent">SEC {config.sector}</span>
+          <div className="mb-4 inline-flex items-center gap-3 font-mono text-[11px] uppercase tracking-[0.22em] text-asrt-muted">
+            <span className="text-asrt-goldLight">{config.sector}</span>
             <span className="h-px w-6 bg-white/15" />
             <span>{config.eyebrow}</span>
           </div>
@@ -56,30 +57,30 @@ export function DirectoryListClient({ config }: { config: DirectoryListConfig })
             <div className="flex flex-wrap gap-2">
               <Link
                 href="/partners"
-                className={`border px-3.5 py-2 font-mono text-xs uppercase ${
+                className={`border px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider transition-colors ${
                   config.kind === "partners"
-                    ? "border-asrt-accent bg-asrt-accent/20 text-white"
-                    : "border-white/15 text-asrt-muted hover:text-white"
+                    ? "border-asrt-gold/70 bg-asrt-gold/15 text-white"
+                    : "border-white/12 text-asrt-muted hover:border-white/25 hover:text-white"
                 }`}
               >
                 Partners
               </Link>
               <Link
                 href="/collaborators"
-                className={`border px-3.5 py-2 font-mono text-xs uppercase ${
+                className={`border px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider transition-colors ${
                   config.kind === "collaborators"
-                    ? "border-asrt-accent bg-asrt-accent/20 text-white"
-                    : "border-white/15 text-asrt-muted hover:text-white"
+                    ? "border-asrt-gold/70 bg-asrt-gold/15 text-white"
+                    : "border-white/12 text-asrt-muted hover:border-white/25 hover:text-white"
                 }`}
               >
                 Collaborators
               </Link>
               <Link
                 href="/sponsors"
-                className={`border px-3.5 py-2 font-mono text-xs uppercase ${
+                className={`border px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider transition-colors ${
                   config.kind === "sponsors"
-                    ? "border-asrt-accent bg-asrt-accent/20 text-white"
-                    : "border-white/15 text-asrt-muted hover:text-white"
+                    ? "border-asrt-gold/70 bg-asrt-gold/15 text-white"
+                    : "border-white/12 text-asrt-muted hover:border-white/25 hover:text-white"
                 }`}
               >
                 Sponsors
@@ -101,7 +102,7 @@ export function DirectoryListClient({ config }: { config: DirectoryListConfig })
                 <Link
                   key={item.id}
                   href={`/${config.kind}/${item.slug}`}
-                  className="asrt-panel asrt-panel-chamfer group flex flex-col justify-between p-6 hover:border-asrt-accent/60"
+                  className="asrt-panel asrt-panel-chamfer asrt-card-hover group flex flex-col justify-between p-6"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-3">

@@ -7,6 +7,7 @@ import { Footer } from "@/components/layout/Footer";
 import { MotionConfigWrapper } from "@/components/layout/MotionConfigWrapper";
 import { Navbar } from "@/components/layout/Navbar";
 import { PlatformSessionProvider } from "@/components/layout/OwnerPreviewContext";
+import { PageTransitionWrapper } from "@/components/layout/PageTransitionWrapper";
 import { fetchHomePageData } from "@/lib/api";
 
 import "./globals.css";
@@ -74,7 +75,9 @@ export default async function RootLayout({
               Skip to content
             </a>
             <Navbar brand={b} navigation={data.navigation} />
-            <main id="main-content">{children}</main>
+            <main id="main-content">
+              <PageTransitionWrapper>{children}</PageTransitionWrapper>
+            </main>
             <Footer brand={b} />
             <EmailSubscribePopup />
           </PlatformSessionProvider>

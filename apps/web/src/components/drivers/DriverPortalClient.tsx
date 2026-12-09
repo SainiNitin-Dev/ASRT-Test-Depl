@@ -36,6 +36,7 @@ import {
   type DriverDashboardPayload,
 } from "@/lib/driver-api";
 import { DriverSocialPanel } from "@/components/drivers/DriverSocialPanel";
+import { InstagramLogo, YouTubeLogo } from "@/components/ui/BrandLogos";
 
 type PortalTab =
   | "overview"
@@ -85,6 +86,8 @@ export function DriverPortalClient() {
   const [carNumber, setCarNumber] = useState("");
   const [bio, setBio] = useState("");
   const [experienceLevel, setExperienceLevel] = useState("");
+  const [instagramUrl, setInstagramUrl] = useState("");
+  const [youtubeUrl, setYoutubeUrl] = useState("");
 
   // Simulator add form
   const [newSimKey, setNewSimKey] = useState("acc");
@@ -117,6 +120,8 @@ export function DriverPortalClient() {
       setCarNumber(payload.profile.car_number || "");
       setBio(payload.profile.bio || "");
       setExperienceLevel(payload.profile.experience_level || "");
+      setInstagramUrl(payload.profile.social_links_json?.instagram || "");
+      setYoutubeUrl(payload.profile.social_links_json?.youtube || "");
       setDiscordNotifyEnabled(Boolean(payload.discord_notify_enabled));
       setAuthRequired(false);
     } catch {
@@ -153,6 +158,10 @@ export function DriverPortalClient() {
         car_number: carNumber,
         bio,
         experience_level: experienceLevel,
+        social_links: {
+          instagram: instagramUrl.trim(),
+          youtube: youtubeUrl.trim(),
+        },
       });
       await loadDashboard();
       notify("success", "Driver profile updated and saved.");
@@ -607,8 +616,41 @@ export function DriverPortalClient() {
                       rows={4}
                       value={bio}
                       onChange={(e) => setBio(e.target.value)}
-                      className="mt-1.5 w-full border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white"
+                      className="asrt-input mt-1.5"
                     />
+                  </div>
+                  <div className="grid gap-4 border-t border-white/[0.08] pt-5 sm:grid-cols-2">
+                    <div>
+                      <label className="flex items-center gap-2 font-mono text-xs uppercase text-asrt-muted">
+                        <InstagramLogo className="h-3.5 w-3.5 text-pink-300" />
+                        <span>Instagram (Optional)</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={instagramUrl}
+                        onChange={(e) => setInstagramUrl(e.target.value)}
+                        placeholder="@handle or https://instagram.com/..."
+                        className="asrt-input mt-1.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="flex items-center gap-2 font-mono text-xs uppercase text-asrt-muted">
+                        <YouTubeLogo className="h-3.5 w-3.5 text-red-400" />
+                        <span>YouTube (Optional)</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={youtubeUrl}
+                        onChange={(e) => setYoutubeUrl(e.target.value)}
+                        placeholder="@channel or https://youtube.com/@..."
+                        className="asrt-input mt-1.5"
+                      />
+                    </div>
+                    <p className="text-[11px] text-asrt-muted sm:col-span-2">
+                      Supported driver social links: Instagram and YouTube only. Links open via
+                      official HTTPS URLs in browser or native app if supported by the visitor&apos;s
+                      device.
+                    </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-4">
                     <button

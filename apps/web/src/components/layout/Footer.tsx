@@ -3,18 +3,34 @@ import React from "react";
 import { ArrowUpRight, Mail, ShieldCheck } from "lucide-react";
 
 import { AsrtBrandMark } from "@/components/ui/AsrtBrandMark";
+import { DiscordLogo, InstagramLogo, YouTubeLogo } from "@/components/ui/BrandLogos";
 import type { BrandSettings } from "@/types/platform";
 
 interface FooterProps {
   brand: BrandSettings;
 }
 
+function SocialGlyph({ platform }: { platform: string }) {
+  const p = platform.toLowerCase();
+  if (p.includes("discord")) return <DiscordLogo className="h-3.5 w-3.5 text-[#9AA5FF]" />;
+  if (p.includes("instagram")) return <InstagramLogo className="h-3.5 w-3.5 text-asrt-goldLight" />;
+  if (p.includes("youtube")) return <YouTubeLogo className="h-3.5 w-3.5 text-asrt-accent" />;
+  return null;
+}
+
 export function Footer({ brand }: FooterProps) {
   const year = new Date().getUTCFullYear();
   const approvedPublicEmail = brand.public_contact_json?.approved_public_email?.trim() || "";
+  const discordInviteUrl = brand.discord_invite_url?.trim() || "";
+  const hasDiscordInvite =
+    /^https:\/\/(discord\.gg|discord\.com\/invite|discordapp\.com\/invite)\//i.test(
+      discordInviteUrl
+    );
 
   return (
-    <footer className="border-t border-white/[0.08] bg-[#050608] text-asrt-muted">
+    <footer className="relative border-t border-white/[0.08] bg-[#050608] text-asrt-muted">
+      <div className="asrt-gold-hairline absolute inset-x-0 top-0 h-[1px] opacity-60" />
+
       <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
         <div className="grid gap-12 md:grid-cols-2 lg:grid-cols-12">
           {/* Brand Column */}
@@ -27,40 +43,40 @@ export function Footer({ brand }: FooterProps) {
                   className="h-9 w-auto object-contain"
                 />
               ) : (
-                <AsrtBrandMark className="h-9 w-9" showTemporaryBadge />
+                <AsrtBrandMark className="h-8 w-8" />
               )}
               <div>
-                <p className="font-display text-2xl font-extrabold uppercase tracking-[0.12em] text-white">
-                  {brand.organization_name}
+                <p className="font-display text-2xl font-extrabold leading-none tracking-[0.08em] text-white">
+                  ASRT<span className="text-asrt-gold">.co</span>
                 </p>
-                <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-asrt-muted">
-                  {brand.full_name}
+                <p className="mt-0.5 font-mono text-[9.5px] uppercase tracking-[0.24em] text-asrt-muted">
+                  One Team, One Territory
                 </p>
               </div>
             </Link>
             <p className="mt-5 max-w-sm text-sm leading-relaxed text-asrt-muted">
-              {brand.tagline} Built for clean racing standards, verified driver identity, and
-              long-term motorsport community excellence.
+              Engineered for the grid. Built for the racers. Verified driver identities,
+              competitive sim racing standards, and zero fabricated telemetry.
             </p>
 
             {approvedPublicEmail && (
               <p className="mt-4 inline-flex items-center gap-2 font-mono text-xs text-asrt-text">
-                <Mail className="h-3.5 w-3.5 text-asrt-accent" />
-                <a href={`mailto:${approvedPublicEmail}`} className="hover:underline">
+                <Mail className="h-3.5 w-3.5 text-asrt-gold" />
+                <a href={`mailto:${approvedPublicEmail}`} className="hover:text-white hover:underline">
                   {approvedPublicEmail}
                 </a>
               </p>
             )}
 
-            <div className="mt-5 inline-flex items-center gap-2 rounded-sm border border-white/10 bg-white/[0.02] px-3 py-2 font-mono text-[11px] text-asrt-muted">
-              <ShieldCheck className="h-4 w-4 text-asrt-accent" />
-              <span>Data Integrity First · Zero Fabricated Stats</span>
+            <div className="mt-5 inline-flex items-center gap-2 border border-asrt-gold/25 bg-asrt-gold/[0.06] px-3 py-2 font-mono text-[10px] uppercase tracking-wider text-asrt-goldLight">
+              <ShieldCheck className="h-3.5 w-3.5 text-asrt-gold" />
+              <span>Verified Identities · Zero Fabricated Data</span>
             </div>
           </div>
 
           {/* Competition & Platform */}
           <div className="lg:col-span-2">
-            <h3 className="font-mono text-xs font-semibold uppercase tracking-[0.2em] text-white">
+            <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.22em] text-asrt-goldLight">
               Platform
             </h3>
             <ul className="mt-4 space-y-2.5 text-sm">
@@ -70,13 +86,13 @@ export function Footer({ brand }: FooterProps) {
                 </Link>
               </li>
               <li>
-                <Link href="/sim-shepherds" className="transition-colors hover:text-white">
-                  Sim Shepherds
+                <Link href="/drivers" className="transition-colors hover:text-white">
+                  Drivers Network
                 </Link>
               </li>
               <li>
-                <Link href="/drivers" className="transition-colors hover:text-white">
-                  Drivers
+                <Link href="/sim-shepherds" className="transition-colors hover:text-white">
+                  Sim Shepherds
                 </Link>
               </li>
               <li>
@@ -84,25 +100,25 @@ export function Footer({ brand }: FooterProps) {
                   Racing
                 </Link>
               </li>
-              {brand.pit_shop_public_enabled !== false && (
-                <li>
-                  <Link href="/pit-shop" className="transition-colors hover:text-white">
-                    ASRT.co PIT SHOP
-                  </Link>
-                </li>
-              )}
               <li>
                 <Link href="/news" className="transition-colors hover:text-white">
                   News
                 </Link>
               </li>
+              {brand.pit_shop_public_enabled !== false && (
+                <li>
+                  <Link href="/pit-shop" className="text-asrt-goldLight transition-colors hover:text-white">
+                    ASRT.co PIT SHOP
+                  </Link>
+                </li>
+              )}
             </ul>
           </div>
 
-          {/* Partnerships & Contact */}
+          {/* Partnerships & Governance */}
           <div className="lg:col-span-3">
-            <h3 className="font-mono text-xs font-semibold uppercase tracking-[0.2em] text-white">
-              Partnerships &amp; Support
+            <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.22em] text-asrt-goldLight">
+              Ecosystem &amp; Support
             </h3>
             <ul className="mt-4 space-y-2.5 text-sm">
               <li>
@@ -138,41 +154,59 @@ export function Footer({ brand }: FooterProps) {
             </ul>
           </div>
 
-          {/* Configurable Social Channels */}
+          {/* Official Channels */}
           <div className="lg:col-span-3">
-            <h3 className="font-mono text-xs font-semibold uppercase tracking-[0.2em] text-white">
+            <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.22em] text-asrt-goldLight">
               Official Channels
             </h3>
             <ul className="mt-4 space-y-2.5 text-sm">
-              {brand.social_links_json.map((social) => {
-                const safeUrl =
-                  social.url &&
-                  (social.url.startsWith("https://") || social.url.startsWith("http://"))
-                    ? social.url
-                    : "";
-                return (
-                  <li key={social.platform}>
-                    {safeUrl ? (
-                      <a
-                        href={safeUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 transition-colors hover:text-white"
-                      >
-                        <span>{social.label}</span>
-                        <ArrowUpRight className="h-3.5 w-3.5 text-asrt-accent" />
-                      </a>
-                    ) : (
-                      <span className="inline-flex items-center gap-2 text-asrt-muted/70">
-                        <span>{social.label}</span>
-                        <span className="rounded border border-white/10 px-1.5 py-0.5 font-mono text-[10px] uppercase">
-                          Link Pending
+              {hasDiscordInvite && (
+                <li>
+                  <a
+                    href={discordInviteUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 text-white transition-colors hover:text-asrt-goldLight"
+                  >
+                    <DiscordLogo className="h-3.5 w-3.5 text-[#9AA5FF]" />
+                    <span>Join ASRT Discord</span>
+                    <ArrowUpRight className="h-3.5 w-3.5 text-asrt-gold" />
+                  </a>
+                </li>
+              )}
+              {brand.social_links_json
+                .filter((s) => s.platform.toLowerCase() !== "tiktok")
+                .map((social) => {
+                  const safeUrl =
+                    social.url &&
+                    (social.url.startsWith("https://") || social.url.startsWith("http://"))
+                      ? social.url
+                      : "";
+                  return (
+                    <li key={social.platform}>
+                      {safeUrl ? (
+                        <a
+                          href={safeUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-2 transition-colors hover:text-white"
+                        >
+                          <SocialGlyph platform={social.platform} />
+                          <span>{social.label}</span>
+                          <ArrowUpRight className="h-3.5 w-3.5 text-asrt-gold" />
+                        </a>
+                      ) : (
+                        <span className="inline-flex items-center gap-2 text-asrt-muted/65">
+                          <SocialGlyph platform={social.platform} />
+                          <span>{social.label}</span>
+                          <span className="border border-white/10 px-1.5 py-0.5 font-mono text-[9px] uppercase">
+                            Pending
+                          </span>
                         </span>
-                      </span>
-                    )}
-                  </li>
-                );
-              })}
+                      )}
+                    </li>
+                  );
+                })}
             </ul>
           </div>
         </div>
@@ -189,8 +223,11 @@ export function Footer({ brand }: FooterProps) {
             <Link href="/terms" className="transition-colors hover:text-white">
               Terms
             </Link>
-            <Link href="/admin" className="text-asrt-accent transition-colors hover:text-asrt-accentHover">
-              Owner Dashboard
+            <Link
+              href="/admin"
+              className="text-asrt-goldLight transition-colors hover:text-white"
+            >
+              Owner Admin
             </Link>
           </div>
         </div>

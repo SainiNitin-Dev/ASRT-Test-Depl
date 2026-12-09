@@ -5,6 +5,7 @@ Original uploads are always preserved untouched.
 """
 
 from pathlib import Path
+import struct
 import uuid
 
 from fastapi import HTTPException, status
@@ -79,3 +80,84 @@ def validate_upload(
     # Ensure original filename is stripped of any path traversal segments if logged
     _ = Path(filename).name
     return safe_name, ext
+
+
+def extract_image_dimensions(content: bytes, mime_type: str) -> tuple[int, int] | None:
+    """Pure-Python header parser for PNG, JPEG, and WebP dimensions (zero external dependencies)."""
+    mime = (mime_type or "").lower().strip()
+    try:
+        if mime == "image/png" and len(content) >= 24 and content[:8] == b"\x89PNG\r\n\x1a\n":
+            w, h = struct.unpack(">II", content[16:24])
+            return int(w), int(h)
+        if mime == "image/jpeg" and len(content) >= 4 and content[:2] == b"\xff\xd8":
+            i = 2
+            n = len(content)
+            while i + 4 <= n:
+                if content[i] != 0xFF:
+                    i += 1
+                    continue
+                while i < n and content[i] == 0xFF:
+                    i += 1
+                if i >= n:
+                    break
+                marker = content[i]
+                i += 1
+                if marker in (0xD8, 0xD9, 0x01) or (0xD0 <= marker <= 0xD7):
+                    continue
+                if i + 2 > n:
+                    break
+                seg_len = struct.unpack(">H", content[i : i + 2])[0]
+                if seg_len < 2 or i + seg_len > n:
+                    break
+                if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+                    if seg_len >= 7:
+                        h, w = struct.unpack(">HH", content[i + 3 : i + 7])
+                        return int(w), int(h)
+                i += seg_len
+        if mime == "image/webp" and len(content) >= 30 and content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+            chunk = content[12:16]
+            if chunk == b"VP8X" and len(content) >= 30:
+                w = 1 + int.from_bytes(content[24:27], "little")
+                h = 1 + int.from_bytes(content[27:30], "little")
+                return w, h
+            if chunk == b"VP8 " and len(content) >= 30:
+                w = struct.unpack("<H", content[26:28])[0] & 0x3FFF
+                h = struct.unpack("<H", content[28:30])[0] & 0x3FFF
+                return int(w), int(h)
+            if chunk == b"VP8L" and len(content) >= 25:
+                bits = struct.unpack("<I", content[21:25])[0]
+                w = (bits & 0x3FFF) + 1
+                h = ((bits >> 14) & 0x3FFF) + 1
+                return int(w), int(h)
+    except Exception:
+        return None
+    return None
+
+
+def validate_banner_image_dimensions(
+    content: bytes,
+    mime_type: str,
+    *,
+    min_width: int = 640,
+    min_height: int = 240,
+    max_width: int = 8192,
+    max_height: int = 8192,
+) -> tuple[int, int]:
+    dims = extract_image_dimensions(content, mime_type)
+    if dims is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unable to read image dimensions. Upload a valid PNG, JPEG, or WebP banner image.",
+        )
+    w, h = dims
+    if w < min_width or h < min_height:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Banner image is too small ({w}x{h}px). Minimum required size is {min_width}x{min_height}px.",
+        )
+    if w > max_width or h > max_height:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Banner image exceeds maximum dimensions ({max_width}x{max_height}px).",
+        )
+    return w, h

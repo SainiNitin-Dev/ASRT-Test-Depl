@@ -4,13 +4,17 @@
 
 :root {
   --asrt-bg: #07080a;
-  --asrt-surface: #101216;
-  --asrt-surface-elevated: #171a21;
+  --asrt-surface: #0e1015;
+  --asrt-surface-elevated: #151820;
+  --asrt-gold: #c9a45c;
+  --asrt-gold-light: #e2c686;
+  --asrt-gold-dim: rgba(201, 164, 92, 0.22);
   --asrt-accent: #e10600;
   --asrt-accent-hover: #ff1e17;
-  --asrt-text: #f5f7fa;
-  --asrt-text-muted: #9ca3af;
-  --asrt-border: rgba(255, 255, 255, 0.085);
+  --asrt-text: #f5f6f8;
+  --asrt-text-muted: #98a0ad;
+  --asrt-border: rgba(255, 255, 255, 0.08);
+  --asrt-border-strong: rgba(255, 255, 255, 0.14);
 }
 
 html {
@@ -25,25 +29,77 @@ body {
   font-family: var(--font-body), system-ui, -apple-system, sans-serif;
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 /* Precision Motorsport Architectural Surfaces */
 .asrt-panel {
   background: linear-gradient(
     180deg,
-    rgba(23, 26, 33, 0.72) 0%,
-    rgba(16, 18, 22, 0.92) 100%
+    rgba(21, 24, 32, 0.86) 0%,
+    rgba(12, 14, 19, 0.96) 100%
   );
+  border: 1px solid var(--asrt-border);
+  box-shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.85);
+}
+
+.asrt-panel-subtle {
+  background: rgba(14, 16, 21, 0.78);
   border: 1px solid var(--asrt-border);
 }
 
 .asrt-panel-chamfer {
-  clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 0 100%);
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
+}
+
+.asrt-card-hover {
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.asrt-card-hover:hover {
+  transform: translateY(-2px);
+  border-color: rgba(201, 164, 92, 0.34);
+  box-shadow: 0 24px 48px -28px rgba(0, 0, 0, 0.92);
+}
+
+.asrt-gold-hairline {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(201, 164, 92, 0.45) 50%,
+    transparent 100%
+  );
 }
 
 .asrt-carbon-subtle {
-  background-image: radial-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 0);
-  background-size: 16px 16px;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 0);
+  background-size: 18px 18px;
+}
+
+.asrt-input {
+  width: 100%;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background-color: rgba(7, 8, 10, 0.9);
+  padding: 0.625rem 0.875rem;
+  font-size: 0.875rem;
+  color: var(--asrt-text);
+  transition:
+    border-color 180ms ease,
+    background-color 180ms ease;
+}
+
+.asrt-input::placeholder {
+  color: rgba(152, 160, 173, 0.58);
+}
+
+.asrt-input:focus {
+  border-color: var(--asrt-gold);
+  background-color: #0b0d12;
+  outline: none;
 }
 
 /* High-visibility keyboard focus for accessibility */
@@ -52,7 +108,7 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid var(--asrt-accent);
+  outline: 2px solid var(--asrt-gold);
   outline-offset: 2px;
 }
 

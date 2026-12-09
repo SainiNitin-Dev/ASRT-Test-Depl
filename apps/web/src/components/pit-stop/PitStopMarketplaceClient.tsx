@@ -112,7 +112,7 @@ export function PitStopMarketplaceClient() {
             <div className="flex justify-center">
               <PitShopBrandMark size="section" />
             </div>
-            <p className="mt-6 font-mono text-xs uppercase tracking-[0.22em] text-asrt-accent">
+            <p className="mt-6 font-mono text-[11px] uppercase tracking-[0.22em] text-asrt-goldLight">
               Temporarily Unavailable · Launching Soon
             </p>
             <h1 className="mt-2 font-display text-4xl font-extrabold uppercase text-white">

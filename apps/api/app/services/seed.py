@@ -112,14 +112,10 @@ DEFAULT_HOME_SECTIONS = [
         "title": "Cinematic Hero",
         "sort_order": 1,
         "content_json": {
-            "eyebrow": "INDIA & INTERNATIONAL SIM RACING",
-            "headline": "ENGINEERED FOR THE GRID.",
-            "headline_accent": "BUILT FOR RACERS.",
-            "subheadline": (
-                "ASRT brings Indian and international sim racers together across endurance, "
-                "GT, and road competition — uniting clean racing standards, competitive "
-                "teams, verified driver profiles, and transparent motorsport partnerships."
-            ),
+            "eyebrow": "ASRT.co · ASRT DRIVER NETWORK",
+            "headline": "ONE TEAM, ONE TERRITORY",
+            "headline_accent": "",
+            "subheadline": "Engineered for the grid. Built for the racers.",
             "primary_cta": {"label": "Explore ASRT", "href": "#asrt-intro"},
             "secondary_cta": {"label": "Join Our Discord", "href": "/contact#discord"},
             "hero_media_type": "telemetry",  # telemetry | image | video
@@ -517,11 +513,17 @@ async def ensure_structural_seed(db: AsyncSession) -> None:
                 if k not in merged:
                     merged[k] = v
                     changed = True
-            # Ensure Hero primary CTA uses Explore ASRT & secondary uses Join Our Discord if untouched
+            # Ensure Hero uses the approved ONE TEAM, ONE TERRITORY slogan hierarchy if still on prior default
             if section_def["section_key"] == "hero":
                 if merged.get("primary_cta", {}).get("label") == "Join ASRT Discord":
                     merged["primary_cta"] = section_def["content_json"]["primary_cta"]
                     merged["secondary_cta"] = section_def["content_json"]["secondary_cta"]
+                    changed = True
+                if merged.get("headline") in ("ENGINEERED FOR THE GRID.", None):
+                    merged["eyebrow"] = section_def["content_json"]["eyebrow"]
+                    merged["headline"] = section_def["content_json"]["headline"]
+                    merged["headline_accent"] = section_def["content_json"]["headline_accent"]
+                    merged["subheadline"] = section_def["content_json"]["subheadline"]
                     changed = True
             # Ensure Pit Shop section reflects ASRT.co Pit Shop branding if still on legacy copy
             if section_def["section_key"] == "pit_stop_preview":

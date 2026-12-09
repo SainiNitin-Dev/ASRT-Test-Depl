@@ -63,14 +63,15 @@ export function SimShepherdsClient() {
   return (
     <div className="min-h-screen bg-asrt-bg">
       {/* Authoritative Motorsport Division Hero */}
-      <section className="relative border-b border-white/[0.08] py-16 lg:py-22">
+      <section className="relative overflow-hidden border-b border-white/[0.08] py-16 lg:py-20">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gold-radial" />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-telemetry-grid opacity-25"
+          className="pointer-events-none absolute inset-0 bg-telemetry-grid opacity-20"
         />
         <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="mb-4 inline-flex items-center gap-3 border border-asrt-accent/35 bg-asrt-accent/10 px-3 py-1.5 font-mono text-xs uppercase tracking-[0.2em] text-asrt-accent">
-            <Flag className="h-3.5 w-3.5" />
+          <div className="mb-4 inline-flex items-center gap-2.5 border border-asrt-gold/35 bg-asrt-gold/10 px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-[0.22em] text-asrt-goldLight">
+            <Flag className="h-3.5 w-3.5 text-asrt-gold" />
             <span>ASRT&apos;s Official Competitive Division</span>
           </div>
 
@@ -112,9 +113,9 @@ export function SimShepherdsClient() {
 
           {/* Competitive Identity, Activities & Network Relationship */}
           <div className="mt-12 grid gap-5 md:grid-cols-3">
-            <div className="asrt-panel p-6">
-              <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.18em] text-asrt-accent">
-                <Target className="h-4 w-4" />
+            <div className="asrt-panel asrt-card-hover p-6">
+              <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.18em] text-asrt-goldLight">
+                <Target className="h-4 w-4 text-asrt-gold" />
                 <span>Purpose &amp; Identity</span>
               </div>
               <h2 className="mt-2 font-display text-2xl font-bold uppercase text-white">

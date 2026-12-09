@@ -1,11 +1,13 @@
 "use client";
 
+import { AnimatePresence, motion } from "framer-motion";
 import { usePathname } from "next/navigation";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { Eye, RotateCcw } from "lucide-react";
+import { Eye, RotateCcw, Shield } from "lucide-react";
 
 import { WELCOME_MODAL_DISMISSED_KEY } from "@/components/layout/PublicSignInModal";
 import { driverApi, type AuthSessionResponse } from "@/lib/driver-api";
+import { MOTORSPORT_EASE } from "@/lib/motion";
 
 export type OwnerPreviewMode = "owner" | "guest" | "steam_only" | "verified_member";
 
@@ -28,17 +30,17 @@ const PlatformSessionContext = createContext<PlatformSessionContextValue | null>
 const PREVIEW_MODE_KEY = "asrt_owner_preview_mode_session";
 
 const PREVIEW_LABELS: Record<OwnerPreviewMode, string> = {
-  owner: "Owner / Admin",
-  guest: "Public Visitor (State A · Guest)",
-  steam_only: "Registered User (State B · Steam Only)",
+  owner: "Admin Mode",
+  guest: "Public Visitor (State A)",
+  steam_only: "Registered User (State B)",
   verified_member: "Verified Member (State C)",
 };
 
 /**
- * Central platform session & private Owner-Only Preview context.
+ * Central platform session & private Owner-Only Admin / User Preview context.
  * SECURITY GUARANTEE:
  * - Preview mode is ONLY available when backend GET /api/v1/auth/me confirms real role === "owner" or "admin".
- * - It NEVER changes backend JWT/RBAC permissions and NEVER renders for ordinary users or Guests.
+ * - It NEVER alters backend JWT/RBAC permissions and NEVER renders for non-owners or Guests.
  * - Also hosts the single canonical Account / Steam Sign-In modal open state.
  */
 export function PlatformSessionProvider({ children }: { children: React.ReactNode }) {
@@ -154,32 +156,49 @@ export function PlatformSessionProvider({ children }: { children: React.ReactNod
 
   return (
     <PlatformSessionContext.Provider value={value}>
-      {isSimulatingPreview && (
-        <div
-          role="status"
-          aria-label="Owner preview simulation active"
-          className="sticky top-0 z-[70] border-b border-amber-400/40 bg-amber-950/95 px-4 py-2 text-xs text-amber-100 backdrop-blur-md"
-        >
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider">
-              <Eye className="h-3.5 w-3.5 text-amber-300" />
-              <span>
-                <strong>Simulated Owner Preview:</strong> Viewing as{" "}
-                <span className="text-white">{PREVIEW_LABELS[previewMode]}</span> (Real backend
-                permissions unchanged · Private to Owner)
+      <AnimatePresence initial={false}>
+        {isSimulatingPreview && (
+          <motion.div
+            key="owner-preview-banner"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{
+              height: "auto",
+              opacity: 1,
+              transition: { duration: 0.24, ease: MOTORSPORT_EASE },
+            }}
+            exit={{
+              height: 0,
+              opacity: 0,
+              transition: { duration: 0.18, ease: MOTORSPORT_EASE },
+            }}
+            role="status"
+            aria-label="Owner preview simulation active"
+            className="sticky top-0 z-[70] overflow-hidden border-b border-asrt-gold/40 bg-[#100E09]/95 px-4 py-2 text-xs text-asrt-goldLight backdrop-blur-md"
+          >
+            <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider">
+                <Eye className="h-3.5 w-3.5 text-asrt-gold" />
+                <span>
+                  <strong className="text-white">User Preview Active:</strong>{" "}
+                  {PREVIEW_LABELS[previewMode]} ·{" "}
+                  <span className="text-asrt-muted">
+                    Visual simulation only · Backend RBAC unchanged
+                  </span>
+                </span>
               </span>
-            </span>
-            <button
-              type="button"
-              onClick={() => setPreviewMode("owner")}
-              className="inline-flex items-center gap-1.5 border border-amber-300/50 bg-amber-500/20 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase text-white hover:bg-amber-500/35"
-            >
-              <RotateCcw className="h-3 w-3" />
-              <span>Return to Owner View</span>
-            </button>
-          </div>
-        </div>
-      )}
+              <button
+                type="button"
+                onClick={() => setPreviewMode("owner")}
+                className="inline-flex items-center gap-1.5 border border-asrt-gold/50 bg-asrt-gold/15 px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-white transition-colors hover:bg-asrt-gold/25"
+              >
+                <RotateCcw className="h-3 w-3 text-asrt-goldLight" />
+                <Shield className="h-3 w-3 text-asrt-goldLight" />
+                <span>Return to Admin Mode</span>
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
       {children}
     </PlatformSessionContext.Provider>
   );

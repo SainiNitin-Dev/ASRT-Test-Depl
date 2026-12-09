@@ -79,9 +79,9 @@ export function AsrtIntroSection({
 
             {/* Mission & Vision Cards */}
             <div className="mt-8 grid gap-4 sm:grid-cols-2">
-              <div className="border border-white/[0.08] bg-asrt-bg/75 p-5">
-                <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-asrt-accent">
-                  <Compass className="h-3.5 w-3.5" />
+              <div className="asrt-card-hover border border-white/[0.08] bg-asrt-bg/80 p-5">
+                <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-asrt-goldLight">
+                  <Compass className="h-3.5 w-3.5 text-asrt-gold" />
                   <span>Mission</span>
                 </div>
                 <p className="mt-3 text-sm leading-relaxed text-asrt-text/90">
@@ -90,9 +90,9 @@ export function AsrtIntroSection({
                 </p>
               </div>
 
-              <div className="border border-white/[0.08] bg-asrt-bg/75 p-5">
-                <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-asrt-accent">
-                  <Eye className="h-3.5 w-3.5" />
+              <div className="asrt-card-hover border border-white/[0.08] bg-asrt-bg/80 p-5">
+                <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-asrt-goldLight">
+                  <Eye className="h-3.5 w-3.5 text-asrt-gold" />
                   <span>Vision</span>
                 </div>
                 <p className="mt-3 text-sm leading-relaxed text-asrt-text/90">
@@ -186,9 +186,9 @@ export function AsrtIntroSection({
             <motion.div
               key={val.code}
               variants={staggerItem}
-              className="group border border-white/[0.08] bg-asrt-bg/70 p-6 transition-colors hover:border-asrt-accent/50"
+              className="asrt-card-hover group border border-white/[0.08] bg-asrt-bg/75 p-6"
             >
-              <span className="font-mono text-xs font-semibold tracking-[0.2em] text-asrt-accent">
+              <span className="font-mono text-[11px] font-semibold tracking-[0.22em] text-asrt-goldLight">
                 VALUE {val.code}
               </span>
               <h3 className="mt-3 font-display text-2xl font-bold uppercase tracking-wide text-white">

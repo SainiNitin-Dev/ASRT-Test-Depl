@@ -9,6 +9,21 @@ const SERVER_API_BASE =
 export const PUBLIC_API_BASE =
   process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000/api/v1";
 
+export const PUBLIC_API_ORIGIN = PUBLIC_API_BASE.replace(/\/api\/v1\/?$/, "");
+
+export function resolveMediaUrl(url?: string | null): string {
+  if (!url) return "";
+  const trimmed = url.trim();
+  if (!trimmed) return "";
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://") || trimmed.startsWith("data:")) {
+    return trimmed;
+  }
+  if (trimmed.startsWith("/uploads/") || trimmed.startsWith("/api/")) {
+    return `${PUBLIC_API_ORIGIN}${trimmed}`;
+  }
+  return trimmed;
+}
+
 export async function fetchHomePageData(): Promise<{
   data: HomePagePayload;
   apiConnected: boolean;

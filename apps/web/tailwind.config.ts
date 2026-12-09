@@ -13,6 +13,9 @@ const config: Config = {
           bg: "var(--asrt-bg)",
           surface: "var(--asrt-surface)",
           elevated: "var(--asrt-surface-elevated)",
+          gold: "var(--asrt-gold)",
+          goldLight: "var(--asrt-gold-light)",
+          goldDim: "var(--asrt-gold-dim)",
           accent: "var(--asrt-accent)",
           accentHover: "var(--asrt-accent-hover)",
           text: "var(--asrt-text)",
@@ -26,12 +29,14 @@ const config: Config = {
       },
       backgroundImage: {
         "telemetry-grid":
-          "linear-gradient(to right, rgba(255,255,255,0.035) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.035) 1px, transparent 1px)",
+          "linear-gradient(to right, rgba(255,255,255,0.028) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.028) 1px, transparent 1px)",
         "crimson-radial":
-          "radial-gradient(ellipse 65% 50% at 50% 0%, rgba(225, 6, 0, 0.16), transparent 70%)",
+          "radial-gradient(ellipse 60% 45% at 50% 0%, rgba(225, 6, 0, 0.12), transparent 70%)",
+        "gold-radial":
+          "radial-gradient(ellipse 55% 42% at 50% 0%, rgba(201, 164, 92, 0.11), transparent 72%)",
       },
       backgroundSize: {
-        "telemetry-grid": "48px 48px",
+        "telemetry-grid": "56px 56px",
       },
     },
   },

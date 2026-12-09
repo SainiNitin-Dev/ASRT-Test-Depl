@@ -25,7 +25,7 @@ from sqlalchemy.orm import selectinload
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import hash_password, require_roles
-from app.core.uploads import validate_upload
+from app.core.uploads import validate_banner_image_dimensions, validate_upload
 from app.models.cms import MediaAsset, PageSection, PageVersion, SitePage
 from app.models.content import ContactEnquiry, NewsArticle
 from app.models.directory import Collaborator, Partner, Sponsor
@@ -942,3 +942,300 @@ async def admin_system_health_and_integrations(
             "PostgreSQL backup & restore scripts are ready in infra/scripts/backup.sh and restore-verify.sh."
         ),
     }
+
+
+# ---------------------------------------------------------------------------
+# 8. Owner-Managed Homepage Banner (Upload, Crop, Preview, Publish, Unpublish, Rollback)
+# ---------------------------------------------------------------------------
+class HomepageBannerCropRequest(BaseModel):
+    focal_x: int = Field(default=50, ge=0, le=100)
+    focal_y: int = Field(default=50, ge=0, le=100)
+    zoom: float = Field(default=1.0, ge=1.0, le=2.0)
+    overlay_opacity: float = Field(default=0.55, ge=0.15, le=0.88)
+    alt_text: str = Field(default="ASRT Official Homepage Banner", max_length=240)
+
+
+async def _get_hero_section(db: AsyncSession) -> tuple[SitePage, PageSection]:
+    page = (
+        await db.execute(
+            select(SitePage)
+            .options(selectinload(SitePage.sections))
+            .where(SitePage.slug == "home")
+        )
+    ).scalar_one_or_none()
+    if page is None:
+        raise HTTPException(status_code=404, detail="Home page not found.")
+    hero = next((s for s in page.sections if s.section_type == "cinematic_hero"), None)
+    if hero is None:
+        raise HTTPException(status_code=404, detail="Hero section not found.")
+    return page, hero
+
+
+def _banner_response(hero: PageSection) -> dict[str, Any]:
+    c = dict(hero.content_json or {})
+    return {
+        "draft": c.get("banner_draft"),
+        "published": c.get("banner_published"),
+        "previous_published": c.get("banner_previous_published"),
+    }
+
+
+@router.get("/homepage-banner")
+async def admin_get_homepage_banner(
+    db: AsyncSession = Depends(get_db),
+    _u: User = Depends(require_roles("owner", "admin", "editor")),
+):
+    _, hero = await _get_hero_section(db)
+    return _banner_response(hero)
+
+
+@router.post("/homepage-banner/upload", status_code=status.HTTP_201_CREATED)
+async def admin_upload_homepage_banner(
+    request: Request,
+    file: UploadFile = File(...),
+    alt_text: str = Query(default="ASRT Official Homepage Banner"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles("owner", "admin", "editor")),
+):
+    """
+    Validates uploaded banner file type, magic bytes, file size, and minimum dimensions,
+    stores it safely under storage/uploads/banners, and saves it strictly as a DRAFT
+    (never publishing automatically!).
+    """
+    content = await file.read()
+    mime = (file.content_type or "").lower().strip()
+    safe_name, _ext = validate_upload(
+        filename=file.filename or "banner.png",
+        content_type=mime,
+        content=content,
+        allow_video=False,
+    )
+    width, height = validate_banner_image_dimensions(content, mime)
+
+    settings = get_settings()
+    target_dir = Path(settings.media_local_root) / "banners"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    target = target_dir / safe_name
+    target.write_bytes(content)
+
+    public_url = f"/api/v1/public/media/banners/{safe_name}"
+    asset = MediaAsset(
+        filename=safe_name,
+        original_filename=Path(file.filename or safe_name).name[:255],
+        mime_type=mime[:100],
+        byte_size=len(content),
+        width=width,
+        height=height,
+        storage_path=str(target),
+        public_url=public_url,
+        folder="banners",
+        alt_text=alt_text[:240],
+        is_original_preserved=True,
+        uploaded_by_user_id=current_user.id,
+    )
+    db.add(asset)
+    await db.flush()
+
+    _, hero = await _get_hero_section(db)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    c = dict(hero.content_json or {})
+    c["banner_draft"] = {
+        "asset_id": asset.id,
+        "image_url": public_url,
+        "original_filename": asset.original_filename,
+        "width": width,
+        "height": height,
+        "byte_size": len(content),
+        "focal_x": 50,
+        "focal_y": 50,
+        "zoom": 1.0,
+        "overlay_opacity": 0.55,
+        "alt_text": alt_text.strip()[:240] or "ASRT Official Homepage Banner",
+        "updated_at": now_iso,
+    }
+    hero.content_json = c
+    _audit(
+        db,
+        actor=current_user,
+        action="admin.homepage_banner.upload_draft",
+        resource_type="media_asset",
+        resource_id=asset.id,
+        request=request,
+        metadata={"width": width, "height": height, "bytes": len(content)},
+    )
+    await db.commit()
+    await db.refresh(hero)
+    return _banner_response(hero)
+
+
+@router.patch("/homepage-banner/draft")
+async def admin_update_homepage_banner_draft(
+    payload: HomepageBannerCropRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles("owner", "admin", "editor")),
+):
+    """Updates crop focal-point, zoom, and scrim opacity on the DRAFT banner only (never auto-publishes)."""
+    _, hero = await _get_hero_section(db)
+    c = dict(hero.content_json or {})
+    draft = dict(c.get("banner_draft") or c.get("banner_published") or {})
+    if not draft or not draft.get("image_url"):
+        raise HTTPException(
+            status_code=400,
+            detail="Upload a homepage banner image first before adjusting crop or preview settings.",
+        )
+    draft["focal_x"] = payload.focal_x
+    draft["focal_y"] = payload.focal_y
+    draft["zoom"] = round(float(payload.zoom), 2)
+    draft["overlay_opacity"] = round(float(payload.overlay_opacity), 2)
+    draft["alt_text"] = payload.alt_text.strip()[:240] or "ASRT Official Homepage Banner"
+    draft["updated_at"] = datetime.now(timezone.utc).isoformat()
+    c["banner_draft"] = draft
+    hero.content_json = c
+    _audit(
+        db,
+        actor=current_user,
+        action="admin.homepage_banner.update_draft",
+        resource_type="page_section",
+        resource_id=hero.id,
+        request=request,
+        metadata={"focal_x": payload.focal_x, "focal_y": payload.focal_y, "zoom": draft["zoom"]},
+    )
+    await db.commit()
+    await db.refresh(hero)
+    return _banner_response(hero)
+
+
+@router.post("/homepage-banner/publish")
+async def admin_publish_homepage_banner(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles("owner", "admin")),
+):
+    """Publishes the current draft banner, retaining the prior published version for safe rollback."""
+    page, hero = await _get_hero_section(db)
+    c = dict(hero.content_json or {})
+    draft = c.get("banner_draft")
+    if not draft or not draft.get("image_url"):
+        raise HTTPException(status_code=400, detail="No draft homepage banner available to publish.")
+
+    now = datetime.now(timezone.utc)
+    if c.get("banner_published"):
+        c["banner_previous_published"] = dict(c["banner_published"])
+    published = {**draft, "published_at": now.isoformat(), "is_published": True}
+    c["banner_published"] = published
+    c["hero_media_type"] = "image"
+    c["hero_image_url"] = published["image_url"]
+    c["hero_mobile_image_url"] = published["image_url"]
+    hero.content_json = c
+
+    # Snapshot into PageVersion for full CMS history
+    latest_ver = (
+        await db.execute(
+            select(func.max(PageVersion.version_number)).where(PageVersion.page_id == page.id)
+        )
+    ).scalar_one() or 0
+    db.add(
+        PageVersion(
+            page_id=page.id,
+            version_number=int(latest_ver) + 1,
+            status="published",
+            change_summary=f"Published homepage banner ({published.get('original_filename', 'banner')}).",
+            snapshot_json={
+                "sections": [
+                    {
+                        "section_key": s.section_key,
+                        "section_type": s.section_type,
+                        "title": s.title,
+                        "sort_order": s.sort_order,
+                        "is_visible": s.is_visible,
+                        "content_json": s.content_json,
+                        "style_json": s.style_json,
+                        "animation_json": s.animation_json,
+                    }
+                    for s in sorted(page.sections, key=lambda x: x.sort_order)
+                ]
+            },
+            created_by_user_id=current_user.id,
+            published_at=now,
+        )
+    )
+    _audit(
+        db,
+        actor=current_user,
+        action="admin.homepage_banner.publish",
+        resource_type="page_section",
+        resource_id=hero.id,
+        request=request,
+        metadata={"image_url": published["image_url"]},
+    )
+    await db.commit()
+    await db.refresh(hero)
+    return _banner_response(hero)
+
+
+@router.post("/homepage-banner/unpublish")
+async def admin_unpublish_homepage_banner(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles("owner", "admin")),
+):
+    """Unpublishes the active banner (public homepage reverts cleanly to telemetry canvas) while preserving rollback."""
+    _, hero = await _get_hero_section(db)
+    c = dict(hero.content_json or {})
+    if c.get("banner_published"):
+        c["banner_previous_published"] = dict(c["banner_published"])
+    c["banner_published"] = None
+    c["hero_media_type"] = "telemetry"
+    c["hero_image_url"] = ""
+    c["hero_mobile_image_url"] = ""
+    hero.content_json = c
+    _audit(
+        db,
+        actor=current_user,
+        action="admin.homepage_banner.unpublish",
+        resource_type="page_section",
+        resource_id=hero.id,
+        request=request,
+    )
+    await db.commit()
+    await db.refresh(hero)
+    return _banner_response(hero)
+
+
+@router.post("/homepage-banner/rollback")
+async def admin_rollback_homepage_banner(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles("owner", "admin")),
+):
+    """Restores the previously published homepage banner safely."""
+    _, hero = await _get_hero_section(db)
+    c = dict(hero.content_json or {})
+    prev = c.get("banner_previous_published")
+    if not prev or not prev.get("image_url"):
+        raise HTTPException(
+            status_code=400, detail="No previous published homepage banner available to restore."
+        )
+    current_pub = c.get("banner_published")
+    restored = {**prev, "published_at": datetime.now(timezone.utc).isoformat(), "is_published": True}
+    c["banner_published"] = restored
+    c["banner_draft"] = dict(restored)
+    if current_pub:
+        c["banner_previous_published"] = dict(current_pub)
+    c["hero_media_type"] = "image"
+    c["hero_image_url"] = restored["image_url"]
+    c["hero_mobile_image_url"] = restored["image_url"]
+    hero.content_json = c
+    _audit(
+        db,
+        actor=current_user,
+        action="admin.homepage_banner.rollback",
+        resource_type="page_section",
+        resource_id=hero.id,
+        request=request,
+        metadata={"restored_image_url": restored["image_url"]},
+    )
+    await db.commit()
+    await db.refresh(hero)
+    return _banner_response(hero)

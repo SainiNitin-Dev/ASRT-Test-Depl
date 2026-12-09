@@ -103,13 +103,13 @@ export function SimShepherdsSection({
                     onClick={() => setSelectedKey(sim.key)}
                     className={`group flex w-full items-center justify-between border p-5 text-left transition-all ${
                       isSelected
-                        ? "border-asrt-accent bg-asrt-surface-elevated shadow-[inset_3px_0_0_var(--asrt-accent)]"
+                        ? "border-asrt-gold/70 bg-asrt-surface-elevated shadow-[inset_3px_0_0_var(--asrt-gold)]"
                         : "border-white/[0.08] bg-asrt-surface/70 hover:border-white/25"
                     }`}
                   >
                     <div>
                       <div className="flex items-center gap-2.5 font-mono text-[11px] uppercase tracking-[0.2em]">
-                        <span className={isSelected ? "text-asrt-accent" : "text-asrt-muted"}>
+                        <span className={isSelected ? "text-asrt-goldLight" : "text-asrt-muted"}>
                           SIM 0{idx + 1}
                         </span>
                         <span className="text-white/20">/</span>
@@ -123,7 +123,7 @@ export function SimShepherdsSection({
                     <ArrowRight
                       className={`h-4 w-4 shrink-0 transition-transform ${
                         isSelected
-                          ? "translate-x-0.5 text-asrt-accent"
+                          ? "translate-x-0.5 text-asrt-goldLight"
                           : "text-asrt-muted group-hover:translate-x-1 group-hover:text-white"
                       }`}
                     />

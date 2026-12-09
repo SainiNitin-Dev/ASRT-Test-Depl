@@ -69,7 +69,7 @@ export function FeaturedDriversSection({
               <motion.article
                 key={driver.id}
                 variants={staggerItem}
-                className="asrt-panel asrt-panel-chamfer group flex flex-col justify-between overflow-hidden p-6 transition-all hover:border-asrt-accent/60"
+                className="asrt-panel asrt-panel-chamfer asrt-card-hover group flex flex-col justify-between overflow-hidden p-6"
               >
                 <div>
                   <div className="flex items-start justify-between gap-4">
@@ -149,8 +149,8 @@ export function FeaturedDriversSection({
           >
             <div className="grid lg:grid-cols-12">
               <div className="border-b border-white/[0.08] p-8 lg:col-span-7 lg:border-b-0 lg:border-r lg:p-10">
-                <span className="inline-flex items-center gap-2 border border-asrt-accent/30 bg-asrt-accent/10 px-3 py-1 font-mono text-[11px] uppercase tracking-[0.2em] text-asrt-accent">
-                  <ShieldCheck className="h-3.5 w-3.5" />
+                <span className="inline-flex items-center gap-2 border border-asrt-gold/35 bg-asrt-gold/10 px-3 py-1 font-mono text-[11px] uppercase tracking-[0.2em] text-asrt-goldLight">
+                  <ShieldCheck className="h-3.5 w-3.5 text-asrt-gold" />
                   <span>Authentic Profiles Only</span>
                 </span>
 

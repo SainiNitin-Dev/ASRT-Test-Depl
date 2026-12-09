@@ -15,6 +15,7 @@ import {
   Upload,
 } from "lucide-react";
 
+import { InstagramLogo, YouTubeLogo } from "@/components/ui/BrandLogos";
 import {
   driverApi,
   resolveApiMediaUrl,
@@ -568,22 +569,36 @@ export function OnboardingWizardClient() {
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
-                {["youtube", "instagram", "twitch", "x"].map((platform) => (
-                  <div key={platform}>
-                    <label className="block font-mono text-xs uppercase text-asrt-muted">
-                      {platform} URL (Optional)
-                    </label>
-                    <input
-                      type="url"
-                      value={socials[platform] || ""}
-                      onChange={(e) =>
-                        setSocials((prev) => ({ ...prev, [platform]: e.target.value }))
-                      }
-                      placeholder={`https://${platform}.com/...`}
-                      className="mt-1.5 w-full border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white"
-                    />
-                  </div>
-                ))}
+                <div>
+                  <label className="flex items-center gap-2 font-mono text-xs uppercase text-asrt-muted">
+                    <InstagramLogo className="h-3.5 w-3.5 text-pink-300" />
+                    <span>Instagram (Optional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={socials.instagram || ""}
+                    onChange={(e) =>
+                      setSocials((prev) => ({ ...prev, instagram: e.target.value }))
+                    }
+                    placeholder="@handle or https://instagram.com/..."
+                    className="asrt-input mt-1.5"
+                  />
+                </div>
+                <div>
+                  <label className="flex items-center gap-2 font-mono text-xs uppercase text-asrt-muted">
+                    <YouTubeLogo className="h-3.5 w-3.5 text-red-400" />
+                    <span>YouTube (Optional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={socials.youtube || ""}
+                    onChange={(e) =>
+                      setSocials((prev) => ({ ...prev, youtube: e.target.value }))
+                    }
+                    placeholder="@channel or https://youtube.com/@..."
+                    className="asrt-input mt-1.5"
+                  />
+                </div>
               </div>
             </div>
           )}

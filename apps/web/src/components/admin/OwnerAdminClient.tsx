@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 
 import { AdminExtendedModules } from "@/components/admin/AdminExtendedModules";
+import { HomepageBannerManager } from "@/components/admin/HomepageBannerManager";
 import { usePlatformSession } from "@/components/layout/OwnerPreviewContext";
 import { PitShopBrandMark } from "@/components/ui/PitShopBrandMark";
 import {
@@ -396,18 +397,27 @@ export function OwnerAdminClient() {
         {/* Top Bar */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-6">
           <div>
-            <p className="font-mono text-xs uppercase tracking-[0.2em] text-asrt-accent">
-              Private Owner Control Centre · {adminUser.role.toUpperCase()}
+            <p className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.22em] text-asrt-goldLight">
+              <span className="h-1.5 w-1.5 rounded-full bg-asrt-gold" />
+              <span>Private Owner Control Centre · {adminUser.role.toUpperCase()}</span>
             </p>
-            <h1 className="mt-1 font-display text-4xl font-extrabold uppercase text-white">
+            <h1 className="mt-1.5 font-display text-4xl font-extrabold uppercase text-white">
               ASRT Operations Dashboard
             </h1>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setTab("cms")}
+              className="inline-flex items-center gap-1.5 border border-asrt-gold/45 bg-asrt-gold/10 px-3 py-2 font-mono text-[11px] uppercase text-asrt-goldLight transition-colors hover:bg-asrt-gold/20 hover:text-white"
+            >
+              <ImageIcon className="h-3.5 w-3.5" />
+              <span>Banner Studio</span>
+            </button>
             <button
               type="button"
               onClick={() => loadAllAdminData()}
-              className="inline-flex items-center gap-1.5 border border-white/15 px-3 py-2 font-mono text-xs uppercase text-asrt-muted hover:text-white"
+              className="inline-flex items-center gap-1.5 border border-white/15 px-3 py-2 font-mono text-xs uppercase text-asrt-muted hover:border-asrt-gold/50 hover:text-white"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               <span>Refresh</span>
@@ -415,7 +425,7 @@ export function OwnerAdminClient() {
             <button
               type="button"
               onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 border border-white/15 px-3 py-2 font-mono text-xs uppercase text-asrt-muted hover:text-white"
+              className="inline-flex items-center gap-1.5 border border-white/15 px-3 py-2 font-mono text-xs uppercase text-asrt-muted hover:border-red-400/50 hover:text-white"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span>Sign Out</span>
@@ -1615,21 +1625,23 @@ export function OwnerAdminClient() {
             </div>
           )}
 
-          {/* 7. HOMEPAGE CMS QUICK CONTROLS */}
+          {/* 7. HOMEPAGE CMS & BANNER STUDIO */}
           {tab === "cms" && (
             <div className="space-y-6">
               <div>
                 <h2 className="font-display text-2xl font-bold uppercase text-white">
-                  Homepage CMS Quick Controls
+                  Homepage CMS &amp; Banner Studio
                 </h2>
                 <p className="mt-1 text-xs text-asrt-muted">
                   Updates persist live to PostgreSQL/SQLite and record automatic PageVersion
                   snapshots.{" "}
-                  <Link href="/" className="text-asrt-accent hover:underline">
+                  <Link href="/" className="text-asrt-goldLight hover:underline">
                     View Live Homepage →
                   </Link>
                 </p>
               </div>
+
+              <HomepageBannerManager onNotify={notify} />
 
               <div className="flex flex-wrap gap-3 border border-white/10 bg-black/40 p-4">
                 <input

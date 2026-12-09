@@ -25,14 +25,15 @@ export function RacingHubClient() {
 
   return (
     <div className="min-h-screen bg-asrt-bg">
-      <section className="relative border-b border-white/[0.08] py-16 lg:py-20">
+      <section className="relative overflow-hidden border-b border-white/[0.08] py-16 lg:py-20">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gold-radial" />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-telemetry-grid opacity-25"
+          className="pointer-events-none absolute inset-0 bg-telemetry-grid opacity-20"
         />
         <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="mb-4 inline-flex items-center gap-3 font-mono text-xs uppercase tracking-[0.22em] text-asrt-muted">
-            <span className="text-asrt-accent">SEC 04</span>
+          <div className="mb-4 inline-flex items-center gap-3 font-mono text-[11px] uppercase tracking-[0.22em] text-asrt-muted">
+            <span className="text-asrt-goldLight">04</span>
             <span className="h-px w-6 bg-white/15" />
             <span>TRACK OPERATIONS &amp; CHAMPIONSHIPS</span>
           </div>
@@ -69,10 +70,10 @@ export function RacingHubClient() {
                   key={k}
                   type="button"
                   onClick={() => setSimFilter(k)}
-                  className={`border px-3 py-1.5 font-mono text-[11px] uppercase ${
+                  className={`border px-3 py-1.5 font-mono text-[11px] uppercase transition-colors ${
                     simFilter === k
-                      ? "border-asrt-accent bg-asrt-accent/20 text-white"
-                      : "border-white/10 bg-asrt-surface text-asrt-muted hover:text-white"
+                      ? "border-asrt-gold/70 bg-asrt-gold/15 text-white"
+                      : "border-white/10 bg-asrt-surface text-asrt-muted hover:border-white/25 hover:text-white"
                   }`}
                 >
                   {k === "all" ? "All Sims" : k.toUpperCase()}
@@ -89,7 +90,7 @@ export function RacingHubClient() {
                 <Link
                   key={evt.id}
                   href={`/racing/${evt.slug}`}
-                  className="asrt-panel asrt-panel-chamfer group flex flex-col justify-between p-6 hover:border-asrt-accent/60"
+                  className="asrt-panel asrt-panel-chamfer asrt-card-hover group flex flex-col justify-between p-6"
                 >
                   <div>
                     <div className="flex items-center justify-between font-mono text-[10px] uppercase">
