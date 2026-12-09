@@ -48,24 +48,11 @@ export function Footer({ brand }: FooterProps) {
         <div className="grid gap-10 md:grid-cols-2 lg:grid-cols-12">
           {/* Brand Column */}
           <div className="lg:col-span-4">
-            <Link href="/" className="inline-flex items-center gap-3">
-              {brand.logo_url ? (
-                <img
-                  src={brand.logo_url}
-                  alt={`${brand.organization_name} Logo`}
-                  className="h-7 w-auto object-contain"
-                />
-              ) : (
-                <AsrtBrandMark className="h-8 w-8" />
-              )}
-              <div>
-                <p className="font-display text-xl font-extrabold leading-none tracking-[0.08em] text-white">
-                  ASRT<span className="text-asrt-gold">.co</span>
-                </p>
-                <p className="mt-0.5 font-mono text-[9px] uppercase tracking-[0.24em] text-white/45">
-                  One Team, One Territory
-                </p>
-              </div>
+            <Link href="/" className="inline-flex items-center" aria-label="ASRT Home">
+              <AsrtBrandMark
+                src={brand.logo_url || "/images/asrt-logo.png"}
+                className="h-10"
+              />
             </Link>
             <p className="mt-4 max-w-xs text-xs leading-relaxed text-white/55">
               Engineered for the grid. Built for the racers.
@@ -200,7 +187,7 @@ export function Footer({ brand }: FooterProps) {
         {/* Compact Governance Bar */}
         <div className="mt-10 flex flex-col items-start justify-between gap-3 border-t border-white/[0.06] pt-6 text-[11px] sm:flex-row sm:items-center">
           <p className="font-mono uppercase tracking-wider text-white/40">
-            &copy; {year} {brand.copyright_text || `${brand.organization_name} Driver Network.`}
+            &copy; {year} {brand.copyright_text || "ASRT."}
           </p>
           <div className="flex flex-wrap items-center gap-5 font-mono uppercase tracking-wider text-white/45">
             <Link href="/privacy" className="hover:text-white">

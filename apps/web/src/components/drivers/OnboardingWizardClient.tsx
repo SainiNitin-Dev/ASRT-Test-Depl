@@ -15,6 +15,7 @@ import {
   Upload,
 } from "lucide-react";
 
+import { AsrtBrandMark } from "@/components/ui/AsrtBrandMark";
 import { InstagramLogo, YouTubeLogo } from "@/components/ui/BrandLogos";
 import {
   driverApi,
@@ -256,6 +257,9 @@ export function OnboardingWizardClient() {
     return (
       <section className="flex min-h-[70vh] items-center justify-center bg-asrt-bg px-4 py-20">
         <div className="asrt-panel asrt-panel-chamfer max-w-lg p-8 text-center">
+          <div className="mb-5 flex justify-center">
+            <AsrtBrandMark className="h-9" />
+          </div>
           <h1 className="font-display text-4xl font-bold uppercase text-white">
             Sign In Required
           </h1>

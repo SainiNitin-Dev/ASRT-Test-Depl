@@ -33,6 +33,7 @@ import {
 import { AdminExtendedModules } from "@/components/admin/AdminExtendedModules";
 import { HomepageBannerManager } from "@/components/admin/HomepageBannerManager";
 import { usePlatformSession } from "@/components/layout/OwnerPreviewContext";
+import { AsrtBrandMark } from "@/components/ui/AsrtBrandMark";
 import { PitShopBrandMark } from "@/components/ui/PitShopBrandMark";
 import {
   adminApi,
@@ -311,6 +312,9 @@ export function OwnerAdminClient() {
       <div className="min-h-screen bg-asrt-bg py-16">
         <div className="mx-auto max-w-md px-4">
           <div className="asrt-panel asrt-panel-chamfer p-8">
+            <div className="mb-5">
+              <AsrtBrandMark className="h-9" />
+            </div>
             <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-asrt-accent">
               <Lock className="h-4 w-4" />
               <span>Private Owner Control Centre</span>
@@ -397,6 +401,9 @@ export function OwnerAdminClient() {
         {/* Top Bar */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-6">
           <div>
+            <div className="mb-3">
+              <AsrtBrandMark className="h-9" />
+            </div>
             <p className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.22em] text-asrt-goldLight">
               <span className="h-1.5 w-1.5 rounded-full bg-asrt-gold" />
               <span>Private Owner Control Centre · {adminUser.role.toUpperCase()}</span>

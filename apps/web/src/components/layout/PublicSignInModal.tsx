@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import React, { useEffect } from "react";
 import { AlertCircle, ArrowRight, ExternalLink, ShieldCheck, X } from "lucide-react";
 
+import { AsrtBrandMark } from "@/components/ui/AsrtBrandMark";
 import { DiscordLogo, SteamLogo } from "@/components/ui/BrandLogos";
 import { getSteamLoginStartUrl } from "@/lib/driver-api";
 import { modalContentTransition, modalOverlayTransition } from "@/lib/motion";
@@ -76,9 +77,9 @@ export function PublicSignInModal({
               <X className="h-4 w-4" />
             </button>
 
-            <p className="font-mono text-[10px] uppercase tracking-[0.24em] text-asrt-goldLight">
-              ASRT.co · Driver Network Access
-            </p>
+            <div className="mb-4">
+              <AsrtBrandMark className="h-9" />
+            </div>
             <h2
               id="asrt-signin-modal-title"
               className="mt-2 font-display text-3xl font-extrabold uppercase tracking-tight text-white"

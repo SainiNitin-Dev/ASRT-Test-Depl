@@ -6,8 +6,8 @@ import type { HomePagePayload } from "@/types/platform";
  */
 export const DEFAULT_HOME_PAYLOAD: HomePagePayload = {
   brand: {
-    organization_name: "ASRT.co",
-    full_name: "ASRT Driver Network",
+    organization_name: "ASRT",
+    full_name: "ASRT",
     tagline: "International sim-racing driver network uniting Indian and global racers.",
     background_color: "#07080A",
     surface_color: "#101216",
@@ -22,7 +22,7 @@ export const DEFAULT_HOME_PAYLOAD: HomePagePayload = {
     logo_url: "",
     discord_invite_url: "https://discord.gg/PqNvPMYnZ",
     copyright_text:
-      "ASRT.co Driver Network. All logos, media & styling configurable via Owner Control Centre.",
+      "ASRT. All logos, media & styling configurable via Owner Control Centre.",
     social_links_json: [
       { platform: "Discord", label: "ASRT Discord", url: "https://discord.gg/PqNvPMYnZ", is_configured: true },
       { platform: "Instagram", label: "Instagram", url: "", is_configured: false },
@@ -62,7 +62,7 @@ export const DEFAULT_HOME_PAYLOAD: HomePagePayload = {
         sort_order: 1,
         is_visible: true,
         content_json: {
-          eyebrow: "ASRT.co · DRIVER NETWORK",
+          eyebrow: "ASRT SIM RACING COMMUNITY",
           headline: "ONE TEAM, ONE TERRITORY",
           headline_accent: "",
           subheadline: "Engineered for the grid. Built for the racers.",

@@ -206,30 +206,16 @@ export function Navbar({ brand, navigation }: NavbarProps) {
         }`}
       >
         <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-4 px-5 sm:px-8">
-          {/* Left: Official ASRT Crest & Wordmark */}
+          {/* Left: Official ASRT Logo */}
           <Link
             href="/"
             className="group flex shrink-0 items-center focus:outline-none"
-            aria-label="ASRT.co Home"
+            aria-label="ASRT Home"
           >
-            {brand.logo_url ? (
-              <span className="inline-flex items-center gap-3">
-                <img
-                  src={brand.logo_url}
-                  alt={`${brand.organization_name} Logo`}
-                  className="h-8 w-auto object-contain"
-                />
-                <span className="font-display text-[22px] font-extrabold leading-none tracking-[0.06em] text-white">
-                  ASRT<span className="text-asrt-gold">.co</span>
-                </span>
-              </span>
-            ) : (
-              <AsrtBrandMark
-                className="h-8 w-8 transition-transform duration-200 group-hover:scale-105"
-                showWordmark
-                subtitle="Driver Network"
-              />
-            )}
+            <AsrtBrandMark
+              src={brand.logo_url || "/images/asrt-logo.png"}
+              className="h-9 sm:h-10 transition-opacity duration-200 group-hover:opacity-95"
+            />
           </Link>
 
           {/* Center: Clean, Unboxed Primary Navigation */}
@@ -514,7 +500,10 @@ export function Navbar({ brand, navigation }: NavbarProps) {
               className="fixed inset-y-0 right-0 flex w-full max-w-sm flex-col border-l border-white/10 bg-[#090B0F] shadow-2xl"
             >
               <div className="flex items-center justify-between border-b border-white/[0.08] px-6 py-5">
-                <AsrtBrandMark className="h-7 w-7" showWordmark subtitle="" />
+                <AsrtBrandMark
+                  src={brand.logo_url || "/images/asrt-logo.png"}
+                  className="h-9"
+                />
                 <button
                   type="button"
                   onClick={() => setDrawerOpen(false)}
