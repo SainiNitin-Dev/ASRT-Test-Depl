@@ -3,9 +3,10 @@ import hashlib
 import secrets
 from typing import Any, Optional
 
+import jwt
 from fastapi import Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jose import JWTError, jwt
+from jwt.exceptions import PyJWTError
 from passlib.context import CryptContext
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -93,7 +94,7 @@ def verify_signed_state_token(
             payload.get("purpose") == expected_purpose
             and secrets.compare_digest(str(payload.get("nonce", "")), expected_nonce)
         )
-    except JWTError:
+    except PyJWTError:
         return False
 
 
@@ -105,7 +106,7 @@ def decode_access_token(token: str) -> dict[str, Any]:
             settings.jwt_secret_key,
             algorithms=[settings.jwt_algorithm],
         )
-    except JWTError as exc:
+    except PyJWTError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired authentication token.",

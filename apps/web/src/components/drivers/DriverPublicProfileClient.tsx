@@ -25,6 +25,7 @@ import { DiscordConnectActions } from "@/components/drivers/DiscordConnectAction
 import { InstagramLogo, SteamLogo, YouTubeLogo } from "@/components/ui/BrandLogos";
 import {
   driverApi,
+  isSocialAccessDenied,
   resolveApiMediaUrl,
   socialApi,
   type PublicDriverProfilePayload,
@@ -70,6 +71,18 @@ export function DriverPublicProfileClient({ slug }: { slug: string }) {
     loadProfile();
   }, [loadProfile]);
 
+  async function handleSocialError(error: unknown, fallbackMessage: string) {
+    if (isSocialAccessDenied(error)) {
+      setData(null);
+      setLoading(true);
+      await loadProfile();
+    }
+    setStatusMsg({
+      type: "err",
+      text: error instanceof Error ? error.message : fallbackMessage,
+    });
+  }
+
   async function runSocialAction(fn: () => Promise<unknown>, successText: string) {
     setActionBusy(true);
     setStatusMsg(null);
@@ -78,10 +91,7 @@ export function DriverPublicProfileClient({ slug }: { slug: string }) {
       await loadProfile();
       setStatusMsg({ type: "ok", text: successText });
     } catch (err) {
-      setStatusMsg({
-        type: "err",
-        text: err instanceof Error ? err.message : "Action failed.",
-      });
+      await handleSocialError(err, "Action failed.");
     } finally {
       setActionBusy(false);
     }
@@ -94,10 +104,7 @@ export function DriverPublicProfileClient({ slug }: { slug: string }) {
       const res = await socialApi.openConversationWith(data.driver.id);
       router.push(`/drivers/portal?tab=chat&conv=${res.conversation_id}`);
     } catch (err) {
-      setStatusMsg({
-        type: "err",
-        text: err instanceof Error ? err.message : "Could not open chat.",
-      });
+      await handleSocialError(err, "Could not open chat.");
     } finally {
       setActionBusy(false);
     }
@@ -277,11 +284,11 @@ export function DriverPublicProfileClient({ slug }: { slug: string }) {
             <div className="flex flex-wrap items-center gap-2.5">
               {relationship.status === "anonymous" && (
                 <Link
-                  href="/drivers#steam-login"
+                  href="/drivers#membership-access"
                   className="asrt-panel-chamfer inline-flex items-center gap-2 bg-asrt-accent px-4 py-2.5 font-mono text-xs font-semibold uppercase tracking-wider text-white hover:bg-asrt-accentHover"
                 >
                   <UserPlus className="h-4 w-4" />
-                  <span>Sign In To Add Friend</span>
+                  <span>Verify Membership To Add Friends</span>
                 </Link>
               )}
               {relationship.status === "self" && (

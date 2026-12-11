@@ -441,7 +441,7 @@ export function DriversHubClient() {
 
       {/* Three-State Access Gate: Simulator Directories & Member Driver Discovery */}
       {!isVerifiedMember ? (
-        <section className="py-16 lg:py-20">
+        <section id="membership-access" className="scroll-mt-24 py-16 lg:py-20">
           <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
             <div className="asrt-panel asrt-panel-chamfer border-asrt-accent/35 p-8 lg:p-10">
               <div className="inline-flex items-center gap-2 border border-asrt-accent/40 bg-asrt-accent/10 px-3 py-1 font-mono text-[11px] uppercase tracking-widest text-asrt-accent">

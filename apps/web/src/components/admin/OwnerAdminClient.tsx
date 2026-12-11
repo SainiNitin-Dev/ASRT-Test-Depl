@@ -64,7 +64,7 @@ const ADMIN_TABS: { key: AdminTab; label: string; icon: React.ComponentType<{ cl
   { key: "drivers", label: "Drivers & Sim Sync", icon: Users },
   { key: "moderation", label: "Social Moderation", icon: ShieldAlert },
   { key: "directories", label: "Partners / Collab / Sponsors", icon: Handshake },
-  { key: "racing_news", label: "Racing & News", icon: Flag },
+  { key: "racing_news", label: "Events & News", icon: Flag },
   { key: "retailers", label: "ASRT.co Pit Shop Retailers", icon: Store },
   { key: "matching", label: "Matching & Offers", icon: GitMerge },
   { key: "analytics", label: "Affiliate Analytics", icon: BarChart3 },

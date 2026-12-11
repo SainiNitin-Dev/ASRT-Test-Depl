@@ -1,10 +1,17 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Optional
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, and_, or_
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
+
+
+def racing_time_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    # SQLite drops timezone information from datetime columns. New event times are stored in UTC.
+    return value.replace(tzinfo=timezone.utc) if value.utcoffset() is None else value.astimezone(timezone.utc)
 
 
 class RacingEvent(Base, UUIDPrimaryKeyMixin, TimestampMixin):
@@ -17,7 +24,7 @@ class RacingEvent(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     simulator: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     track_name: Mapped[str] = mapped_column(String(160), default="", nullable=False)
     car_class: Mapped[str] = mapped_column(String(120), default="", nullable=False)
-    # draft | upcoming | registration_open | live | completed | cancelled
+    # draft | scheduled | upcoming | registration_open | live | completed | cancelled
     status: Mapped[str] = mapped_column(String(32), default="draft", nullable=False, index=True)
 
     starts_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
@@ -35,6 +42,33 @@ class RacingEvent(Base, UUIDPrimaryKeyMixin, TimestampMixin):
 
     entries: Mapped[list["EventEntry"]] = relationship(back_populates="event", cascade="all, delete-orphan")
     results: Mapped[list["RaceResult"]] = relationship(back_populates="event", cascade="all, delete-orphan")
+
+    def effective_status_at(self, now: datetime) -> str:
+        if self.status != "scheduled":
+            return self.status
+
+        opens_at = racing_time_utc(self.registration_opens_at)
+        closes_at = racing_time_utc(self.registration_closes_at)
+        starts_at = racing_time_utc(self.starts_at)
+        ends_at = racing_time_utc(self.ends_at)
+        if ends_at is not None and now >= ends_at:
+            return "completed"
+        if starts_at is not None and now >= starts_at:
+            return "live"
+        if opens_at is not None and closes_at is not None and opens_at <= now < closes_at:
+            return "registration_open"
+        return "upcoming"
+
+    @classmethod
+    def active_at(cls, now: datetime):
+        return or_(
+            cls.status.in_(["upcoming", "registration_open", "live"]),
+            and_(cls.status == "scheduled", cls.ends_at > now),
+        )
+
+    @classmethod
+    def completed_by(cls, now: datetime):
+        return or_(cls.status == "completed", and_(cls.status == "scheduled", cls.ends_at <= now))
 
 
 class EventEntry(Base, UUIDPrimaryKeyMixin, TimestampMixin):

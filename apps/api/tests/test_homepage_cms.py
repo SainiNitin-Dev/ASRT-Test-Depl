@@ -150,7 +150,15 @@ async def test_homepage_published_filtering_privacy_ordering_and_stale_deals():
             starts_at=now - timedelta(days=3),
             ends_at=now - timedelta(days=3),
         )
-        db.add_all([p_pub, p_draft, c_pub, s_pub, e_upcoming, e_draft, e_completed])
+        e_unverified = RacingEvent(
+            slug="evt-unverified",
+            title="Unverified finish",
+            simulator="acc",
+            status="completed",
+            starts_at=now - timedelta(days=1),
+        )
+        verifier = User(display_name="Result Steward", role="steward")
+        db.add_all([p_pub, p_draft, c_pub, s_pub, e_upcoming, e_draft, e_completed, e_unverified, verifier])
         await db.flush()
 
         db.add(
@@ -161,8 +169,10 @@ async def test_homepage_published_filtering_privacy_ordering_and_stale_deals():
                 laps_completed=52,
                 points_awarded=25,
                 status_flag="finished",
+                verified_by_user_id=verifier.id,
             )
         )
+        db.add(RaceResult(event_id=e_unverified.id, driver_id=d_pub_first.id, position=1))
 
         # 4. News (1 draft, 1 published featured)
         n_draft = NewsArticle(
@@ -284,6 +294,7 @@ async def test_homepage_published_filtering_privacy_ordering_and_stale_deals():
         async with AsyncSessionLocal() as db:
             await db.execute(delete(RaceResult))
             await db.execute(delete(RacingEvent))
+            await db.execute(delete(User).where(User.id == verifier.id))
             await db.execute(delete(DriverSimulatorProfile))
             await db.execute(delete(DriverProfile))
             await db.execute(delete(Partner))

@@ -312,6 +312,7 @@ export interface DirectMessageItem {
 
 export interface DriverDashboardPayload {
   profile: DriverProfileSelf;
+  social_access: boolean;
   simulators: DriverSimulator[];
   sync_jobs?: DriverSyncJobItem[];
   iracing_status?: IRacingProviderStatus;
@@ -319,6 +320,7 @@ export interface DriverDashboardPayload {
   team_requests: TeamMembershipReq[];
   registrations: DriverRegistrationItem[];
   upcoming_events: RacingEventCard[];
+  selected_event?: RacingEventCard | null;
   race_history: RaceHistoryItem[];
   notifications: DriverNotificationItem[];
   unread_notifications_count: number;
@@ -326,6 +328,7 @@ export interface DriverDashboardPayload {
     steam: {
       connected: boolean;
       verified_ownership: boolean;
+      verified_at: string | null;
       steam_id_64: string | null;
       steam_profile_url: string | null;
       steam_display_name: string;
@@ -336,8 +339,13 @@ export interface DriverDashboardPayload {
       connected: boolean;
       discord_user_id?: string | null;
       discord_username: string | null;
-      discord_server_member_verified?: boolean;
+      discord_server_member_verified: boolean;
+      membership_status: "not_connected" | "verification_required" | "verified" | "expired";
+      linked_at: string | null;
+      verified_at: string | null;
+      verification_expires_at: string | null;
       oauth_configured: boolean;
+      membership_check_configured: boolean;
     };
   };
   security: {
@@ -349,8 +357,19 @@ export interface DriverDashboardPayload {
   };
 }
 
-export function getSteamLoginStartUrl(): string {
-  return `${PUBLIC_API_BASE}/auth/steam/login`;
+export function parseRaceEventId(value: string | null): string | null {
+  return value && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value)
+    ? value.toLowerCase()
+    : null;
+}
+
+export function getDriverPortalEventUrl(eventId?: string | null): string {
+  return eventId ? `/drivers/portal?tab=events&event=${encodeURIComponent(eventId)}` : "/drivers/portal";
+}
+
+export function getSteamLoginStartUrl(eventId?: string | null): string {
+  const query = eventId ? `?event=${encodeURIComponent(eventId)}` : "";
+  return `${PUBLIC_API_BASE}/auth/steam/login${query}`;
 }
 
 export function getDiscordLinkStartUrl(): string {
@@ -426,7 +445,8 @@ export const driverApi = {
     apiRequest<SimulatorDirectoriesPayload>("/public/drivers/directories"),
   getPublicDriverProfile: (slug: string) =>
     apiRequest<PublicDriverProfilePayload>(`/public/drivers/${encodeURIComponent(slug)}`),
-  getDashboard: () => apiRequest<DriverDashboardPayload>("/driver/dashboard"),
+  getDashboard: (eventId?: string | null) =>
+    apiRequest<DriverDashboardPayload>(`/driver/dashboard${eventId ? `?event=${encodeURIComponent(eventId)}` : ""}`),
   syncSteamSimulators: () =>
     apiRequest<{
       job: DriverSyncJobItem;
@@ -539,6 +559,11 @@ export const driverApi = {
 export function getSocialWebSocketUrl(): string {
   const wsBase = PUBLIC_API_BASE.replace(/^http/, "ws");
   return `${wsBase}/social/ws`;
+}
+
+export function isSocialAccessDenied(error: unknown): boolean {
+  const failure = error as { status?: number; code?: string } | null;
+  return failure?.status === 401 || failure?.code === "discord_membership_required";
 }
 
 export const socialApi = {

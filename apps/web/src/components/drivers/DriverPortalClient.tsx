@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
@@ -32,6 +32,8 @@ import {
 import {
   driverApi,
   getDiscordLinkStartUrl,
+  getSteamLoginStartUrl,
+  parseRaceEventId,
   resolveApiMediaUrl,
   type DriverDashboardPayload,
 } from "@/lib/driver-api";
@@ -39,6 +41,7 @@ import { DriverSocialPanel } from "@/components/drivers/DriverSocialPanel";
 import { usePlatformSession } from "@/components/layout/OwnerPreviewContext";
 import { AsrtBrandMark } from "@/components/ui/AsrtBrandMark";
 import { InstagramLogo, YouTubeLogo } from "@/components/ui/BrandLogos";
+import type { RacingEventCard } from "@/types/platform";
 
 type PortalTab =
   | "overview"
@@ -73,14 +76,35 @@ const TABS: { key: PortalTab; label: string; icon: React.ComponentType<{ classNa
   { key: "data", label: "Export & Deletion", icon: Download },
 ];
 
+const DISCORD_MEMBERSHIP_LABELS = {
+  not_connected: "Link Discord to verify",
+  verification_required: "Verification required",
+  verified: "Verified",
+  expired: "Verification expired",
+};
+
+function formatAccountDate(value: string): string {
+  return new Date(value).toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
 export function DriverPortalClient() {
   const router = useRouter();
-  const { refreshSession } = usePlatformSession();
+  const searchParams = useSearchParams();
+  const selectedRaceId = parseRaceEventId(searchParams.get("event"));
+  const requestedTab = searchParams.get("tab");
+  const requestedConversation = searchParams.get("conv");
+  const steamStatus = searchParams.get("auth_status");
+  const { effectiveAccessState, isSimulatingPreview, refreshSession } = usePlatformSession();
   const [tab, setTab] = useState<PortalTab>("overview");
   const [loading, setLoading] = useState(true);
   const [authRequired, setAuthRequired] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const [dash, setDash] = useState<DriverDashboardPayload | null>(null);
   const [toast, setToast] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [entrySaving, setEntrySaving] = useState(false);
 
   // Editable Profile fields
   const [racingName, setRacingName] = useState("");
@@ -112,10 +136,40 @@ export function DriverPortalClient() {
   const [syncBusy, setSyncBusy] = useState(false);
   const [initialChatConvId, setInitialChatConvId] = useState<string | null>(null);
   const [discordNotifyEnabled, setDiscordNotifyEnabled] = useState(false);
+  const [socialAccessLost, setSocialAccessLost] = useState(false);
+  const [socialAccessChecking, setSocialAccessChecking] = useState(false);
+  const [elapsedDiscordExpiry, setElapsedDiscordExpiry] = useState<string | null>(null);
+  const discordMembership = dash?.connected_accounts.discord.membership_status;
+  const discordExpiry = dash?.connected_accounts.discord.verification_expires_at;
+
+  useEffect(() => {
+    if (discordMembership !== "verified" || !discordExpiry) return;
+    const deadline = Date.parse(discordExpiry);
+    if (!Number.isFinite(deadline)) return;
+
+    let timeout: number | undefined;
+    const checkExpiry = () => {
+      window.clearTimeout(timeout);
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        setElapsedDiscordExpiry(discordExpiry);
+      } else {
+        // Browsers use signed 32-bit delays, so long verification periods need a later check.
+        timeout = window.setTimeout(checkExpiry, Math.min(remaining, 2_147_483_647));
+      }
+    };
+    checkExpiry();
+    document.addEventListener("visibilitychange", checkExpiry);
+    return () => {
+      window.clearTimeout(timeout);
+      document.removeEventListener("visibilitychange", checkExpiry);
+    };
+  }, [discordMembership, discordExpiry]);
 
   const loadDashboard = useCallback(async () => {
+    setLoadError(false);
     try {
-      const payload = await driverApi.getDashboard();
+      const payload = await driverApi.getDashboard(selectedRaceId);
       setDash(payload);
       setRacingName(payload.profile.racing_name || "");
       setRealName(payload.profile.real_name || "");
@@ -127,28 +181,44 @@ export function DriverPortalClient() {
       setYoutubeUrl(payload.profile.social_links_json?.youtube || "");
       setDiscordNotifyEnabled(Boolean(payload.discord_notify_enabled));
       setAuthRequired(false);
-    } catch {
-      setAuthRequired(true);
+      return payload;
+    } catch (error) {
+      const status = (error as { status?: number } | null)?.status;
+      const needsSignIn = status === 401 || status === 404;
+      setAuthRequired(needsSignIn);
+      setLoadError(!needsSignIn);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [selectedRaceId]);
 
   useEffect(() => {
-    loadDashboard();
-    if (typeof window !== "undefined") {
-      const sp = new URLSearchParams(window.location.search);
-      const t = sp.get("tab") as PortalTab | null;
-      const c = sp.get("conv");
-      if (t && TABS.some((item) => item.key === t)) {
-        setTab(t);
-      }
-      if (c) setInitialChatConvId(c);
-    }
+    setLoading(true);
+    void loadDashboard();
   }, [loadDashboard]);
 
-  function notify(type: "success" | "error", text: string) {
+  useEffect(() => {
+    setTab(selectedRaceId ? "events" : TABS.find((item) => item.key === requestedTab)?.key ?? "overview");
+    setInitialChatConvId(requestedConversation);
+  }, [selectedRaceId, requestedTab, requestedConversation]);
+
+  const notify = useCallback((type: "success" | "error", text: string) => {
     setToast({ type, text });
+  }, []);
+
+  const handleSocialAccessLost = useCallback(() => {
+    setSocialAccessLost(true);
+    setInitialChatConvId(null);
+    setToast(null);
+    void loadDashboard();
+    void refreshSession();
+  }, [loadDashboard, refreshSession]);
+
+  async function checkSocialAccess() {
+    setSocialAccessChecking(true);
+    const [updated] = await Promise.all([loadDashboard(), refreshSession()]);
+    if (updated?.social_access === true) setSocialAccessLost(false);
+    setSocialAccessChecking(false);
   }
 
   async function handleSaveProfile(e: React.FormEvent) {
@@ -297,11 +367,52 @@ export function DriverPortalClient() {
     router.push("/drivers");
   }
 
+  async function updateEventEntry(event: RacingEventCard, withdraw: boolean) {
+    if (!dash || entrySaving) return;
+    setEntrySaving(true);
+    try {
+      if (withdraw) {
+        await driverApi.withdrawEvent(event.id);
+        notify("success", `Withdrew from ${event.title}.`);
+      } else {
+        const entry = await driverApi.registerEvent(event.id, {
+          car_number: dash.profile.car_number || undefined,
+        });
+        notify(
+          "success",
+          entry.status === "waitlist"
+            ? `You're on the waitlist for ${event.title}.`
+            : `You're registered for ${event.title}.`,
+        );
+      }
+    } catch (error) {
+      notify("error", error instanceof Error ? error.message : "Could not update your race entry.");
+    } finally {
+      await loadDashboard();
+      setEntrySaving(false);
+    }
+  }
+
   if (loading) {
     return (
       <div className="flex min-h-[70vh] items-center justify-center bg-asrt-bg font-mono text-xs uppercase tracking-widest text-asrt-muted">
         Loading ASRT Driver Portal...
       </div>
+    );
+  }
+
+  if (!dash && loadError) {
+    return (
+      <section className="min-h-[55vh] bg-asrt-bg px-4 py-20 text-center">
+        <p role="alert" className="mb-4 text-sm text-asrt-muted">The driver portal could not load.</p>
+        <button
+          type="button"
+          onClick={() => { setLoading(true); void loadDashboard(); }}
+          className="border border-white/20 px-4 py-2 text-sm text-white"
+        >
+          Try again
+        </button>
+      </section>
     );
   }
 
@@ -316,22 +427,59 @@ export function DriverPortalClient() {
             Driver Portal Sign-In Required
           </h1>
           <p className="mt-3 text-sm text-asrt-muted">
-            Sign in with Steam on the Drivers page to access your personal ASRT Driver Portal.
+            {selectedRaceId
+              ? "Sign in with Steam to continue to your selected race."
+              : "Sign in with Steam to access your personal ASRT Driver Portal."}
           </p>
-          <Link
-            href="/drivers#steam-login"
+          {steamStatus === "cancelled" && (
+            <p role="status" className="mt-3 text-sm text-asrt-muted">Steam sign-in was cancelled.</p>
+          )}
+          {steamStatus === "error" && (
+            <p role="alert" className="mt-3 text-sm text-red-300">Steam sign-in could not be verified. Please try again.</p>
+          )}
+          <a
+            href={getSteamLoginStartUrl(selectedRaceId)}
             className="asrt-panel-chamfer mt-6 inline-flex items-center gap-2 bg-asrt-accent px-6 py-3 font-mono text-xs font-semibold uppercase tracking-wider text-white"
           >
             <span>Sign in with Steam</span>
             <ArrowRight className="h-4 w-4" />
-          </Link>
+          </a>
         </div>
       </section>
     );
   }
 
   const p = dash.profile;
-  const registeredEventIds = new Set(dash.registrations.map((r) => r.event_id));
+  const { steam, discord } = dash.connected_accounts;
+  const simulatedSteam = steam.import_source === "simulated_local_test";
+  const steamVerified = steam.connected && steam.verified_ownership && !simulatedSteam;
+  const steamLibraryStatus = simulatedSteam
+    ? "Unavailable for local test accounts."
+    : !steam.steam_web_api_configured
+      ? "ASRT has yet to configure Steam library access."
+      : steamVerified
+        ? "Configured. Game data depends on your Steam privacy settings."
+        : "A verified Steam connection is required.";
+  const discordStatus = discordMembership === "verified" && discordExpiry && discordExpiry === elapsedDiscordExpiry
+    ? "expired"
+    : discordMembership ?? "verification_required";
+  const canUseSocial = dash.social_access === true &&
+    discordStatus === "verified" &&
+    !socialAccessLost &&
+    (!isSimulatingPreview || effectiveAccessState === "verified_member");
+  const notifications = canUseSocial
+    ? dash.notifications
+    : dash.notifications.filter((notification) => notification.category !== "social");
+  const unreadNotificationsCount = dash.social_access && !canUseSocial
+    ? notifications.filter((notification) => !notification.is_read).length
+    : dash.unread_notifications_count;
+  const raceEntries = new Map(dash.registrations.map((entry) => [entry.event_id, entry]));
+  const selectedRace = dash.selected_event?.id === selectedRaceId
+    ? dash.selected_event
+    : dash.upcoming_events.find((event) => event.id === selectedRaceId);
+  const races = selectedRace
+    ? [selectedRace, ...dash.upcoming_events.filter((event) => event.id !== selectedRace.id)]
+    : dash.upcoming_events;
 
   return (
     <section className="min-h-screen bg-asrt-bg py-10 lg:py-14">
@@ -360,11 +508,11 @@ export function DriverPortalClient() {
                     #{p.car_number}
                   </span>
                 )}
-                {p.steam_import_source === "simulated_local_test" ? (
+                {simulatedSteam ? (
                   <span className="border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] uppercase text-amber-300">
                     Simulated Local Test Account
                   </span>
-                ) : (
+                ) : steamVerified && (
                   <span className="inline-flex items-center gap-1 border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] uppercase text-emerald-300">
                     <BadgeCheck className="h-3 w-3" />
                     Steam Verified
@@ -426,6 +574,7 @@ export function DriverPortalClient() {
               {TABS.map((item) => {
                 const Icon = item.icon;
                 const active = tab === item.key;
+                const socialTabLocked = !canUseSocial && (item.key === "friends" || item.key === "chat");
                 return (
                   <button
                     key={item.key}
@@ -441,9 +590,12 @@ export function DriverPortalClient() {
                       <Icon className="h-3.5 w-3.5 text-asrt-accent" />
                       <span>{item.label}</span>
                     </span>
-                    {item.key === "notifications" && dash.unread_notifications_count > 0 && (
+                    {socialTabLocked && (
+                      <Lock className="h-3.5 w-3.5 shrink-0 text-asrt-muted" aria-hidden="true" />
+                    )}
+                    {item.key === "notifications" && unreadNotificationsCount > 0 && (
                       <span className="rounded-full bg-asrt-accent px-1.5 py-0.5 text-[10px] font-bold text-white">
-                        {dash.unread_notifications_count}
+                        {unreadNotificationsCount}
                       </span>
                     )}
                   </button>
@@ -483,7 +635,7 @@ export function DriverPortalClient() {
                     <div className="border border-white/10 bg-black/40 p-4">
                       <p className="font-mono text-[10px] uppercase text-asrt-muted">Unread Alerts</p>
                       <p className="mt-1 font-display text-3xl font-bold text-asrt-accent">
-                        {dash.unread_notifications_count}
+                        {unreadNotificationsCount}
                       </p>
                     </div>
                   </div>
@@ -684,26 +836,65 @@ export function DriverPortalClient() {
               {/* 3. CONNECTED ACCOUNTS */}
               {tab === "accounts" && (
                 <div className="space-y-5">
-                  <h2 className="font-display text-3xl font-bold uppercase text-white">
-                    Connected Accounts
-                  </h2>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h2 className="font-display text-3xl font-bold uppercase text-white">
+                      Connected Accounts
+                    </h2>
+                    <button
+                      type="button"
+                      disabled={socialAccessChecking}
+                      onClick={checkSocialAccess}
+                      className="border border-white/20 px-4 py-2 text-sm text-asrt-muted hover:text-white disabled:opacity-50"
+                    >
+                      {socialAccessChecking ? "Checking status…" : "Refresh status"}
+                    </button>
+                  </div>
                   <div className="border border-white/10 bg-black/40 p-5">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="font-display text-2xl font-bold uppercase text-white">Steam</p>
-                        <p className="mt-1 font-mono text-xs text-asrt-muted">
-                          SteamID64: {dash.connected_accounts.steam.steam_id_64} · Source:{" "}
-                          {dash.connected_accounts.steam.import_source}
-                        </p>
-                      </div>
-                      <span className="border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 font-mono text-[10px] uppercase text-emerald-300">
-                        Verified Ownership
-                      </span>
-                    </div>
-                    {dash.connected_accounts.steam.steam_profile_url && (
+                    <h3 className="font-display text-2xl font-bold uppercase text-white">Steam</h3>
+                    <dl className="mt-3 grid gap-x-5 gap-y-1 text-sm sm:grid-cols-[max-content_1fr]">
+                      <dt className="text-asrt-muted">Account connection</dt>
+                      <dd className="text-white">
+                        {simulatedSteam ? "Simulated local account" : steam.connected ? "Connected" : "Not connected"}
+                      </dd>
+                      <dt className="text-asrt-muted">Ownership verification</dt>
+                      <dd className={steamVerified ? "text-emerald-300" : "text-white"}>
+                        {steamVerified ? "Verified" : simulatedSteam ? "Local test data" : steam.connected ? "Verification required" : "No Steam account connected"}
+                      </dd>
+                      {steamVerified && steam.verified_at && (
+                        <>
+                          <dt className="text-asrt-muted">Verified on</dt>
+                          <dd className="text-white">
+                            <time dateTime={steam.verified_at}>{formatAccountDate(steam.verified_at)}</time>
+                          </dd>
+                        </>
+                      )}
+                      {steam.connected && !simulatedSteam && steam.steam_id_64 && (
+                        <>
+                          <dt className="text-asrt-muted">SteamID64</dt>
+                          <dd className="break-all text-white">{steam.steam_id_64}</dd>
+                        </>
+                      )}
+                      <dt className="text-asrt-muted">Steam library sync</dt>
+                      <dd className="text-white">{steamLibraryStatus}</dd>
+                    </dl>
+                    {!steam.connected && (
+                      <p className="mt-3 text-sm text-asrt-muted">
+                        <Link href="/contact" className="text-asrt-accent hover:underline">Contact ASRT</Link>{" "}
+                        for help restoring your Steam connection.
+                      </p>
+                    )}
+                    {steam.connected && !simulatedSteam && !steamVerified && (
+                      <p className="mt-3 text-sm text-asrt-muted">
+                        <a href={getSteamLoginStartUrl()} className="text-asrt-accent hover:underline">
+                          Sign in with your linked Steam account
+                        </a>{" "}
+                        to verify ownership.
+                      </p>
+                    )}
+                    {steam.connected && !simulatedSteam && steam.steam_profile_url && (
                       <div className="mt-3 flex flex-wrap items-center gap-4">
                         <a
-                          href={dash.connected_accounts.steam.steam_profile_url}
+                          href={steam.steam_profile_url}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1.5 font-mono text-xs text-asrt-accent hover:underline"
@@ -734,52 +925,94 @@ export function DriverPortalClient() {
                   </div>
 
                   <div className="border border-white/10 bg-black/40 p-5">
-                    <div className="flex items-center justify-between gap-4">
-                      <div>
-                        <p className="font-display text-2xl font-bold uppercase text-white">Discord</p>
-                        <p className="mt-1 text-xs text-asrt-muted">
-                          {dash.connected_accounts.discord.connected
-                            ? `Linked via OAuth: @${dash.connected_accounts.discord.discord_username} (ID: ${dash.connected_accounts.discord.discord_user_id})`
-                            : dash.connected_accounts.discord.discord_username
-                            ? `Handle on file: ${dash.connected_accounts.discord.discord_username} (not OAuth-linked yet)`
-                            : "No Discord account linked yet."}
-                        </p>
-                        <p className="mt-1 font-mono text-[10px] uppercase text-indigo-300">
-                          {dash.connected_accounts.discord.discord_server_member_verified
-                            ? "ASRT Discord Server Membership: VERIFIED (Badge Active)"
-                            : "ASRT Discord Server Membership: Not yet verified by ARC bot (linking Discord alone does not grant the Member badge)"}
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        {dash.connected_accounts.discord.oauth_configured ? (
-                          <a
-                            href={getDiscordLinkStartUrl()}
-                            className="border border-indigo-400/50 bg-indigo-500/20 px-3 py-1.5 font-mono text-xs uppercase text-white hover:bg-indigo-500/35"
-                          >
-                            {dash.connected_accounts.discord.connected
-                              ? "Relink Discord OAuth"
-                              : "Link Discord (OAuth)"}
-                          </a>
-                        ) : (
-                          <span className="border border-white/15 px-2.5 py-1 font-mono text-[10px] uppercase text-asrt-muted">
-                            Add DISCORD_CLIENT_ID/SECRET in .env to enable OAuth
-                          </span>
-                        )}
-                        {(dash.connected_accounts.discord.connected ||
-                          dash.connected_accounts.discord.discord_username) && (
-                          <button
-                            type="button"
-                            onClick={async () => {
+                    <h3 className="font-display text-2xl font-bold uppercase text-white">Discord</h3>
+                    <dl className="mt-3 grid gap-x-5 gap-y-1 text-sm sm:grid-cols-[max-content_1fr]">
+                      <dt className="text-asrt-muted">Account connection</dt>
+                      <dd className="text-white">
+                        {discord.connected
+                          ? discord.discord_username ? `Linked as @${discord.discord_username}` : "Linked"
+                          : "Not linked"}
+                      </dd>
+                      {!discord.connected && discord.discord_username && (
+                        <>
+                          <dt className="text-asrt-muted">Saved handle</dt>
+                          <dd className="text-white">{discord.discord_username}</dd>
+                        </>
+                      )}
+                      {discord.connected && discord.linked_at && (
+                        <>
+                          <dt className="text-asrt-muted">Linked on</dt>
+                          <dd className="text-white">
+                            <time dateTime={discord.linked_at}>{formatAccountDate(discord.linked_at)}</time>
+                          </dd>
+                        </>
+                      )}
+                      <dt className="text-asrt-muted">ASRT server membership</dt>
+                      <dd aria-live="polite" className={discordStatus === "verified" ? "text-emerald-300" : "text-amber-300"}>
+                        {DISCORD_MEMBERSHIP_LABELS[discordStatus]}
+                      </dd>
+                      {discord.verified_at && (
+                        <>
+                          <dt className="text-asrt-muted">Last verified</dt>
+                          <dd className="text-white">
+                            <time dateTime={discord.verified_at}>{formatAccountDate(discord.verified_at)}</time>
+                          </dd>
+                        </>
+                      )}
+                      {discord.verification_expires_at && (
+                        <>
+                          <dt className="text-asrt-muted">{discordStatus === "expired" ? "Expired on" : "Valid until"}</dt>
+                          <dd className="text-white">
+                            <time dateTime={discord.verification_expires_at}>
+                              {formatAccountDate(discord.verification_expires_at)}
+                            </time>
+                          </dd>
+                        </>
+                      )}
+                    </dl>
+                    {!discord.oauth_configured && (
+                      <p className="mt-3 text-sm text-asrt-muted">Discord linking has yet to be configured by ASRT.</p>
+                    )}
+                    {discord.connected && discordStatus !== "verified" && !discord.membership_check_configured && (
+                      <p className="mt-3 text-sm text-asrt-muted">
+                        ASRT has yet to configure manual membership verification.
+                      </p>
+                    )}
+                    <div className="mt-4 flex flex-wrap items-center gap-2">
+                      {discord.oauth_configured && (
+                        <a
+                          href={getDiscordLinkStartUrl()}
+                          className="border border-indigo-400/50 bg-indigo-500/20 px-3 py-1.5 font-mono text-xs uppercase text-white hover:bg-indigo-500/35"
+                        >
+                          {discord.connected ? "Relink Discord" : "Link Discord"}
+                        </a>
+                      )}
+                      {discord.connected && discordStatus !== "verified" && discord.membership_check_configured && (
+                        <Link
+                          href="/drivers#membership-access"
+                          className="border border-white/20 px-3 py-1.5 font-mono text-xs uppercase text-white hover:border-asrt-accent"
+                        >
+                          Verify ASRT membership
+                        </Link>
+                      )}
+                      {(discord.connected || discord.discord_username) && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
                               await driverApi.unlinkDiscord();
                               await loadDashboard();
-                              notify("success", "Discord details unlinked.");
-                            }}
-                            className="border border-white/20 px-3 py-1.5 font-mono text-xs uppercase text-asrt-muted hover:text-white"
-                          >
-                            Unlink
-                          </button>
-                        )}
-                      </div>
+                              await refreshSession();
+                              notify("success", discord.connected ? "Discord account unlinked." : "Saved Discord handle cleared.");
+                            } catch (error) {
+                              notify("error", error instanceof Error ? error.message : "Could not update your Discord connection.");
+                            }
+                          }}
+                          className="border border-white/20 px-3 py-1.5 font-mono text-xs uppercase text-asrt-muted hover:text-white"
+                        >
+                          {discord.connected ? "Unlink Discord" : "Clear saved handle"}
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1002,17 +1235,45 @@ export function DriverPortalClient() {
 
               {/* 4B & 4C. FRIENDS & PRIVATE CHAT */}
               {(tab === "friends" || tab === "chat") && (
-                <DriverSocialPanel
-                  mode={tab}
-                  initialConversationId={initialChatConvId}
-                  discordNotifyEnabled={discordNotifyEnabled}
-                  onNotify={notify}
-                  onDiscordNotifyChange={setDiscordNotifyEnabled}
-                  onOpenChatTab={(convId) => {
-                    setInitialChatConvId(convId);
-                    setTab("chat");
-                  }}
-                />
+                canUseSocial ? (
+                  <DriverSocialPanel
+                    mode={tab}
+                    initialConversationId={initialChatConvId}
+                    discordNotifyEnabled={discordNotifyEnabled}
+                    onNotify={notify}
+                    onAccessLost={handleSocialAccessLost}
+                    onDiscordNotifyChange={setDiscordNotifyEnabled}
+                    onOpenChatTab={(convId) => {
+                      setInitialChatConvId(convId);
+                      setTab("chat");
+                    }}
+                  />
+                ) : (
+                  <section aria-labelledby="social-access-heading" className="space-y-4">
+                    <h2 id="social-access-heading" className="font-display text-3xl font-bold uppercase text-white">
+                      {tab === "friends" ? "Friends & Requests" : "Private Chat"}
+                    </h2>
+                    <p role="status" className="max-w-prose text-sm text-asrt-muted">
+                      Friends and private chat require verified ASRT Discord membership.
+                    </p>
+                    <div className="flex flex-wrap gap-3">
+                      <Link
+                        href="/drivers#membership-access"
+                        className="border border-asrt-accent/50 px-4 py-2 text-sm text-white hover:border-asrt-accent"
+                      >
+                        Go to membership verification
+                      </Link>
+                      <button
+                        type="button"
+                        disabled={socialAccessChecking}
+                        onClick={checkSocialAccess}
+                        className="border border-white/20 px-4 py-2 text-sm text-asrt-muted hover:text-white disabled:opacity-50"
+                      >
+                        {socialAccessChecking ? "Checking access…" : "Recheck access"}
+                      </button>
+                    </div>
+                  </section>
+                )
               )}
 
               {/* 5. STATS & ACHIEVEMENTS */}
@@ -1199,53 +1460,63 @@ export function DriverPortalClient() {
 
               {/* 7. EVENTS & REGISTRATION */}
               {tab === "events" && (
-                <div className="space-y-6">
+                <div className="space-y-6" id="race-registration">
                   <h2 className="font-display text-3xl font-bold uppercase text-white">
                     Event Discovery &amp; Registration
                   </h2>
-                  {dash.upcoming_events.length > 0 ? (
+                  {selectedRaceId && !selectedRace && (
+                    <p role="status" className="text-sm text-asrt-muted">
+                      This race is no longer available. <Link href="/racing" className="text-white underline">Browse published races</Link>.
+                    </p>
+                  )}
+                  {loadError && (
+                    <p role="alert" className="text-sm text-red-300">
+                      Race entries could not refresh. <button type="button" onClick={loadDashboard} className="underline">Try again</button>.
+                    </p>
+                  )}
+                  {races.length > 0 ? (
                     <div className="space-y-3">
-                      {dash.upcoming_events.map((evt) => {
-                        const registered = registeredEventIds.has(evt.id);
+                      {races.map((evt) => {
+                        const registration = raceEntries.get(evt.id);
+                        const isWaitlisted = registration?.entry_status === "waitlist";
                         return (
-                          <div
+                          <article
                             key={evt.id}
-                            className="flex flex-wrap items-center justify-between gap-4 border border-white/10 bg-black/40 p-5"
+                            className={`flex flex-wrap items-center justify-between gap-4 border bg-black/40 p-5 ${
+                              evt.id === selectedRaceId ? "border-asrt-gold/60" : "border-white/10"
+                            }`}
                           >
                             <div>
                               <p className="font-mono text-[10px] uppercase text-asrt-accent">
                                 {evt.simulator.toUpperCase()} · {evt.status.replace("_", " ")}
                               </p>
-                              <p className="font-display text-2xl font-bold uppercase text-white">
+                              <h3 className="font-display text-2xl font-bold uppercase text-white">
                                 {evt.title}
-                              </p>
+                              </h3>
                               <p className="text-xs text-asrt-muted">
                                 {evt.track_name} {evt.car_class ? `· ${evt.car_class}` : ""}
                               </p>
+                              {registration && (
+                                <p className={`mt-2 text-sm font-semibold ${isWaitlisted ? "text-amber-300" : "text-emerald-300"}`}>
+                                  {isWaitlisted ? "On the waitlist" : registration.entry_status === "confirmed" ? "Confirmed" : "Registered"}
+                                </p>
+                              )}
                             </div>
-                            {registered ? (
+                            {registration ? (
                               <button
                                 type="button"
-                                onClick={async () => {
-                                  await driverApi.withdrawEvent(evt.id);
-                                  await loadDashboard();
-                                  notify("success", `Withdrew from ${evt.title}.`);
-                                }}
-                                className="border border-white/20 px-4 py-2 font-mono text-xs uppercase text-asrt-muted hover:text-white"
+                                disabled={entrySaving || loadError}
+                                onClick={() => void updateEventEntry(evt, true)}
+                                className="border border-white/20 px-4 py-2 font-mono text-xs uppercase text-asrt-muted hover:text-white disabled:opacity-50"
                               >
-                                Withdraw Entry
+                                {isWaitlisted ? "Leave waitlist" : "Withdraw entry"}
                               </button>
                             ) : evt.status === "registration_open" ? (
                               <button
                                 type="button"
-                                onClick={async () => {
-                                  await driverApi.registerEvent(evt.id, {
-                                    car_number: p.car_number || undefined,
-                                  });
-                                  await loadDashboard();
-                                  notify("success", `Registered for ${evt.title}.`);
-                                }}
-                                className="asrt-panel-chamfer bg-asrt-accent px-5 py-2.5 font-mono text-xs font-semibold uppercase text-white"
+                                disabled={entrySaving || loadError}
+                                onClick={() => void updateEventEntry(evt, false)}
+                                className="asrt-panel-chamfer bg-asrt-accent px-5 py-2.5 font-mono text-xs font-semibold uppercase text-white disabled:opacity-50"
                               >
                                 Register Now
                               </button>
@@ -1254,7 +1525,7 @@ export function DriverPortalClient() {
                                 Registration Not Open
                               </span>
                             )}
-                          </div>
+                          </article>
                         );
                       })}
                     </div>
@@ -1316,7 +1587,7 @@ export function DriverPortalClient() {
                     <h2 className="font-display text-3xl font-bold uppercase text-white">
                       Notifications
                     </h2>
-                    {dash.unread_notifications_count > 0 && (
+                    {unreadNotificationsCount > 0 && (
                       <button
                         type="button"
                         onClick={async () => {
@@ -1329,9 +1600,9 @@ export function DriverPortalClient() {
                       </button>
                     )}
                   </div>
-                  {dash.notifications.length > 0 ? (
+                  {notifications.length > 0 ? (
                     <div className="space-y-3">
-                      {dash.notifications.map((n) => (
+                      {notifications.map((n) => (
                         <div
                           key={n.id}
                           className={`flex items-start justify-between gap-4 border p-4 ${

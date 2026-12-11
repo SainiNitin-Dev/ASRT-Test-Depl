@@ -18,6 +18,7 @@ import {
 
 import {
   getSocialWebSocketUrl,
+  isSocialAccessDenied,
   socialApi,
   type ConversationItem,
   type DirectMessageItem,
@@ -29,6 +30,7 @@ export function DriverSocialPanel({
   initialConversationId,
   discordNotifyEnabled,
   onNotify,
+  onAccessLost,
   onDiscordNotifyChange,
   onOpenChatTab,
 }: {
@@ -36,6 +38,7 @@ export function DriverSocialPanel({
   initialConversationId?: string | null;
   discordNotifyEnabled: boolean;
   onNotify: (type: "success" | "error", text: string) => void;
+  onAccessLost: () => void;
   onDiscordNotifyChange: (enabled: boolean) => void;
   onOpenChatTab: (conversationId: string) => void;
 }) {
@@ -50,39 +53,48 @@ export function DriverSocialPanel({
   const [wsConnected, setWsConnected] = useState(false);
   const [reportingMsgId, setReportingMsgId] = useState<string | null>(null);
   const [reportReason, setReportReason] = useState("");
-  const wsRef = useRef<WebSocket | null>(null);
+  const accessLost = useRef(false);
+
+  const lockPanel = useCallback(() => {
+    if (!accessLost.current) {
+      accessLost.current = true;
+      onAccessLost();
+    }
+  }, [onAccessLost]);
+
+  const trySocialRequest = useCallback(
+    async <T,>(request: () => Promise<T>, fallbackMessage?: string): Promise<T | undefined> => {
+      if (accessLost.current) return;
+      try {
+        const data = await request();
+        return accessLost.current ? undefined : data;
+      } catch (error) {
+        if (isSocialAccessDenied(error)) {
+          lockPanel();
+        } else if (fallbackMessage && !accessLost.current) {
+          onNotify("error", error instanceof Error ? error.message : fallbackMessage);
+        }
+      }
+    },
+    [lockPanel, onNotify],
+  );
 
   const loadFriends = useCallback(async () => {
-    try {
-      const data = await socialApi.listFriends();
-      setFriends(data);
-    } catch {
-      // handled silently
-    }
-  }, []);
+    const data = await trySocialRequest(socialApi.listFriends);
+    if (data) setFriends(data);
+  }, [trySocialRequest]);
 
   const loadConversations = useCallback(async () => {
-    try {
-      const data = await socialApi.listConversations();
-      setConversations(data.conversations);
-      setSelectedConvId((prev) => {
-        if (prev) return prev;
-        if (initialConversationId) return initialConversationId;
-        return data.conversations[0]?.conversation_id || null;
-      });
-    } catch {
-      // handled silently
-    }
-  }, [initialConversationId]);
+    const data = await trySocialRequest(socialApi.listConversations);
+    if (!data) return;
+    setConversations(data.conversations);
+    setSelectedConvId((prev) => prev || initialConversationId || data.conversations[0]?.conversation_id || null);
+  }, [initialConversationId, trySocialRequest]);
 
   const loadMessages = useCallback(async (convId: string) => {
-    try {
-      const data = await socialApi.listMessages(convId, true);
-      setMessages(data.messages);
-    } catch {
-      setMessages([]);
-    }
-  }, []);
+    const data = await trySocialRequest(() => socialApi.listMessages(convId, true));
+    setMessages(data?.messages ?? []);
+  }, [trySocialRequest]);
 
   useEffect(() => {
     if (initialConversationId) {
@@ -91,9 +103,23 @@ export function DriverSocialPanel({
   }, [initialConversationId]);
 
   useEffect(() => {
-    loadFriends();
-    loadConversations();
-  }, [loadFriends, loadConversations]);
+    void (mode === "friends" ? loadFriends() : loadConversations());
+  }, [mode, loadFriends, loadConversations]);
+
+  useEffect(() => {
+    if (mode === "chat" && wsConnected) return;
+    const refreshAccess = () => {
+      if (document.visibilityState === "visible") {
+        void (mode === "friends" ? loadFriends() : loadConversations());
+      }
+    };
+    const interval = window.setInterval(refreshAccess, 15_000);
+    document.addEventListener("visibilitychange", refreshAccess);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshAccess);
+    };
+  }, [loadConversations, loadFriends, mode, wsConnected]);
 
   useEffect(() => {
     if (mode === "chat" && selectedConvId) {
@@ -105,14 +131,17 @@ export function DriverSocialPanel({
   useEffect(() => {
     if (mode !== "chat") return;
     let alive = true;
+    let ws: WebSocket | undefined;
     try {
-      const ws = new WebSocket(getSocialWebSocketUrl());
-      wsRef.current = ws;
+      ws = new WebSocket(getSocialWebSocketUrl());
       ws.onopen = () => {
         if (alive) setWsConnected(true);
       };
-      ws.onclose = () => {
-        if (alive) setWsConnected(false);
+      ws.onclose = (event) => {
+        if (!alive) return;
+        setWsConnected(false);
+        if (event.code === 4401 || event.code === 4403) lockPanel();
+        else void loadConversations();
       };
       ws.onerror = () => {
         if (alive) setWsConnected(false);
@@ -135,37 +164,36 @@ export function DriverSocialPanel({
     }
     return () => {
       alive = false;
-      wsRef.current?.close();
+      ws?.close();
     };
-  }, [mode, selectedConvId, loadConversations, loadMessages]);
+  }, [mode, selectedConvId, loadConversations, loadMessages, lockPanel]);
 
   async function handleSendMessage(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedConvId || !draft.trim()) return;
     setSending(true);
     try {
-      const created = await socialApi.sendMessage(selectedConvId, draft.trim());
+      const created = await trySocialRequest(
+        () => socialApi.sendMessage(selectedConvId, draft.trim()),
+        "Could not send message.",
+      );
+      if (!created) return;
       setMessages((prev) => [...prev, created]);
       setDraft("");
       await loadConversations();
-    } catch (err) {
-      onNotify("error", err instanceof Error ? err.message : "Could not send message.");
     } finally {
       setSending(false);
     }
   }
 
   async function handleDeleteMessage(msgId: string) {
-    try {
-      await socialApi.deleteMessage(msgId);
-      setMessages((prev) =>
-        prev.map((m) => (m.id === msgId ? { ...m, is_deleted: true, body: "" } : m))
-      );
-      await loadConversations();
-      onNotify("success", "Message deleted.");
-    } catch (err) {
-      onNotify("error", err instanceof Error ? err.message : "Delete failed.");
-    }
+    const result = await trySocialRequest(() => socialApi.deleteMessage(msgId), "Could not delete message.");
+    if (!result) return;
+    setMessages((prev) =>
+      prev.map((m) => (m.id === msgId ? { ...m, is_deleted: true, body: "" } : m))
+    );
+    await loadConversations();
+    if (!accessLost.current) onNotify("success", "Message deleted.");
   }
 
   async function handleReportMessage(msg: DirectMessageItem) {
@@ -173,34 +201,41 @@ export function DriverSocialPanel({
       onNotify("error", "Please enter at least 5 characters explaining the issue.");
       return;
     }
-    try {
-      await socialApi.submitReport({
+    const report = await trySocialRequest(
+      () => socialApi.submitReport({
         reported_driver_id: msg.sender_driver_id,
         message_id: msg.id,
         category: "message_abuse",
         details: reportReason.trim(),
-      });
-      setReportingMsgId(null);
-      setReportReason("");
-      onNotify("success", "Message reported for audited ASRT moderation review.");
-    } catch (err) {
-      onNotify("error", err instanceof Error ? err.message : "Report failed.");
-    }
+      }),
+      "Could not report message.",
+    );
+    if (!report) return;
+    setReportingMsgId(null);
+    setReportReason("");
+    onNotify("success", "Message reported for audited ASRT moderation review.");
   }
 
   async function handleToggleDiscordNotify(next: boolean) {
-    try {
-      await socialApi.updateDiscordPreferences(next);
-      onDiscordNotifyChange(next);
-      onNotify(
-        "success",
-        next
-          ? "Opted in to future ARC Discord notifications."
-          : "Disabled future ARC Discord notifications."
-      );
-    } catch (err) {
-      onNotify("error", err instanceof Error ? err.message : "Preference update failed.");
-    }
+    const preferences = await trySocialRequest(
+      () => socialApi.updateDiscordPreferences(next),
+      "Could not update Discord preferences.",
+    );
+    if (!preferences) return;
+    onDiscordNotifyChange(preferences.discord_notify_enabled);
+    onNotify(
+      "success",
+      preferences.discord_notify_enabled
+        ? "Opted in to future ARC Discord notifications."
+        : "Disabled future ARC Discord notifications.",
+    );
+  }
+
+  async function updateFriends(request: () => Promise<unknown>, successMessage: string) {
+    const result = await trySocialRequest(request, "Could not update your friends list.");
+    if (!result) return;
+    await loadFriends();
+    if (!accessLost.current) onNotify("success", successMessage);
   }
 
   if (mode === "friends") {
@@ -212,7 +247,7 @@ export function DriverSocialPanel({
               ASRT Friends &amp; Requests
             </h2>
             <p className="mt-1 text-xs text-asrt-muted">
-              Website-native friends list. Works independently of Discord — find racers in the{" "}
+              Find racers in the{" "}
               <Link href="/drivers" className="text-asrt-accent hover:underline">
                 Drivers Directory
               </Link>{" "}
@@ -256,11 +291,10 @@ export function DriverSocialPanel({
                   <div className="flex gap-2">
                     <button
                       type="button"
-                      onClick={async () => {
-                        await socialApi.acceptFriendRequest(req.friendship_id);
-                        await loadFriends();
-                        onNotify("success", `Accepted ${req.driver.racing_name}'s friend request.`);
-                      }}
+                      onClick={() => updateFriends(
+                        () => socialApi.acceptFriendRequest(req.friendship_id),
+                        `Accepted ${req.driver.racing_name}'s friend request.`,
+                      )}
                       className="inline-flex items-center gap-1 bg-emerald-600 px-3 py-1.5 font-mono text-xs uppercase text-white hover:bg-emerald-500"
                     >
                       <Check className="h-3.5 w-3.5" />
@@ -268,11 +302,10 @@ export function DriverSocialPanel({
                     </button>
                     <button
                       type="button"
-                      onClick={async () => {
-                        await socialApi.declineFriendRequest(req.friendship_id);
-                        await loadFriends();
-                        onNotify("success", "Request declined.");
-                      }}
+                      onClick={() => updateFriends(
+                        () => socialApi.declineFriendRequest(req.friendship_id),
+                        "Request declined.",
+                      )}
                       className="inline-flex items-center gap-1 border border-white/15 px-3 py-1.5 font-mono text-xs uppercase text-asrt-muted hover:text-white"
                     >
                       <X className="h-3.5 w-3.5" />
@@ -316,8 +349,11 @@ export function DriverSocialPanel({
                     <button
                       type="button"
                       onClick={async () => {
-                        const conv = await socialApi.openConversationWith(item.driver.driver_id);
-                        onOpenChatTab(conv.conversation_id);
+                        const conv = await trySocialRequest(
+                          () => socialApi.openConversationWith(item.driver.driver_id),
+                          "Could not open conversation.",
+                        );
+                        if (conv) onOpenChatTab(conv.conversation_id);
                       }}
                       className="inline-flex items-center gap-1 bg-asrt-accent px-3 py-1.5 font-mono text-[11px] uppercase text-white hover:bg-asrt-accentHover"
                     >
@@ -327,11 +363,10 @@ export function DriverSocialPanel({
                     <button
                       type="button"
                       title="Remove friend"
-                      onClick={async () => {
-                        await socialApi.removeFriend(item.driver.driver_id);
-                        await loadFriends();
-                        onNotify("success", `Removed ${item.driver.racing_name}.`);
-                      }}
+                      onClick={() => updateFriends(
+                        () => socialApi.removeFriend(item.driver.driver_id),
+                        `Removed ${item.driver.racing_name}.`,
+                      )}
                       className="border border-white/10 p-1.5 text-asrt-muted hover:text-red-400"
                     >
                       <UserX className="h-3.5 w-3.5" />
@@ -364,11 +399,10 @@ export function DriverSocialPanel({
                     <span className="font-semibold text-white">{req.driver.racing_name}</span>
                     <button
                       type="button"
-                      onClick={async () => {
-                        await socialApi.cancelFriendRequest(req.friendship_id);
-                        await loadFriends();
-                        onNotify("success", "Outgoing request cancelled.");
-                      }}
+                      onClick={() => updateFriends(
+                        () => socialApi.cancelFriendRequest(req.friendship_id),
+                        "Outgoing request cancelled.",
+                      )}
                       className="font-mono text-[10px] uppercase text-amber-300 hover:underline"
                     >
                       Cancel
@@ -399,9 +433,10 @@ export function DriverSocialPanel({
                     <button
                       type="button"
                       onClick={async () => {
-                        await socialApi.unblockDriver(blk.driver.driver_id);
-                        await loadFriends();
-                        onNotify("success", `Unblocked ${blk.driver.racing_name}.`);
+                        await updateFriends(
+                          () => socialApi.unblockDriver(blk.driver.driver_id),
+                          `Unblocked ${blk.driver.racing_name}.`,
+                        );
                       }}
                       className="font-mono text-[10px] uppercase text-emerald-300 hover:underline"
                     >

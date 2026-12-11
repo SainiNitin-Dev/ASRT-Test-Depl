@@ -652,7 +652,7 @@ async def sync_sim_shepherds_from_discord(
             if res.status_code == 404:
                 # Left server -> revoke guild verification & Sim Shepherds roster status cleanly
                 drv.discord_server_member_verified = False
-                drv.discord_membership_verified_at = None
+                drv.discord_server_verified_at = None
                 if drv.is_sim_shepherd:
                     drv.is_sim_shepherd = False
                     removed += 1
@@ -667,7 +667,7 @@ async def sync_sim_shepherds_from_discord(
             member = res.json()
             roles = set(member.get("roles") or [])
             drv.discord_server_member_verified = True
-            drv.discord_membership_verified_at = now
+            drv.discord_server_verified_at = now
             has_ss_role = ss_role_id in roles and drv.approval_status == "approved"
 
             if has_ss_role and not drv.is_sim_shepherd:

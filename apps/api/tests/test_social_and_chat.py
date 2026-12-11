@@ -1,23 +1,36 @@
-from datetime import datetime, timezone
+import asyncio
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
+import json
+from uuid import UUID
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
+from starlette.types import Message
 
+from app.api.v1 import driver_portal, social
+from app.core import access_policy
+from app.core.config import get_settings
 from app.core.database import AsyncSessionLocal
-from app.core.security import create_access_token
+from app.core.security import SESSION_COOKIE_NAME, create_access_token
 from app.main import app
 from app.models.drivers import DriverProfile
 from app.models.social import DirectMessage
 from app.models.users import AdminAuditLog, User
 
 
-async def _make_driver(name: str, slug: str) -> tuple[str, str, str]:
+async def _make_driver(
+    name: str, slug: str, *, verified: bool = True, discord_linked: bool = False
+) -> tuple[str, str, str]:
     """Returns (user_id, driver_id, jwt_token)."""
     async with AsyncSessionLocal() as db:
         u = User(display_name=name, role="driver", is_active=True)
         db.add(u)
         await db.flush()
+        now = datetime.now(timezone.utc)
+        identity_number = UUID(u.id).int
+        linked = discord_linked or verified
         d = DriverProfile(
             user_id=u.id,
             slug=slug,
@@ -26,7 +39,12 @@ async def _make_driver(name: str, slug: str) -> tuple[str, str, str]:
             profile_display_consent=True,
             onboarding_status="completed",
             approval_status="approved",
-            steam_verified_at=datetime.now(timezone.utc),
+            steam_id_64=f"7656119{identity_number % 10**10:010d}",
+            steam_verified_at=now,
+            discord_user_id=f"916{identity_number % 10**15:015d}" if linked else None,
+            discord_linked_at=now if linked else None,
+            discord_server_member_verified=verified,
+            discord_server_verified_at=now if verified else None,
         )
         db.add(d)
         await db.commit()
@@ -39,6 +57,170 @@ async def _make_owner_token() -> str:
         db.add(owner)
         await db.commit()
         return create_access_token(subject=owner.id, role="owner")
+
+
+@asynccontextmanager
+async def _chat_socket(token: str | None = None, *, origin: str = "http://127.0.0.1:3000"):
+    """Open the ASGI WebSocket on the same event loop as the SQLite fixtures."""
+    incoming: asyncio.Queue[Message] = asyncio.Queue()
+    outgoing: asyncio.Queue[Message] = asyncio.Queue()
+    headers = [(b"host", b"127.0.0.1:8000"), (b"origin", origin.encode("ascii"))]
+    if token:
+        headers.append((b"cookie", f"{SESSION_COOKIE_NAME}={token}".encode("ascii")))
+    scope = {
+        "type": "websocket",
+        "asgi": {"version": "3.0", "spec_version": "2.4"},
+        "http_version": "1.1",
+        "scheme": "ws",
+        "path": "/api/v1/social/ws",
+        "raw_path": b"/api/v1/social/ws",
+        "root_path": "",
+        "query_string": b"",
+        "headers": headers,
+        "client": ("127.0.0.1", 50501),
+        "server": ("127.0.0.1", 8000),
+        "subprotocols": [],
+    }
+    await incoming.put({"type": "websocket.connect"})
+    task = asyncio.create_task(app(scope, incoming.get, outgoing.put))
+
+    async def next_event() -> Message:
+        return await asyncio.wait_for(outgoing.get(), timeout=3)
+
+    try:
+        yield next_event
+    finally:
+        await incoming.put({"type": "websocket.disconnect", "code": 1000})
+        await asyncio.wait_for(task, timeout=3)
+
+
+@pytest.mark.asyncio
+async def test_social_access_requires_verified_discord_membership():
+    _, steam_driver, steam_token = await _make_driver(
+        "Steam Only Social Tester", "social-steam-only", verified=False
+    )
+    _, linked_driver, linked_token = await _make_driver(
+        "Discord Linked Social Tester", "social-discord-linked", verified=False, discord_linked=True
+    )
+    _, _, verified_token = await _make_driver("Verified Social Tester", "social-verified")
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        for path in ("friends", "conversations"):
+            url = f"/api/v1/social/{path}"
+            assert (await client.get(url)).status_code == 401
+            assert (await client.get(url, headers={"Authorization": f"Bearer {verified_token}"})).status_code == 200
+
+        for driver_id, token in ((steam_driver, steam_token), (linked_driver, linked_token)):
+            headers = {"Authorization": f"Bearer {token}"}
+            portal = await client.get("/api/v1/driver/dashboard", headers=headers)
+            assert portal.status_code == 200
+            assert portal.json()["profile"]["id"] == driver_id
+            assert portal.json()["social_access"] is False
+            for path in ("friends", "conversations"):
+                response = await client.get(f"/api/v1/social/{path}", headers=headers)
+                assert response.status_code == 403
+                assert response.json()["detail"]["code"] == "discord_membership_required"
+
+    for token, code in ((None, 4401), (steam_token, 4403), (linked_token, 4403)):
+        async with _chat_socket(token) as next_event:
+            close = await next_event()
+            assert close["type"] == "websocket.close"
+            assert close["code"] == code
+
+    async with _chat_socket(verified_token, origin="https://example.com") as next_event:
+        close = await next_event()
+        assert close["type"] == "websocket.close"
+        assert close["code"] == 4403
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("membership_loss", ["expired", "revoked", "revoked_before_delivery"])
+async def test_membership_loss_ends_access_to_existing_chat(monkeypatch, membership_loss):
+    recheck_interval = 60 if membership_loss == "revoked_before_delivery" else 0.01
+    monkeypatch.setattr(social, "SOCIAL_ACCESS_RECHECK_SECONDS", recheck_interval)
+    _, recipient_id, recipient_token = await _make_driver(
+        "Membership Loss Recipient", f"social-{membership_loss}-recipient"
+    )
+    _, sender_id, sender_token = await _make_driver(
+        "Membership Loss Sender", f"social-{membership_loss}-sender"
+    )
+    recipient_headers = {"Authorization": f"Bearer {recipient_token}"}
+    sender_headers = {"Authorization": f"Bearer {sender_token}"}
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        friendship = await client.post(f"/api/v1/social/friends/request/{recipient_id}", headers=sender_headers)
+        assert friendship.status_code == 201
+        friendship_id = friendship.json()["friendship_id"]
+        accepted = await client.post(f"/api/v1/social/friends/{friendship_id}/accept", headers=recipient_headers)
+        assert accepted.status_code == 200
+        portal = (await client.get("/api/v1/driver/dashboard", headers=recipient_headers)).json()
+        assert portal["social_access"] is True
+        assert "social" in {notification["category"] for notification in portal["notifications"]}
+        thread = await client.post(f"/api/v1/social/conversations/with/{sender_id}", headers=recipient_headers)
+        assert thread.status_code == 200
+        messages_url = f"/api/v1/social/conversations/{thread.json()['conversation_id']}/messages"
+
+        async with _chat_socket(recipient_token) as next_event:
+            assert (await next_event())["type"] == "websocket.accept"
+            assert json.loads((await next_event())["text"])["type"] == "connected"
+
+            sent = await client.post(messages_url, headers=sender_headers, json={"body": "Ready for Monza?"})
+            assert sent.status_code == 201
+            delivered = json.loads((await next_event())["text"])
+            assert delivered["type"] == "direct_message"
+            assert delivered["message"]["body"] == "Ready for Monza?"
+
+            if membership_loss == "expired":
+                ttl_hours = max(1, get_settings().discord_membership_verification_ttl_hours)
+                after_expiry = datetime.now(timezone.utc) + timedelta(hours=ttl_hours, seconds=1)
+
+                class ExpiredMembershipClock(datetime):
+                    @classmethod
+                    def now(cls, tz=None):
+                        return after_expiry.astimezone(tz)
+
+                monkeypatch.setattr(access_policy, "datetime", ExpiredMembershipClock)
+                monkeypatch.setattr(driver_portal, "datetime", ExpiredMembershipClock)
+            else:
+                async with AsyncSessionLocal() as db:
+                    discord_id = await db.scalar(
+                        select(DriverProfile.discord_user_id).where(DriverProfile.id == recipient_id)
+                    )
+                service = await client.post(
+                    "/api/v1/integrations/admin/service-tokens",
+                    headers={"Authorization": f"Bearer {await _make_owner_token()}"},
+                    json={"name": "Chat Revocation Test", "service_type": "arc_bot", "scopes": ["drivers:verify"]},
+                )
+                assert service.status_code == 201
+                revocation = await client.post(
+                    "/api/v1/integrations/arc/discord-membership",
+                    headers={"Authorization": f"Bearer {service.json()['raw_token']}"},
+                    json={"discord_user_id": discord_id, "is_server_member": False},
+                )
+                assert revocation.status_code == 200
+
+            if membership_loss == "revoked_before_delivery":
+                message = await client.post(messages_url, headers=sender_headers, json={"body": "Grid is open"})
+                assert message.status_code == 201
+
+            # An open socket closes on the next idle check or before another private push.
+            close = await next_event()
+            assert close["type"] == "websocket.close"
+            assert close["code"] == 4403
+
+        for url in ("/api/v1/social/friends", "/api/v1/social/conversations", messages_url):
+            assert (await client.get(url, headers=recipient_headers)).status_code == 403
+        denied_send = await client.post(messages_url, headers=recipient_headers, json={"body": "See you there"})
+        assert denied_send.status_code == 403
+        portal = await client.get("/api/v1/driver/dashboard", headers=recipient_headers)
+        assert portal.status_code == 200
+        assert portal.json()["social_access"] is False
+        assert "social" not in {notification["category"] for notification in portal.json()["notifications"]}
+
+        async with _chat_socket(recipient_token) as next_event:
+            close = await next_event()
+            assert close["type"] == "websocket.close"
+            assert close["code"] == 4403
 
 
 @pytest.mark.asyncio

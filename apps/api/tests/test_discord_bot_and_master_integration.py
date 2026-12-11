@@ -341,6 +341,7 @@ async def test_discord_community_stats_and_sim_shepherds_sync():
         u_id, drv_id = u.id, drv.id
 
     has_ss_role = True
+    is_guild_member = True
 
     def mock_discord(req: httpx.Request) -> httpx.Response:
         path = req.url.path
@@ -355,6 +356,8 @@ async def test_discord_community_stats_and_sim_shepherds_sync():
                 },
             )
         if "/members/600000000000000099" in path:
+            if not is_guild_member:
+                return httpx.Response(404)
             return httpx.Response(
                 200,
                 json={"roles": ["700000000000000077"] if has_ss_role else []},
@@ -386,12 +389,22 @@ async def test_discord_community_stats_and_sim_shepherds_sync():
                         await db.execute(select(DriverProfile).where(DriverProfile.id == drv_id))
                     ).scalar_one()
                     assert drv_row.is_sim_shepherd is True
+                    assert drv_row.discord_server_member_verified is True
+                    assert drv_row.discord_server_verified_at is not None
 
                     has_ss_role = False
                     res_remove = await sync_sim_shepherds_from_discord(db, client=mock_http)
                     assert res_remove["removed"] == 1
                     await db.refresh(drv_row)
                     assert drv_row.is_sim_shepherd is False
+                    assert drv_row.discord_server_member_verified is True
+
+                    is_guild_member = False
+                    res_left = await sync_sim_shepherds_from_discord(db, client=mock_http)
+                    assert res_left["status"] == "synced"
+                    await db.refresh(drv_row)
+                    assert drv_row.discord_server_member_verified is False
+                    assert drv_row.discord_server_verified_at is None
 
         # Verify honest unavailable response when Discord cannot be reached (zero invented numbers!)
         def failing_discord(req: httpx.Request) -> httpx.Response:

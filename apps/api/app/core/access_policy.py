@@ -15,12 +15,13 @@ Single authoritative backend policy (never scattered frontend-only checks):
     (even if Discord OAuth account linking has been completed!).
     - Allowed: Public pages + own Driver Portal & own profile management.
     - Denied: All 5 simulator/activity directories, member driver discovery,
-      and viewing other drivers' profiles/statistics.
+      other drivers' profiles/statistics, Friends and private messaging.
 
   STATE C — "verified_member"
     Steam-authenticated AND actual ASRT Discord server membership verified via authorised
-    ARC bot/server-membership integration (or Owner/Admin/Steward staff role).
+    ARC bot/server-membership integration.
     - Allowed: All eligible simulator directories, member driver discovery & profiles.
+    - Allowed: Friends and private messaging. Staff preview applies only where enabled.
 """
 
 from dataclasses import dataclass
@@ -50,39 +51,59 @@ class AccessContext:
     verification_stale: bool = False
 
 
-def _is_discord_membership_fresh(driver: DriverProfile, ttl_hours: int) -> tuple[bool, bool]:
-    """
-    Returns (is_currently_valid, is_stale_or_invalid_timestamp).
-    Fails closed whenever Discord ID is unlinked, flag is false, verification timestamp
-    is missing, or verification is older than the configured TTL.
-    """
-    if not driver.discord_server_member_verified:
-        return False, False
+@dataclass(frozen=True)
+class DiscordMembershipVerification:
+    status: Literal["not_connected", "verification_required", "verified", "expired"]
+    verified_at: datetime | None = None
+    expires_at: datetime | None = None
+
+
+def provider_time_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    # SQLite drops timezone information from timestamps stored in UTC.
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
+def is_steam_identity_verified(driver: DriverProfile) -> bool:
+    return bool(
+        (driver.steam_id_64 or "").strip()
+        and driver.steam_verified_at is not None
+        and driver.steam_import_source != "simulated_local_test"
+    )
+
+
+def get_discord_membership_verification(
+    driver: DriverProfile,
+    ttl_hours: int,
+    *,
+    now: datetime | None = None,
+) -> DiscordMembershipVerification:
     if not (driver.discord_user_id or "").strip():
-        return False, True
-    verified_at = driver.discord_server_verified_at
-    if verified_at is None:
-        return False, True
-    if verified_at.tzinfo is None:
-        verified_at = verified_at.replace(tzinfo=timezone.utc)
-    now = datetime.now(timezone.utc)
-    if (now - verified_at) > timedelta(hours=max(1, ttl_hours)):
-        return False, True
-    return True, False
+        return DiscordMembershipVerification("not_connected")
+    verified_at = provider_time_utc(driver.discord_server_verified_at)
+    now = now if now is not None else datetime.now(timezone.utc)
+    if verified_at is None or verified_at > now:
+        return DiscordMembershipVerification("verification_required")
+    if not driver.discord_server_member_verified:
+        return DiscordMembershipVerification("verification_required", verified_at)
+
+    expires_at = verified_at + timedelta(hours=max(1, ttl_hours))
+    status = "expired" if now >= expires_at else "verified"
+    return DiscordMembershipVerification(status, verified_at, expires_at)
 
 
-async def resolve_access_context(
+def evaluate_access_context(
     user: User | None,
-    db: AsyncSession,
+    driver: DriverProfile | None,
+    *,
+    allow_staff_preview: bool = True,
+    now: datetime | None = None,
 ) -> AccessContext:
-    if user is None:
+    if user is None or not user.is_active:
         return AccessContext(state="guest", user=None, driver=None, is_staff=False)
 
-    driver = (
-        await db.execute(select(DriverProfile).where(DriverProfile.user_id == user.id))
-    ).scalar_one_or_none()
-
-    if user.role in ("owner", "admin", "steward"):
+    if allow_staff_preview and user.role in ("owner", "admin", "steward"):
         return AccessContext(state="verified_member", user=user, driver=driver, is_staff=True)
 
     # STATE C strictly requires Steam identity AND fresh, authorised ASRT Discord server
@@ -90,11 +111,11 @@ async def resolve_access_context(
     # Discord OAuth linking alone (discord_linked_at) is NOT sufficient, and stale/missing
     # verification timestamps fail closed!
     settings = get_settings()
-    if driver is not None and driver.steam_verified_at is not None:
-        is_valid, is_stale = _is_discord_membership_fresh(
-            driver, settings.discord_membership_verification_ttl_hours
+    if driver is not None and is_steam_identity_verified(driver):
+        verification = get_discord_membership_verification(
+            driver, settings.discord_membership_verification_ttl_hours, now=now
         )
-        if is_valid:
+        if verification.status == "verified":
             return AccessContext(
                 state="verified_member",
                 user=user,
@@ -107,10 +128,21 @@ async def resolve_access_context(
             user=user,
             driver=driver,
             is_staff=False,
-            verification_stale=is_stale,
+            verification_stale=driver.discord_server_member_verified,
         )
 
     return AccessContext(state="steam_only", user=user, driver=driver, is_staff=False)
+
+
+async def resolve_access_context(
+    user: User | None,
+    db: AsyncSession,
+) -> AccessContext:
+    if user is None:
+        return evaluate_access_context(None, None)
+
+    driver = await db.scalar(select(DriverProfile).where(DriverProfile.user_id == user.id))
+    return evaluate_access_context(user, driver)
 
 
 async def get_access_context(
@@ -136,7 +168,7 @@ async def require_verified_member_access(
                 "access_state": "guest",
                 "message": (
                     "Sign in with Steam and verify your ASRT Discord server membership "
-                    "to access simulator directories and member driver profiles."
+                    "to use ASRT member features."
                 ),
             },
         )
@@ -147,8 +179,8 @@ async def require_verified_member_access(
             if ctx.verification_stale
             else (
                 "Steam sign-in is complete, but verified ASRT Discord server membership is "
-                "required to access simulator directories and member driver discovery. "
-                "Discord OAuth linking alone does not grant directory access."
+                "required to use ASRT member features. Connect Discord and verify your membership "
+                "through the official ASRT server."
             )
         )
         raise HTTPException(

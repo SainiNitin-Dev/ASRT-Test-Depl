@@ -1,6 +1,7 @@
+from asyncio import timeout
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,15 +11,16 @@ from app.core.database import get_db
 router = APIRouter(prefix="/health", tags=["Health"])
 
 
-@router.get("")
-async def health_check(db: AsyncSession = Depends(get_db)):
+@router.get("", responses={503: {"description": "Database unavailable"}})
+async def health_check(response: Response, db: AsyncSession = Depends(get_db)):
     settings = get_settings()
-    db_ok = False
+    db_ok = True
     try:
-        await db.execute(text("SELECT 1"))
-        db_ok = True
+        async with timeout(3):
+            await db.execute(text("SELECT 1"))
     except Exception:
         db_ok = False
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
 
     return {
         "status": "ok" if db_ok else "degraded",

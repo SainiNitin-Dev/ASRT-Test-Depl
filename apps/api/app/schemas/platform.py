@@ -1,7 +1,8 @@
 from datetime import datetime
 from typing import Any, Optional
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from app.models.racing import RacingEvent, racing_time_utc
 
 from app.schemas.cms import BrandSettingsOut, NavigationItemOut, SitePageOut
 
@@ -88,6 +89,20 @@ class RacingEventCardOut(BaseModel):
     status: str
     is_featured: bool = False
     starts_at: Optional[datetime] = None
+    ends_at: Optional[datetime] = None
+    registration_opens_at: Optional[datetime] = None
+    registration_closes_at: Optional[datetime] = None
+
+    @field_validator("starts_at", "ends_at", "registration_opens_at", "registration_closes_at")
+    @classmethod
+    def normalize_timestamp(cls, value: datetime | None) -> datetime | None:
+        return racing_time_utc(value)
+
+    @classmethod
+    def from_event(cls, event: RacingEvent, now: datetime) -> "RacingEventCardOut":
+        card = cls.model_validate(event)
+        card.status = event.effective_status_at(now)
+        return card
 
 
 class RecentResultHighlightOut(BaseModel):
@@ -132,6 +147,7 @@ class VerifiedPlatformStatsOut(BaseModel):
     published_sponsors: int = 0
     published_news: int = 0
     published_pit_stop_deals: int = 0
+    pit_shop_has_current_offers: bool = False
 
 
 class HomePagePayload(BaseModel):

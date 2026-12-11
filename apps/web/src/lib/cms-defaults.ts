@@ -21,6 +21,7 @@ export const DEFAULT_HOME_PAYLOAD: HomePagePayload = {
     mono_font: "JetBrains Mono",
     logo_url: "",
     discord_invite_url: "https://discord.gg/PqNvPMYnZ",
+    pit_shop_public_enabled: false,
     copyright_text:
       "ASRT. All logos, media & styling configurable via Owner Control Centre.",
     social_links_json: [
@@ -345,5 +346,6 @@ export const DEFAULT_HOME_PAYLOAD: HomePagePayload = {
     published_sponsors: 0,
     published_news: 0,
     published_pit_stop_deals: 0,
+    pit_shop_has_current_offers: false,
   },
 };

@@ -16,7 +16,7 @@ from app.models.drivers import (
     DriverSimulatorProfile,
     TeamMembershipRequest,
 )
-from app.models.racing import EventEntry, RacingEvent
+from app.models.racing import EventEntry, RaceResult, RacingEvent
 from app.models.users import AdminAuditLog, User
 from app.services.steam import (
     SteamAuthError,
@@ -93,7 +93,7 @@ async def test_steam_login_callback_duplicate_prevention_onboarding_portal_and_a
     monkeypatch.setattr(auth_module, "verify_steam_openid_callback", fake_verify)
     monkeypatch.setattr(auth_module, "fetch_steam_public_profile", fake_import)
 
-    # Seed an open racing event and an owner account for full E2E verification
+    # Use a scheduled one-seat race to exercise a confirmed entry and a waitlisted entry.
     async with AsyncSessionLocal() as db:
         owner = (
             await db.execute(select(User).where(User.email == "portal-owner@asrt.local"))
@@ -107,26 +107,55 @@ async def test_steam_login_callback_duplicate_prevention_onboarding_portal_and_a
                 is_active=True,
             )
             db.add(owner)
+        now = datetime.now(timezone.utc)
         evt = RacingEvent(
             slug="portal-e2e-monza",
             title="ASRT Monza Open Test",
             simulator="acc",
             track_name="Monza",
             car_class="GT3",
-            status="registration_open",
-            max_entries=30,
-            starts_at=datetime.now(timezone.utc) + timedelta(days=5),
+            status="scheduled",
+            max_entries=1,
+            registration_opens_at=now - timedelta(days=1),
+            registration_closes_at=now + timedelta(days=4),
+            starts_at=now + timedelta(days=5),
+            ends_at=now + timedelta(days=5, hours=2),
         )
         db.add(evt)
+        waitlist_user = User(display_name="Portal waitlist driver", role="driver", is_active=True)
+        db.add(waitlist_user)
+        await db.flush()
+        db.add(DriverProfile(user_id=waitlist_user.id, slug="portal-waitlist-driver", racing_name=waitlist_user.display_name))
         await db.commit()
-        owner_id, evt_id = owner.id, evt.id
+        owner_id, evt_id, waitlist_user_id = owner.id, evt.id, waitlist_user.id
 
     owner_jwt = create_access_token(subject=owner_id, role="owner")
+    waitlist_headers = {"Authorization": f"Bearer {create_access_token(subject=waitlist_user_id, role='driver')}"}
     transport = ASGITransport(app=app)
     try:
         async with AsyncClient(
             transport=transport, base_url="http://test", follow_redirects=False
         ) as client:
+            async def start_race_login():
+                start = await client.get("/api/v1/auth/steam/login", params={"event": evt_id})
+                assert start.status_code == 302
+                return_to = parse_qs(urlparse(start.headers["location"]).query)["openid.return_to"][0]
+                query = parse_qs(urlparse(return_to).query)
+                assert query["event"] == [evt_id]
+                return {
+                    "state": query["state"][0],
+                    "event": evt_id,
+                    "openid.mode": "id_res",
+                    "openid.return_to": return_to,
+                    "openid.claimed_id": f"https://steamcommunity.com/openid/id/{test_steam_id}",
+                    "openid.signed": "claimed_id,return_to",
+                }
+
+            guest_race = await client.get("/api/v1/public/racing/events/portal-e2e-monza")
+            assert guest_race.status_code == 200
+            assert guest_race.json()["id"] == evt_id
+            assert guest_race.json()["status"] == "registration_open"
+
             # 1. Start Steam OpenID login -> 302 to Steam + sets signed state cookie
             start = await client.get("/api/v1/auth/steam/login")
             assert start.status_code == 302
@@ -143,26 +172,31 @@ async def test_steam_login_callback_duplicate_prevention_onboarding_portal_and_a
             assert "reason=invalid_state" in bad_state.headers["location"]
 
             # 3. Cancelled login handled gracefully
-            start2 = await client.get("/api/v1/auth/steam/login")
-            nonce2 = parse_qs(
-                urlparse(parse_qs(urlparse(start2.headers["location"]).query)["openid.return_to"][0]).query
-            )["state"][0]
+            cancel_params = await start_race_login()
+            cancel_params["openid.mode"] = "cancel"
             cancelled = await client.get(
-                f"/api/v1/auth/steam/callback?state={nonce2}&openid.mode=cancel"
+                "/api/v1/auth/steam/callback", params=cancel_params
             )
             assert cancelled.status_code == 302
-            assert "auth_status=cancelled" in cancelled.headers["location"]
+            cancel_target = urlparse(cancelled.headers["location"])
+            assert cancel_target.path == "/drivers/portal"
+            assert parse_qs(cancel_target.query)["auth_status"] == ["cancelled"]
+            assert parse_qs(cancel_target.query)["event"] == [evt_id]
+
+            unsigned_callback = await start_race_login()
+            unsigned_callback["openid.signed"] = "claimed_id"
+            rejected = await client.get("/api/v1/auth/steam/callback", params=unsigned_callback)
+            assert parse_qs(urlparse(rejected.headers["location"]).query)["reason"] == ["invalid_return_to"]
+            assert "asrt_session" not in client.cookies
 
             # 4. Successful first-time Steam login -> creates User + DriverProfile + HttpOnly session cookie
-            start3 = await client.get("/api/v1/auth/steam/login")
-            nonce3 = parse_qs(
-                urlparse(parse_qs(urlparse(start3.headers["location"]).query)["openid.return_to"][0]).query
-            )["state"][0]
             cb = await client.get(
-                f"/api/v1/auth/steam/callback?state={nonce3}&openid.mode=id_res&openid.claimed_id=https://steamcommunity.com/openid/id/{test_steam_id}"
+                "/api/v1/auth/steam/callback", params=await start_race_login()
             )
             assert cb.status_code == 302
-            assert "/drivers/onboarding?welcome=1" in cb.headers["location"]
+            onboarding_target = urlparse(cb.headers["location"])
+            assert onboarding_target.path == "/drivers/onboarding"
+            assert parse_qs(onboarding_target.query) == {"welcome": ["1"], "event": [evt_id]}
             assert "asrt_session" in client.cookies
 
             # 5. /auth/me reflects active verified Steam session
@@ -216,15 +250,13 @@ async def test_steam_login_callback_duplicate_prevention_onboarding_portal_and_a
             assert finish.json()["profile"]["achievements_json"][0]["verification_status"] == "self_declared"
 
             # 8. Second Steam login recognizes existing account (no duplicate!) and routes to /drivers/portal
-            start4 = await client.get("/api/v1/auth/steam/login")
-            nonce4 = parse_qs(
-                urlparse(parse_qs(urlparse(start4.headers["location"]).query)["openid.return_to"][0]).query
-            )["state"][0]
             cb2 = await client.get(
-                f"/api/v1/auth/steam/callback?state={nonce4}&openid.mode=id_res&openid.claimed_id=https://steamcommunity.com/openid/id/{test_steam_id}"
+                "/api/v1/auth/steam/callback", params=await start_race_login()
             )
             assert cb2.status_code == 302
-            assert "/drivers/portal" in cb2.headers["location"]
+            portal_target = urlparse(cb2.headers["location"])
+            assert portal_target.path == "/drivers/portal"
+            assert parse_qs(portal_target.query) == {"tab": ["events"], "event": [evt_id]}
 
             async with AsyncSessionLocal() as db:
                 same_steam = (
@@ -289,6 +321,13 @@ async def test_steam_login_callback_duplicate_prevention_onboarding_portal_and_a
             assert reg.status_code == 201
             assert reg.json()["status"] == "registered"
 
+            waitlisted = await client.post(f"/api/v1/driver/events/{evt_id}/register", headers=waitlist_headers, json={})
+            assert waitlisted.status_code == 201
+            assert waitlisted.json()["status"] == "waitlist"
+            waitlist_dashboard = await client.get("/api/v1/driver/dashboard", headers=waitlist_headers, params={"event": evt_id})
+            assert waitlist_dashboard.status_code == 200
+            assert waitlist_dashboard.json()["registrations"][0]["entry_status"] == "waitlist"
+
             dup_reg = await client.post(
                 f"/api/v1/driver/events/{evt_id}/register",
                 json={"car_number": "47"},
@@ -296,11 +335,13 @@ async def test_steam_login_callback_duplicate_prevention_onboarding_portal_and_a
             assert dup_reg.status_code == 409
 
             # Dashboard shows all real persisted state
-            dash = await client.get("/api/v1/driver/dashboard")
+            dash = await client.get("/api/v1/driver/dashboard", params={"event": evt_id})
             assert dash.status_code == 200
             dj = dash.json()
             assert dj["profile"]["is_sim_shepherd"] is True
             assert len(dj["registrations"]) == 1
+            assert dj["selected_event"]["id"] == evt_id
+            assert dj["registrations"][0]["entry_status"] == "registered"
             assert dj["unread_notifications_count"] >= 3
 
             # Mark all notifications read
@@ -358,4 +399,69 @@ async def test_steam_login_callback_duplicate_prevention_onboarding_portal_and_a
             await db.execute(delete(DriverNotification))
             await db.execute(delete(DriverSimulatorProfile))
             await db.execute(delete(DriverProfile))
+            await db.execute(delete(User).where(User.id == waitlist_user_id))
+            await db.commit()
+
+
+@pytest.mark.asyncio
+async def test_public_race_detail_respects_driver_visibility_and_result_verification():
+    async with AsyncSessionLocal() as db:
+        owner = User(display_name="Race result verifier", role="owner")
+        public_driver = DriverProfile(slug="public-race-driver", racing_name="Public Racer", is_public=True)
+        private_driver = DriverProfile(slug="private-race-driver", racing_name="Private racer identity")
+        race = RacingEvent(slug="privacy-test-race", title="Privacy test race", simulator="acc", status="completed")
+        db.add_all([owner, public_driver, private_driver, race])
+        await db.flush()
+        race_id, owner_id = race.id, owner.id
+        driver_ids = [public_driver.id, private_driver.id]
+        db.add_all([
+            EventEntry(event_id=race_id, driver_id=public_driver.id, car_number="5", status="confirmed"),
+            EventEntry(
+                event_id=race_id,
+                driver_id=private_driver.id,
+                car_number="12",
+                car_model="Private driver vehicle",
+                team_name="Private driver team",
+                status="confirmed",
+            ),
+            RaceResult(
+                event_id=race_id,
+                driver_id=private_driver.id,
+                position=1,
+                laps_completed=42,
+                verified_by_user_id=owner_id,
+            ),
+            RaceResult(event_id=race_id, driver_id=public_driver.id, position=2, laps_completed=40),
+        ])
+        await db.commit()
+
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.get("/api/v1/public/racing/events/privacy-test-race")
+        assert response.status_code == 200
+        data = response.json()
+        entries = {entry["driver_name"]: entry for entry in data["entries"]}
+        assert entries["Public Racer"]["driver_slug"] == "public-race-driver"
+        assert entries["Public Racer"]["car_number"] == "5"
+        assert entries["Private driver"] == {
+            "driver_name": "Private driver",
+            "driver_slug": None,
+            "car_number": None,
+            "car_model": None,
+            "team_name": None,
+            "status": "confirmed",
+        }
+        assert len(data["results"]) == 1
+        result = data["results"][0]
+        assert result["driver_name"] == "Private driver"
+        assert result["position"] == 1
+        assert result["laps_completed"] == 42
+        assert result["verified"] is True
+    finally:
+        async with AsyncSessionLocal() as db:
+            await db.execute(delete(EventEntry).where(EventEntry.event_id == race_id))
+            await db.execute(delete(RaceResult).where(RaceResult.event_id == race_id))
+            await db.execute(delete(RacingEvent).where(RacingEvent.id == race_id))
+            await db.execute(delete(DriverProfile).where(DriverProfile.id.in_(driver_ids)))
+            await db.execute(delete(User).where(User.id == owner_id))
             await db.commit()

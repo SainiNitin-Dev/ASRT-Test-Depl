@@ -22,7 +22,7 @@ import json
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete
+from sqlalchemy import delete, update
 
 from app.core.database import AsyncSessionLocal
 from app.core.security import create_access_token
@@ -315,6 +315,8 @@ async def test_pit_shop_global_hidden_published_visibility_and_discord_invite_va
             pub_before = (await client.get("/api/v1/public/pit-stop/products")).json()
             prod = next(p for p in pub_before["products"] if p["brand"] == "VisBrand")
             offer_id = prod["offers"][0]["id"]
+            stats_before = (await client.get("/api/v1/public/home")).json()["verified_stats"]
+            assert stats_before["pit_shop_has_current_offers"] is True
 
             # 4. Owner sets Pit Shop to HIDDEN
             assert (
@@ -349,6 +351,7 @@ async def test_pit_shop_global_hidden_published_visibility_and_discord_invite_va
             assert all(n["href"] not in ("/pit-stop", "/pit-shop") for n in home_hidden["navigation"])
             assert home_hidden["featured_pit_stop_deals"] == []
             assert home_hidden["verified_stats"]["published_pit_stop_deals"] == 0
+            assert home_hidden["verified_stats"]["pit_shop_has_current_offers"] is False
 
             cfg_hidden = (await client.get("/api/v1/cms/site-config")).json()
             assert all(n["href"] not in ("/pit-stop", "/pit-shop") for n in cfg_hidden["navigation"])
@@ -375,6 +378,26 @@ async def test_pit_shop_global_hidden_published_visibility_and_discord_invite_va
                 f"/api/v1/public/pit-stop/go/{offer_id}", follow_redirects=False
             )
             assert go_after.status_code == 302
+
+            async with AsyncSessionLocal() as db:
+                await db.execute(update(Retailer).where(Retailer.id == ret["id"]).values(is_test_data=True))
+                await db.execute(
+                    update(CanonicalProduct).where(CanonicalProduct.id == prod["id"]).values(is_test_data=True)
+                )
+                await db.commit()
+            shop_url = "/api/v1/public/pit-stop"
+            guest_products = (await client.get(f"{shop_url}/products?include_test=true")).json()["products"]
+            assert all(item["id"] != prod["id"] for item in guest_products)
+            assert (await client.get(f"{shop_url}/products/{prod['slug']}?include_test=true")).status_code == 404
+            assert (await client.get(f"{shop_url}/go/{offer_id}", follow_redirects=False)).status_code == 404
+            guest_retailers = (await client.get(f"{shop_url}/retailers?include_test=true")).json()
+            assert all(item["id"] != ret["id"] for item in guest_retailers)
+            owner_products = (
+                await client.get(f"{shop_url}/products?include_test=true", headers=hdr_owner)
+            ).json()["products"]
+            assert any(item["id"] == prod["id"] for item in owner_products)
+            owner_redirect = await client.get(f"{shop_url}/go/{offer_id}", headers=hdr_owner, follow_redirects=False)
+            assert owner_redirect.status_code == 302
         finally:
             await client.patch(
                 "/api/v1/cms/admin/brand",

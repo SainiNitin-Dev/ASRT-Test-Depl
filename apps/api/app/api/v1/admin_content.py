@@ -16,9 +16,10 @@ import re
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import func, select
+from pydantic import BaseModel, EmailStr, Field, ValidationError, model_validator
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -30,7 +31,7 @@ from app.models.cms import MediaAsset, PageSection, PageVersion, SitePage
 from app.models.content import ContactEnquiry, NewsArticle
 from app.models.directory import Collaborator, Partner, Sponsor
 from app.models.integrations import WebhookEndpoint
-from app.models.racing import EventEntry, RaceResult, RacingEvent
+from app.models.racing import EventEntry, RaceResult, RacingEvent, racing_time_utc
 from app.models.users import AdminAuditLog, ApiServiceToken, User
 from app.services.marketplace import make_slug, safe_http_url
 
@@ -267,18 +268,45 @@ _register_directory_crud("sponsors", Sponsor, "sponsor")
 # ---------------------------------------------------------------------------
 # 2. Racing Events & Verified Results
 # ---------------------------------------------------------------------------
-class RacingEventUpsertRequest(BaseModel):
+EVENT_TIMING_FIELDS = ("registration_opens_at", "registration_closes_at", "starts_at", "ends_at")
+
+
+class RacingEventScheduleRequest(BaseModel):
+    status: str = Field(
+        default="draft",
+        pattern=r"^(draft|scheduled|upcoming|registration_open|live|completed|cancelled)$",
+    )
+    registration_opens_at: datetime | None = None
+    registration_closes_at: datetime | None = None
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def validate_schedule(self):
+        opens_at = self.registration_opens_at
+        closes_at = self.registration_closes_at
+        starts_at = self.starts_at
+        ends_at = self.ends_at
+        if self.status == "scheduled":
+            if opens_at is None or closes_at is None or starts_at is None or ends_at is None or any(
+                value.utcoffset() is None for value in (opens_at, closes_at, starts_at, ends_at)
+            ):
+                raise ValueError("Set registration open, registration close, race start, and race end with time zones.")
+            if not opens_at < closes_at <= starts_at < ends_at:
+                raise ValueError("Registration must open before it closes, close by race start, and the race must end after it starts.")
+
+        for field in EVENT_TIMING_FIELDS:
+            setattr(self, field, racing_time_utc(getattr(self, field)))
+        return self
+
+
+class RacingEventUpsertRequest(RacingEventScheduleRequest):
     title: str = Field(min_length=3, max_length=200)
     slug: str | None = Field(default=None, max_length=140)
     championship_name: str | None = Field(default=None, max_length=160)
     simulator: str = Field(pattern=r"^(acc|lmu|iracing|ac|multi)$")
     track_name: str = Field(default="", max_length=160)
     car_class: str = Field(default="", max_length=120)
-    status: str = Field(
-        default="draft",
-        pattern=r"^(draft|upcoming|registration_open|live|completed|cancelled)$",
-    )
-    starts_at: datetime | None = None
     max_entries: int | None = Field(default=None, ge=1, le=500)
     briefing_markdown: str = Field(default="", max_length=20_000)
     is_featured: bool = False
@@ -305,6 +333,7 @@ async def admin_list_racing_events(
             .limit(100)
         )
     ).scalars().unique().all()
+    now = datetime.now(timezone.utc)
     return [
         {
             "id": e.id,
@@ -315,7 +344,8 @@ async def admin_list_racing_events(
             "track_name": e.track_name,
             "car_class": e.car_class,
             "status": e.status,
-            "starts_at": e.starts_at.isoformat() if e.starts_at else None,
+            "effective_status": e.effective_status_at(now),
+            **{field: racing_time_utc(getattr(e, field)) for field in EVENT_TIMING_FIELDS},
             "max_entries": e.max_entries,
             "briefing_markdown": e.briefing_markdown,
             "is_featured": e.is_featured,
@@ -345,7 +375,7 @@ async def admin_create_racing_event(
         track_name=payload.track_name.strip(),
         car_class=payload.car_class.strip(),
         status=payload.status,
-        starts_at=payload.starts_at,
+        **payload.model_dump(include=set(EVENT_TIMING_FIELDS)),
         max_entries=payload.max_entries,
         briefing_markdown=payload.briefing_markdown,
         is_featured=payload.is_featured,
@@ -362,7 +392,12 @@ async def admin_create_racing_event(
         metadata={"title": evt.title, "status": evt.status},
     )
     await db.commit()
-    return {"id": evt.id, "slug": evt.slug, "status": evt.status}
+    return {
+        "id": evt.id,
+        "slug": evt.slug,
+        "status": evt.status,
+        "effective_status": evt.effective_status_at(datetime.now(timezone.utc)),
+    }
 
 
 @router.patch("/racing/events/{event_id}")
@@ -376,9 +411,33 @@ async def admin_update_racing_event(
     evt = (await db.execute(select(RacingEvent).where(RacingEvent.id == event_id))).scalar_one_or_none()
     if evt is None:
         raise HTTPException(status_code=404, detail="Racing event not found.")
-    for k in ("title", "championship_name", "simulator", "track_name", "car_class", "status", "max_entries", "briefing_markdown", "is_featured"):
-        if k in payload:
-            setattr(evt, k, payload[k])
+    updates = {
+        field: value
+        for field, value in payload.items()
+        if field in RacingEventUpsertRequest.model_fields and field != "slug"
+    }
+    changed_timing_fields = updates.keys() & {"status", *EVENT_TIMING_FIELDS}
+    if changed_timing_fields:
+        timings = {field: racing_time_utc(getattr(evt, field)) for field in EVENT_TIMING_FIELDS}
+        try:
+            schedule = RacingEventScheduleRequest.model_validate({"status": evt.status, **timings, **updates})
+        except ValidationError as exc:
+            raise RequestValidationError(
+                [{**error, "loc": ("body", *error["loc"])} for error in exc.errors(include_context=False)]
+            ) from exc
+        updates.update(schedule.model_dump(include=changed_timing_fields))
+
+    if updates:
+        # Reject a concurrent save so separate partial edits cannot invalidate a validated schedule.
+        result = await db.execute(
+            update(RacingEvent)
+            .where(RacingEvent.id == event_id, RacingEvent.updated_at == evt.updated_at)
+            .values(**updates)
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount != 1:
+            raise HTTPException(status_code=409, detail="This event changed. Reload the events and try again.")
+        await db.refresh(evt)
     _audit(
         db,
         actor=current_user,
@@ -389,7 +448,11 @@ async def admin_update_racing_event(
         metadata={"status": evt.status},
     )
     await db.commit()
-    return {"id": evt.id, "status": evt.status}
+    return {
+        "id": evt.id,
+        "status": evt.status,
+        "effective_status": evt.effective_status_at(datetime.now(timezone.utc)),
+    }
 
 
 @router.post("/racing/events/{event_id}/results", status_code=status.HTTP_201_CREATED)
