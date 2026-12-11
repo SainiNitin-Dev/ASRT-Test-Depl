@@ -73,8 +73,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Middleware stack (outermost executes first)
-app.add_middleware(SecurityHeadersMiddleware)
+# The last middleware added wraps the others, including their error responses.
 app.add_middleware(RequestSizeLimitMiddleware)
 app.add_middleware(RateLimitMiddleware)
 app.add_middleware(
@@ -84,6 +83,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
 )
+app.add_middleware(SecurityHeadersMiddleware)
 
 
 @app.exception_handler(Exception)

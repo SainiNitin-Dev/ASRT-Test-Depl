@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 import re
 import secrets
 from urllib.parse import urlencode
+from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -10,7 +11,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.access_policy import resolve_access_context
+from app.core.access_policy import (
+    get_discord_membership_verification,
+    is_steam_identity_verified,
+    resolve_access_context,
+)
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.models.cms import BrandSettings
@@ -36,6 +41,17 @@ from app.services.steam import (
 )
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+
+def _steam_callback_url(base_url: str, nonce: str, event: UUID | None) -> str:
+    params = {"state": nonce}
+    if event is not None:
+        params["event"] = str(event)
+    return f"{base_url}?{urlencode(params)}"
+
+
+def _steam_state_purpose(event: UUID | None) -> str:
+    return f"steam_openid:{event}" if event is not None else "steam_openid"
 
 
 def _make_unique_slug(base_name: str, steam_id_64: str) -> str:
@@ -67,7 +83,7 @@ async def _find_or_create_steam_driver(
 
     if driver is not None:
         # Recognise existing account & refresh permitted Steam public fields without overwriting user edits
-        driver.steam_verified_at = driver.steam_verified_at or now
+        driver.steam_verified_at = now
         driver.steam_profile_url = profile_url or driver.steam_profile_url
         if display_name:
             driver.steam_display_name = display_name
@@ -243,11 +259,11 @@ async def get_steam_openid_url():
 
 
 @router.get("/steam/login")
-async def steam_openid_login():
+async def steam_openid_login(event: UUID | None = None):
     """Starts official Steam OpenID 2.0 browser redirect with signed CSRF state cookie."""
     settings = get_settings()
-    nonce, signed_state = create_signed_state_token("steam_openid", ttl_seconds=600)
-    return_to = f"{settings.steam_openid_return_url}?{urlencode({'state': nonce})}"
+    nonce, signed_state = create_signed_state_token(_steam_state_purpose(event), ttl_seconds=600)
+    return_to = _steam_callback_url(settings.steam_openid_return_url, nonce, event)
     redirect_url = build_steam_openid_redirect_url(
         return_to=return_to,
         realm=settings.steam_openid_realm,
@@ -268,6 +284,7 @@ async def steam_openid_login():
 @router.get("/steam/callback")
 async def steam_openid_callback(
     request: Request,
+    event: UUID | None = None,
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -282,17 +299,32 @@ async def steam_openid_callback(
     state_cookie = request.cookies.get(STEAM_STATE_COOKIE_NAME)
 
     def _error_redirect(auth_status: str, reason: str) -> RedirectResponse:
+        params = {"auth_status": auth_status, "reason": reason}
+        if event is not None:
+            params.update({"tab": "events", "event": str(event)})
         resp = RedirectResponse(
-            url=f"{frontend_base}/drivers?{urlencode({'auth_status': auth_status, 'reason': reason})}#steam-login",
+            url=(
+                f"{frontend_base}/drivers/portal?{urlencode(params)}"
+                if event is not None
+                else f"{frontend_base}/drivers?{urlencode(params)}#steam-login"
+            ),
             status_code=status.HTTP_302_FOUND,
         )
         resp.delete_cookie(STEAM_STATE_COOKIE_NAME, path="/")
         return resp
 
-    if not verify_signed_state_token(state_cookie, state_param, "steam_openid"):
+    if not state_param or not verify_signed_state_token(state_cookie, state_param, _steam_state_purpose(event)):
         return _error_redirect("error", "invalid_state")
 
     # 2. Verify cryptographic Steam OpenID 2.0 signature server-to-server
+    if request.query_params.get("openid.mode") == "id_res":
+        expected_return_to = _steam_callback_url(settings.steam_openid_return_url, state_param, event)
+        signed_fields = set(request.query_params.get("openid.signed", "").split(","))
+        if (
+            request.query_params.get("openid.return_to") != expected_return_to
+            or not {"return_to", "claimed_id"}.issubset(signed_fields)
+        ):
+            return _error_redirect("error", "invalid_return_to")
     try:
         steam_id_64 = await verify_steam_openid_callback(request.query_params)
     except SteamAuthError as exc:
@@ -322,11 +354,15 @@ async def steam_openid_callback(
 
     # 5. Issue HttpOnly session cookie & route to Onboarding (new/incomplete) or Driver Portal
     token = create_access_token(subject=user.id, role=user.role)
-    target_path = (
-        "/drivers/onboarding?welcome=1"
-        if (is_new or driver.onboarding_status != "completed")
-        else "/drivers/portal"
-    )
+    needs_onboarding = is_new or driver.onboarding_status != "completed"
+    target_path = "/drivers/onboarding" if needs_onboarding else "/drivers/portal"
+    params = {"welcome": "1"} if needs_onboarding else {}
+    if event is not None:
+        if not needs_onboarding:
+            params["tab"] = "events"
+        params["event"] = str(event)
+    if params:
+        target_path += f"?{urlencode(params)}"
     response = RedirectResponse(
         url=f"{frontend_base}{target_path}",
         status_code=status.HTTP_302_FOUND,
@@ -359,6 +395,10 @@ async def get_current_session(
         }
 
     driver = ctx.driver
+    discord_membership = (
+        get_discord_membership_verification(driver, get_settings().discord_membership_verification_ttl_hours)
+        if driver is not None else None
+    )
 
     return {
         "authenticated": True,
@@ -380,14 +420,12 @@ async def get_current_session(
                 "onboarding_status": driver.onboarding_status,
                 "onboarding_step": driver.onboarding_step,
                 "approval_status": driver.approval_status,
-                "steam_verified": driver.steam_verified_at is not None,
+                "steam_verified": is_steam_identity_verified(driver),
                 "steam_import_source": driver.steam_import_source,
-                "discord_linked": driver.discord_linked_at is not None,
+                "discord_linked": bool(discord_membership and discord_membership.status != "not_connected"),
                 "discord_username": driver.discord_username,
-                "discord_server_member_verified": (
-                    driver.discord_server_member_verified
-                    if ctx.is_staff
-                    else (ctx.state == "verified_member")
+                "discord_server_member_verified": bool(
+                    discord_membership and discord_membership.status == "verified"
                 ),
                 "is_public": driver.is_public,
                 "is_sim_shepherd": driver.is_sim_shepherd,

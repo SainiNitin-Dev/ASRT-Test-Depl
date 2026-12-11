@@ -32,9 +32,6 @@ export default function EmailVerifyPage() {
         setStatus("verified");
         setMessage(d.message);
         setUnsubToken(d.unsubscribe_token || null);
-        if (typeof window !== "undefined") {
-          localStorage.setItem("asrt_email_verified_v1", "1");
-        }
       })
       .catch((err) => {
         setStatus("error");

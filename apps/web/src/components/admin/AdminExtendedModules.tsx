@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 
 import { DiscordIntegrationPanel } from "@/components/admin/DiscordIntegrationPanel";
+import { RacingEventsManager } from "@/components/admin/RacingEventsManager";
 import { adminApi } from "@/lib/admin-api";
 import { resolveApiMediaUrl } from "@/lib/driver-api";
 
@@ -40,12 +41,8 @@ export function AdminExtendedModules({
   const [dirSortOrder, setDirSortOrder] = useState("0");
   const [dirUploadingId, setDirUploadingId] = useState<string | null>(null);
 
-  // Racing & News state
-  const [events, setEvents] = useState<Record<string, unknown>[]>([]);
+  // Newsroom state
   const [newsList, setNewsList] = useState<Record<string, unknown>[]>([]);
-  const [evtTitle, setEvtTitle] = useState("");
-  const [evtSim, setEvtSim] = useState("acc");
-  const [evtTrack, setEvtTrack] = useState("");
   const [newsTitle, setNewsTitle] = useState("");
   const [newsCategory, setNewsCategory] = useState("ASRT Announcements");
   const [newsBody, setNewsBody] = useState("");
@@ -119,9 +116,7 @@ export function AdminExtendedModules({
       if (section === "directories") {
         setDirItems(await adminApi.listDirectory(dirKind));
       } else if (section === "racing_news") {
-        const [ev, nw] = await Promise.all([adminApi.listRacingEvents(), adminApi.listNews()]);
-        setEvents(ev);
-        setNewsList(nw);
+        setNewsList(await adminApi.listNews());
       } else if (section === "email") {
         const [snd, subs, camps] = await Promise.all([
           adminApi.listEmailSenders(),
@@ -468,94 +463,7 @@ export function AdminExtendedModules({
   if (section === "racing_news") {
     return (
       <div className="space-y-8">
-        {/* Racing Events */}
-        <div className="space-y-4">
-          <h2 className="font-display text-2xl font-bold uppercase text-white">
-            Racing Events &amp; Championships ({events.length})
-          </h2>
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              try {
-                await adminApi.createRacingEvent({
-                  title: evtTitle.trim(),
-                  simulator: evtSim,
-                  track_name: evtTrack.trim(),
-                  status: "registration_open",
-                  is_featured: true,
-                });
-                setEvtTitle("");
-                setEvtTrack("");
-                await loadSection();
-                onNotify("ok", "Racing event created & opened for registration.");
-              } catch (err) {
-                onNotify("err", err instanceof Error ? err.message : "Failed.");
-              }
-            }}
-            className="grid gap-3 border border-white/10 bg-black/40 p-4 sm:grid-cols-12"
-          >
-            <input
-              type="text"
-              required
-              value={evtTitle}
-              onChange={(e) => setEvtTitle(e.target.value)}
-              placeholder="Event Title (e.g., ASRT Monza 2H GT3)"
-              className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white sm:col-span-5"
-            />
-            <select
-              value={evtSim}
-              onChange={(e) => setEvtSim(e.target.value)}
-              className="border border-white/15 bg-black/70 px-3 py-2 text-xs text-white sm:col-span-2"
-            >
-              <option value="acc">ACC</option>
-              <option value="lmu">LMU</option>
-              <option value="iracing">iRacing</option>
-              <option value="ac">AC</option>
-            </select>
-            <input
-              type="text"
-              value={evtTrack}
-              onChange={(e) => setEvtTrack(e.target.value)}
-              placeholder="Track (e.g., Monza)"
-              className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white sm:col-span-3"
-            />
-            <button
-              type="submit"
-              className="bg-asrt-accent px-3 py-2 font-mono text-xs font-semibold uppercase text-white sm:col-span-2"
-            >
-              Create Event
-            </button>
-          </form>
-
-          <div className="space-y-2 text-xs">
-            {events.map((ev) => (
-              <div
-                key={String(ev.id)}
-                className="flex flex-wrap items-center justify-between gap-2 border border-white/10 bg-black/40 p-3"
-              >
-                <span className="font-semibold text-white">
-                  {String(ev.title)} ({String(ev.simulator).toUpperCase()}) · {String(ev.status)}
-                </span>
-                <div className="flex gap-2">
-                  {["registration_open", "completed", "draft"].map((st) => (
-                    <button
-                      key={st}
-                      type="button"
-                      onClick={async () => {
-                        await adminApi.updateRacingEvent(String(ev.id), { status: st });
-                        await loadSection();
-                        onNotify("ok", `Event moved to '${st}'.`);
-                      }}
-                      className="border border-white/15 px-2 py-1 font-mono text-[10px] uppercase text-asrt-muted hover:text-white"
-                    >
-                      {st.replace("_", " ")}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+        <RacingEventsManager onNotify={onNotify} />
 
         {/* Newsroom */}
         <div className="space-y-4 border-t border-white/10 pt-6">

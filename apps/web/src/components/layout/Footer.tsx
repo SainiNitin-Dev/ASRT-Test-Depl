@@ -95,8 +95,8 @@ export function Footer({ brand }: FooterProps) {
               </li>
               {brand.pit_shop_public_enabled !== false && (
                 <li>
-                  <Link href="/pit-shop" className="text-asrt-goldLight hover:text-white">
-                    ASRT.co PIT SHOP
+                  <Link href="/pit-shop" className="transition-colors hover:text-white">
+                    Pit Shop
                   </Link>
                 </li>
               )}

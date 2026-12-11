@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from pathlib import Path
 import re
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
 from fastapi.responses import FileResponse
@@ -9,6 +10,12 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.access_policy import (
+    evaluate_access_context,
+    get_discord_membership_verification,
+    is_steam_identity_verified,
+    provider_time_utc,
+)
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import clear_session_cookie, get_current_user
@@ -21,7 +28,7 @@ from app.models.drivers import (
     DriverSimulatorProfile,
     TeamMembershipRequest,
 )
-from app.models.racing import EventEntry, RaceResult, RacingEvent
+from app.models.racing import EventEntry, RaceResult, RacingEvent, racing_time_utc
 from app.models.users import User
 from app.services.sim_sync import (
     STEAM_SIMULATOR_APPIDS,
@@ -127,6 +134,7 @@ async def _get_driver_for_user(user: User, db: AsyncSession) -> DriverProfile:
 
 @router.get("/dashboard")
 async def get_driver_dashboard(
+    event: UUID | None = None,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -135,6 +143,7 @@ async def get_driver_dashboard(
     settings = get_settings()
 
     # Registered event entries + discoverable upcoming events
+    now = datetime.now(timezone.utc)
     entries_res = await db.execute(
         select(EventEntry, RacingEvent)
         .join(RacingEvent, EventEntry.event_id == RacingEvent.id)
@@ -150,8 +159,8 @@ async def get_driver_dashboard(
             "simulator": evt.simulator,
             "track_name": evt.track_name,
             "car_class": evt.car_class,
-            "event_status": evt.status,
-            "starts_at": evt.starts_at.isoformat() if evt.starts_at else None,
+            "event_status": evt.effective_status_at(now),
+            "starts_at": racing_time_utc(evt.starts_at),
             "car_number": entry.car_number,
             "car_model": entry.car_model,
             "team_name": entry.team_name,
@@ -162,14 +171,19 @@ async def get_driver_dashboard(
 
     upcoming_res = await db.execute(
         select(RacingEvent)
-        .where(RacingEvent.status.in_(["upcoming", "registration_open", "live"]))
+        .where(RacingEvent.active_at(now))
         .order_by(RacingEvent.starts_at.asc())
         .limit(20)
     )
     upcoming_events = [
-        RacingEventCardOut.model_validate(e).model_dump(mode="json")
+        RacingEventCardOut.from_event(e, now).model_dump(mode="json")
         for e in upcoming_res.scalars().all()
     ]
+    selected_event = None
+    if event is not None:
+        selected_event = await db.scalar(
+            select(RacingEvent).where(RacingEvent.id == str(event), RacingEvent.status != "draft")
+        )
 
     # Verified race results history
     results_res = await db.execute(
@@ -195,7 +209,19 @@ async def get_driver_dashboard(
         for r, evt in results_res.all()
     ]
 
-    notifications = sorted(driver.notifications, key=lambda n: n.created_at, reverse=True)
+    account_status_at = datetime.now(timezone.utc)
+    steam_verified = is_steam_identity_verified(driver)
+    discord_membership = get_discord_membership_verification(
+        driver, settings.discord_membership_verification_ttl_hours, now=account_status_at
+    )
+    social_access = evaluate_access_context(
+        user, driver, allow_staff_preview=False, now=account_status_at
+    ).state == "verified_member"
+    notifications = sorted(
+        (n for n in driver.notifications if social_access or n.category != "social"),
+        key=lambda n: n.created_at,
+        reverse=True,
+    )
     team_requests = sorted(driver.team_requests, key=lambda r: r.created_at, reverse=True)
 
     sync_jobs_rows = (
@@ -234,7 +260,12 @@ async def get_driver_dashboard(
         ],
         "registrations": registrations,
         "upcoming_events": upcoming_events,
+        "selected_event": (
+            RacingEventCardOut.from_event(selected_event, now).model_dump(mode="json")
+            if selected_event else None
+        ),
         "race_history": race_history,
+        "social_access": social_access,
         "notifications": [
             DriverNotificationOut.model_validate(n).model_dump(mode="json")
             for n in notifications[:30]
@@ -242,21 +273,32 @@ async def get_driver_dashboard(
         "unread_notifications_count": sum(1 for n in notifications if not n.is_read),
         "connected_accounts": {
             "steam": {
-                "connected": bool(driver.steam_id_64),
-                "verified_ownership": driver.steam_verified_at is not None,
+                "connected": bool((driver.steam_id_64 or "").strip()),
+                "verified_ownership": steam_verified,
+                "verified_at": provider_time_utc(driver.steam_verified_at) if steam_verified else None,
                 "steam_id_64": driver.steam_id_64,
                 "steam_profile_url": driver.steam_profile_url,
                 "steam_display_name": driver.steam_display_name,
                 "import_source": driver.steam_import_source,
-                "steam_web_api_configured": bool(settings.steam_web_api_key),
+                "steam_web_api_configured": bool(settings.steam_web_api_key.strip()),
             },
             "discord": {
-                "connected": bool(driver.discord_user_id),
+                "connected": discord_membership.status != "not_connected",
                 "discord_user_id": driver.discord_user_id,
                 "discord_username": driver.discord_username,
-                "discord_server_member_verified": driver.discord_server_member_verified,
+                "linked_at": (
+                    provider_time_utc(driver.discord_linked_at)
+                    if discord_membership.status != "not_connected" else None
+                ),
+                "discord_server_member_verified": discord_membership.status == "verified",
+                "membership_status": discord_membership.status,
+                "verified_at": discord_membership.verified_at,
+                "verification_expires_at": discord_membership.expires_at,
                 "oauth_configured": bool(
-                    settings.discord_client_id and settings.discord_client_secret
+                    settings.discord_client_id.strip() and settings.discord_client_secret.strip()
+                ),
+                "membership_check_configured": bool(
+                    settings.discord_bot_token.strip() and settings.discord_guild_id.strip()
                 ),
             },
         },
@@ -839,9 +881,9 @@ async def register_for_event(
 ):
     driver = await _get_driver_for_user(user, db)
     evt = (
-        await db.execute(select(RacingEvent).where(RacingEvent.id == event_id))
+        await db.execute(select(RacingEvent).where(RacingEvent.id == event_id).with_for_update())
     ).scalar_one_or_none()
-    if evt is None or evt.status != "registration_open":
+    if evt is None or evt.effective_status_at(datetime.now(timezone.utc)) != "registration_open":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Event is not currently open for registration.",
@@ -859,7 +901,11 @@ async def register_for_event(
     if existing is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="You are already registered for this event.",
+            detail=(
+                "You are already on the waitlist for this event."
+                if existing.status == "waitlist"
+                else "You are already registered for this event."
+            ),
         )
 
     entry_status = "registered"
@@ -889,8 +935,12 @@ async def register_for_event(
             driver_id=driver.id,
             category="racing",
             title=f"Event Registration: {evt.title}",
-            message=f"Your registration status for {evt.title} is '{entry_status}'.",
-            link_href="/drivers/portal#events",
+            message=(
+                f"You've joined the waitlist for {evt.title}."
+                if entry_status == "waitlist"
+                else f"You're registered for {evt.title}."
+            ),
+            link_href=f"/drivers/portal?tab=events&event={evt.id}",
         )
     )
     await db.commit()
@@ -938,6 +988,10 @@ async def mark_notification_read(
     ).scalar_one_or_none()
     if notif is None:
         raise HTTPException(status_code=404, detail="Notification not found.")
+    if notif.category == "social":
+        access = evaluate_access_context(user, driver, allow_staff_preview=False)
+        if access.state != "verified_member":
+            raise HTTPException(status_code=404, detail="Notification not found.")
     notif.is_read = True
     notif.read_at = datetime.now(timezone.utc)
     await db.commit()
@@ -951,8 +1005,9 @@ async def mark_all_notifications_read(
 ):
     driver = await _get_driver_for_user(user, db)
     now = datetime.now(timezone.utc)
+    social_access = evaluate_access_context(user, driver, allow_staff_preview=False).state == "verified_member"
     for n in driver.notifications:
-        if not n.is_read:
+        if not n.is_read and (social_access or n.category != "social"):
             n.is_read = True
             n.read_at = now
     await db.commit()

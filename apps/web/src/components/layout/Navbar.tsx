@@ -32,6 +32,7 @@ import type { BrandSettings, NavigationItem } from "@/types/platform";
 interface NavbarProps {
   brand: BrandSettings;
   navigation: NavigationItem[];
+  pitShopFeatured: boolean;
 }
 
 const PARTNERS_GROUP_HREFS = new Set(["/partners", "/collaborators", "/sponsors"]);
@@ -69,7 +70,7 @@ const PREVIEW_OPTIONS: {
  * - Center: Clean typographic links (Home, Drivers, Sim Shepherds, Partners ▾, Racing & Events, News, Pit Shop).
  * - Right: Single restrained Account control, compact Owner Mode Switch (Owner only), and unified Hamburger drawer.
  */
-export function Navbar({ brand, navigation }: NavbarProps) {
+export function Navbar({ brand, navigation, pitShopFeatured }: NavbarProps) {
   const pathname = usePathname();
   const {
     realSession,
@@ -94,6 +95,7 @@ export function Navbar({ brand, navigation }: NavbarProps) {
   const isHomeRoute = pathname === "/";
   const isPitShopRoute = pathname.startsWith("/pit-shop") || pathname.startsWith("/pit-stop");
   const pitShopPublicEnabled = brand.pit_shop_public_enabled !== false;
+  const showPitShopInPrimaryNav = pitShopPublicEnabled && pitShopFeatured;
 
   const isSignedInAccount =
     effectiveAccessState !== "guest" &&
@@ -205,7 +207,7 @@ export function Navbar({ brand, navigation }: NavbarProps) {
             : "bg-gradient-to-b from-[#07080A]/85 via-[#07080A]/45 to-transparent"
         }`}
       >
-        <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-4 px-5 sm:px-8">
+        <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-3 px-5 sm:gap-4 sm:px-8">
           {/* Left: Official ASRT Logo */}
           <Link
             href="/"
@@ -219,7 +221,7 @@ export function Navbar({ brand, navigation }: NavbarProps) {
           </Link>
 
           {/* Center: Clean, Unboxed Primary Navigation */}
-          <nav aria-label="Main navigation" className="hidden items-center gap-6 xl:gap-7 lg:flex">
+          <nav aria-label="Main navigation" className="hidden items-center gap-4 lg:flex xl:gap-7">
             {primaryLinks.slice(0, 3).map((item) => {
               const active =
                 item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
@@ -319,7 +321,7 @@ export function Navbar({ brand, navigation }: NavbarProps) {
               );
             })}
 
-            {pitShopPublicEnabled && (
+            {showPitShopInPrimaryNav && (
               <Link
                 href="/pit-shop"
                 aria-current={isPitShopRoute ? "page" : undefined}
@@ -339,8 +341,8 @@ export function Navbar({ brand, navigation }: NavbarProps) {
           </nav>
 
           {/* Right: Clean, Restrained Controls */}
-          <div className="flex items-center gap-4">
-            <div className="hidden md:flex">
+          <div className="flex items-center gap-2 sm:gap-4">
+            <div className={isSignedInAccount ? "hidden md:flex" : "flex"}>
               {isSignedInAccount ? (
                 <Link
                   href="/drivers/portal"
@@ -353,7 +355,8 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                 <button
                   type="button"
                   onClick={openAccountModal}
-                  className="inline-flex items-center gap-2 text-[12px] font-medium uppercase tracking-[0.14em] text-white/80 transition-colors hover:text-white"
+                  aria-haspopup="dialog"
+                  className="inline-flex items-center gap-2 py-2.5 text-[12px] font-medium uppercase tracking-[0.14em] text-white/80 transition-colors hover:text-white"
                 >
                   <SteamLogo className="h-3.5 w-3.5 text-asrt-goldLight" />
                   <span>Account</span>
@@ -542,6 +545,17 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                         </Link>
                       );
                     })}
+                    {showPitShopInPrimaryNav && (
+                      <Link
+                        href="/pit-shop"
+                        aria-current={isPitShopRoute ? "page" : undefined}
+                        onClick={() => setDrawerOpen(false)}
+                        className="flex items-center justify-between py-2.5 text-sm font-medium uppercase tracking-[0.12em] text-asrt-goldLight hover:text-white"
+                      >
+                        <span>Pit Shop</span>
+                        <ChevronRight className="h-4 w-4 opacity-40" />
+                      </Link>
+                    )}
                   </nav>
                 </div>
 
@@ -581,14 +595,14 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                       <ChevronRight className="h-3.5 w-3.5 opacity-40" />
                     </Link>
 
-                    {pitShopPublicEnabled && (
+                    {pitShopPublicEnabled && !showPitShopInPrimaryNav && (
                       <Link
                         href="/pit-shop"
                         aria-current={isPitShopRoute ? "page" : undefined}
                         onClick={() => setDrawerOpen(false)}
-                        className="mt-3 flex items-center justify-between border-t border-white/[0.06] pt-3 text-xs font-semibold uppercase tracking-[0.16em] text-asrt-goldLight hover:text-white"
+                        className="flex items-center justify-between py-2 text-xs font-medium uppercase tracking-[0.14em] text-white/65 transition-colors hover:text-white"
                       >
-                        <span>ASRT.co PIT SHOP · India</span>
+                        <span>Pit Shop</span>
                         <ChevronRight className="h-3.5 w-3.5" />
                       </Link>
                     )}
@@ -623,7 +637,7 @@ export function Navbar({ brand, navigation }: NavbarProps) {
                       >
                         <span className="inline-flex items-center gap-2.5">
                           <SteamLogo className="h-4 w-4" />
-                          <span>Sign In with Steam</span>
+                          <span>Account sign-in</span>
                         </span>
                         <ChevronRight className="h-4 w-4" />
                       </button>

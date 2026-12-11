@@ -139,6 +139,65 @@ async def test_security_headers_and_oversized_body_rejection():
             headers={"Content-Type": "application/json"},
         )
         assert oversized.status_code == 413
+        assert oversized.headers["x-content-type-options"] == "nosniff"
+
+        async def streamed_body():
+            yield b"A" * 700_000
+            yield b"B" * 400_000
+
+        streamed = await client.post(
+            "/api/v1/public/enquiries",
+            content=streamed_body(),
+            headers={"Content-Type": "application/json", "Origin": "http://127.0.0.1:3000"},
+        )
+        assert "content-length" not in streamed.request.headers
+        assert streamed.status_code == 413
+        assert streamed.headers["access-control-allow-origin"] == "http://127.0.0.1:3000"
+
+
+@pytest.mark.asyncio
+async def test_subscriptions_require_inbox_confirmation_to_change_consent():
+    subscribe_url = "/api/v1/public/email/subscribe"
+    verify_url = "/api/v1/public/email/verify"
+    payload = {
+        "email": "preferences-check@example.com",
+        "explicit_consent": True,
+        "subscribed_pit_shop": True,
+        "subscribed_community_events": False,
+    }
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        pending = await client.post(subscribe_url, json=payload)
+        assert pending.status_code == 201
+        verify_token = pending.json()["dev_verification_token"]
+        verified = await client.post(verify_url, json={"token": verify_token})
+        assert verified.status_code == 200
+        preferences_token = verified.json()["unsubscribe_token"]
+        preferences_url = f"/api/v1/public/email/preferences/{preferences_token}"
+        assert (await client.post(verify_url, json={"token": verify_token})).status_code == 404
+
+        updated_choices = {**payload, "subscribed_pit_shop": False, "subscribed_community_events": True}
+        repeat = await client.post(subscribe_url, json=updated_choices)
+        assert repeat.status_code == 201
+        assert "dev_verification_token" not in repeat.json()
+        preferences = (await client.get(preferences_url)).json()
+        assert preferences["subscribed_pit_shop"] is True
+        assert preferences["subscribed_community_events"] is False
+
+        await client.post(f"/api/v1/public/email/unsubscribe/{preferences_token}")
+        legacy = await client.post(
+            "/api/v1/public/newsletter/subscribe",
+            json={"email": payload["email"], "explicit_consent": True},
+        )
+        assert legacy.status_code == 201
+        preferences = (await client.get(preferences_url)).json()
+        assert preferences["is_unsubscribed"] is True
+        assert preferences["is_verified"] is False
+        assert legacy.json()["dev_verification_token"] != verify_token
+        confirmed = await client.post(verify_url, json={"token": legacy.json()["dev_verification_token"]})
+        assert confirmed.status_code == 200
+        assert confirmed.json()["subscribed_community_events"] is True
+        assert (await client.get(preferences_url)).json()["is_unsubscribed"] is False
 
 
 @pytest.mark.asyncio

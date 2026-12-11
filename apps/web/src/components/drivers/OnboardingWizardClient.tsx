@@ -1,7 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import React, { useEffect, useState } from "react";
 import {
   ArrowLeft,
@@ -19,6 +18,9 @@ import { AsrtBrandMark } from "@/components/ui/AsrtBrandMark";
 import { InstagramLogo, YouTubeLogo } from "@/components/ui/BrandLogos";
 import {
   driverApi,
+  getDriverPortalEventUrl,
+  getSteamLoginStartUrl,
+  parseRaceEventId,
   resolveApiMediaUrl,
   type AchievementEntry,
   type DriverDashboardPayload,
@@ -42,6 +44,8 @@ const RACING_CLASSES = ["GT3", "GT4", "LMGT3", "Hypercar", "LMP2", "Formula", "T
 
 export function OnboardingWizardClient() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const selectedRaceId = parseRaceEventId(searchParams.get("event"));
   const [loading, setLoading] = useState(true);
   const [authRequired, setAuthRequired] = useState(false);
   const [data, setData] = useState<DriverDashboardPayload | null>(null);
@@ -98,7 +102,7 @@ export function OnboardingWizardClient() {
 
   useEffect(() => {
     driverApi
-      .getDashboard()
+      .getDashboard(selectedRaceId)
       .then((dash) => {
         setData(dash);
         const p = dash.profile;
@@ -142,7 +146,7 @@ export function OnboardingWizardClient() {
       })
       .catch(() => setAuthRequired(true))
       .finally(() => setLoading(false));
-  }, []);
+  }, [selectedRaceId]);
 
   function buildPayload(nextStep: number, complete: boolean) {
     const activeSims = Object.entries(selectedSims)
@@ -182,7 +186,7 @@ export function OnboardingWizardClient() {
     try {
       await driverApi.saveOnboarding(buildPayload(nextStep, complete));
       if (complete || exitToPortal) {
-        router.push("/drivers/portal");
+        router.push(getDriverPortalEventUrl(selectedRaceId));
         return;
       }
       setStep(nextStep);
@@ -264,15 +268,15 @@ export function OnboardingWizardClient() {
             Sign In Required
           </h1>
           <p className="mt-3 text-sm text-asrt-muted">
-            Sign in with Steam on the Drivers page to start or resume your ASRT driver onboarding.
+            Sign in with Steam to start or resume your ASRT driver onboarding.
           </p>
-          <Link
-            href="/drivers#steam-login"
+          <a
+            href={getSteamLoginStartUrl(selectedRaceId)}
             className="asrt-panel-chamfer mt-6 inline-flex items-center gap-2 bg-asrt-accent px-6 py-3 font-mono text-xs font-semibold uppercase tracking-wider text-white"
           >
             <span>Go to Steam Sign-In</span>
             <ArrowRight className="h-4 w-4" />
-          </Link>
+          </a>
         </div>
       </section>
     );
@@ -289,6 +293,9 @@ export function OnboardingWizardClient() {
             <h1 className="mt-1 font-display text-4xl font-extrabold uppercase text-white sm:text-5xl">
               Build Your Driver Profile
             </h1>
+            {data.selected_event && (
+              <p className="mt-2 text-sm text-asrt-muted">After setup, you’ll return to {data.selected_event.title}.</p>
+            )}
           </div>
           <button
             type="button"
@@ -297,7 +304,7 @@ export function OnboardingWizardClient() {
             className="inline-flex items-center gap-2 border border-white/15 bg-asrt-surface px-4 py-2.5 font-mono text-xs uppercase tracking-wider text-white hover:border-white/35"
           >
             <Save className="h-3.5 w-3.5 text-asrt-accent" />
-            <span>Save &amp; Finish Later</span>
+            <span>{selectedRaceId ? "Save & Continue to Race" : "Save & Finish Later"}</span>
           </button>
         </div>
 

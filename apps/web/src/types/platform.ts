@@ -177,6 +177,7 @@ export interface VerifiedPlatformStats {
   published_sponsors: number;
   published_news: number;
   published_pit_stop_deals: number;
+  pit_shop_has_current_offers?: boolean;
 }
 
 export interface HomePagePayload {

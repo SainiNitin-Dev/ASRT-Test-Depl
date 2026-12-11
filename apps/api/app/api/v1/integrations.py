@@ -18,7 +18,7 @@ from app.core.security import (
     require_roles,
 )
 from app.models.integrations import WebhookEndpoint
-from app.models.racing import RacingEvent
+from app.models.racing import RacingEvent, racing_time_utc
 from app.models.users import AdminAuditLog, ApiServiceToken, User
 from app.schemas.auth import ServiceTokenCreateRequest, ServiceTokenCreateResponse
 
@@ -218,9 +218,10 @@ async def arc_upcoming_events(
     db: AsyncSession = Depends(get_db),
 ):
     """Scoped upcoming events feed for future ARC Discord Bot event announcements & reminders."""
+    now = datetime.now(timezone.utc)
     res = await db.execute(
         select(RacingEvent)
-        .where(RacingEvent.status.in_(["upcoming", "registration_open", "live"]))
+        .where(RacingEvent.active_at(now))
         .order_by(RacingEvent.starts_at.asc())
         .limit(20)
     )
@@ -233,8 +234,8 @@ async def arc_upcoming_events(
                 "slug": e.slug,
                 "title": e.title,
                 "simulator": e.simulator,
-                "status": e.status,
-                "starts_at": e.starts_at.isoformat() if e.starts_at else None,
+                "status": e.effective_status_at(now),
+                "starts_at": racing_time_utc(e.starts_at),
             }
             for e in events
         ],

@@ -8,7 +8,8 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
-RUN pip wheel --no-cache-dir --wheel-dir /wheels -r requirements.txt
+RUN python -m pip install --no-cache-dir pip==26.3 \
+ && python -m pip wheel --no-cache-dir --wheel-dir /wheels -r requirements.txt pip==26.3
 
 FROM python:3.12-slim AS runner
 
@@ -24,7 +25,7 @@ RUN apt-get update \
  && useradd --system --uid 1001 --gid 1001 --create-home asrt
 
 COPY --from=builder /wheels /wheels
-RUN pip install --no-cache-dir /wheels/* && rm -rf /wheels
+RUN pip install --no-index --no-cache-dir /wheels/* && rm -rf /wheels
 
 COPY --chown=asrt:asrt . .
 RUN mkdir -p /app/storage/uploads && chown -R asrt:asrt /app/storage

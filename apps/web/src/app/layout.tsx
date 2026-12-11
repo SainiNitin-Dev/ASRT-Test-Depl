@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { Barlow_Condensed, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import React from "react";
 
-import { EmailSubscribePopup } from "@/components/layout/EmailSubscribePopup";
 import { Footer } from "@/components/layout/Footer";
 import { MotionConfigWrapper } from "@/components/layout/MotionConfigWrapper";
 import { Navbar } from "@/components/layout/Navbar";
@@ -74,12 +73,15 @@ export default async function RootLayout({
             >
               Skip to content
             </a>
-            <Navbar brand={b} navigation={data.navigation} />
+            <Navbar
+              brand={b}
+              navigation={data.navigation}
+              pitShopFeatured={data.verified_stats.pit_shop_has_current_offers === true}
+            />
             <main id="main-content">
               <PageTransitionWrapper>{children}</PageTransitionWrapper>
             </main>
             <Footer brand={b} />
-            <EmailSubscribePopup />
           </PlatformSessionProvider>
         </MotionConfigWrapper>
       </body>

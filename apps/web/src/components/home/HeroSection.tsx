@@ -3,23 +3,20 @@
 import Link from "next/link";
 import React, { useEffect, useRef, useState } from "react";
 import { motion, useScroll, useTransform } from "framer-motion";
-import { ArrowRight, ArrowUpRight, UserCheck } from "lucide-react";
+import { ArrowRight, ArrowUpRight } from "lucide-react";
 
-import { usePlatformSession } from "@/components/layout/OwnerPreviewContext";
-import { DiscordLogo, SteamLogo } from "@/components/ui/BrandLogos";
+import { DiscordLogo } from "@/components/ui/BrandLogos";
 import {
   fetchDiscordCommunityStats,
   resolveMediaUrl,
   type DiscordCommunityStats,
 } from "@/lib/api";
 import { MOTORSPORT_EASE } from "@/lib/motion";
-import type { BrandSettings, PageSection, VerifiedPlatformStats } from "@/types/platform";
+import type { BrandSettings, PageSection } from "@/types/platform";
 
 interface HeroSectionProps {
   section: PageSection;
   brand: BrandSettings;
-  verifiedStats: VerifiedPlatformStats;
-  apiConnected: boolean;
 }
 
 interface PublishedBannerConfig {
@@ -42,7 +39,6 @@ const DEFAULT_HERO_PHOTO = "/images/asrt-hero-gt3.jpg";
  *   from the official Discord API — ZERO invented numbers or fake zero counters.
  */
 export function HeroSection({ section, brand }: HeroSectionProps) {
-  const { effectiveAccessState, openAccountModal } = usePlatformSession();
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const [discordStats, setDiscordStats] = useState<DiscordCommunityStats | null>(null);
   const heroRef = useRef<HTMLElement | null>(null);
@@ -120,7 +116,7 @@ export function HeroSection({ section, brand }: HeroSectionProps) {
       ? (c.subheadline || "").trim()
       : "Engineered for the grid. Built for the racers.";
 
-  const isSignedIn = effectiveAccessState !== "guest";
+  const exploreLabel = c.primary_cta?.label?.trim();
   const discordInviteUrl = brand.discord_invite_url?.trim() || "";
   const hasDiscordInvite =
     /^https:\/\/(discord\.gg|discord\.com\/invite|discordapp\.com\/invite)\//i.test(
@@ -217,40 +213,20 @@ export function HeroSection({ section, brand }: HeroSectionProps) {
             transition={{ duration: 0.55, delay: 0.2, ease: MOTORSPORT_EASE }}
             className="mt-9 flex flex-wrap items-center gap-4"
           >
-            <a
-              href="#explore-asrt"
+            <Link
+              href="/racing"
               className="group inline-flex items-center gap-3 bg-asrt-accent px-7 py-4 text-xs font-semibold uppercase tracking-[0.16em] text-white transition-all hover:bg-asrt-accentHover active:scale-[0.985]"
             >
-              <span>{c.primary_cta?.label || "Explore ASRT"}</span>
+              <span>Find a race</span>
               <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-            </a>
-
-            <Link
-              href="/sim-shepherds"
-              className="group inline-flex items-center gap-2.5 border border-white/25 bg-black/40 px-6 py-4 text-xs font-semibold uppercase tracking-[0.14em] text-white backdrop-blur-md transition-all hover:border-asrt-gold hover:bg-black/65 active:scale-[0.985]"
-            >
-              <span>Know More About Sim Shepherds</span>
-              <ArrowUpRight className="h-4 w-4 text-asrt-goldLight transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
             </Link>
 
-            {isSignedIn ? (
-              <Link
-                href="/drivers/portal"
-                className="inline-flex items-center gap-2 px-2 py-3 text-xs font-medium uppercase tracking-[0.14em] text-emerald-300 transition-colors hover:text-white"
-              >
-                <UserCheck className="h-4 w-4" />
-                <span>Open Driver Portal</span>
-              </Link>
-            ) : (
-              <button
-                type="button"
-                onClick={openAccountModal}
-                className="inline-flex items-center gap-2 px-2 py-3 text-xs font-medium uppercase tracking-[0.14em] text-white/75 transition-colors hover:text-asrt-goldLight"
-              >
-                <SteamLogo className="h-4 w-4 text-asrt-goldLight" />
-                <span>Account Sign In</span>
-              </button>
-            )}
+            <a
+              href="#explore-asrt"
+              className="inline-flex items-center border border-white/25 bg-black/40 px-6 py-4 text-xs font-semibold uppercase tracking-[0.14em] text-white transition-colors hover:border-asrt-gold hover:bg-black/65"
+            >
+              {exploreLabel && exploreLabel.toLowerCase() !== "find a race" ? exploreLabel : "Explore ASRT"}
+            </a>
           </motion.div>
         </div>
       </div>

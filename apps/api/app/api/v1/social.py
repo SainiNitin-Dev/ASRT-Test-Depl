@@ -7,9 +7,11 @@ Website-Native ASRT Social System API:
 - Truthful Discord notification opt-in preferences
 """
 
+import asyncio
 from collections import defaultdict, deque
 from datetime import datetime, timezone
 import html
+import logging
 import time
 from typing import Any
 
@@ -20,13 +22,17 @@ from fastapi import (
     Query,
     WebSocket,
     WebSocketDisconnect,
+    WebSocketException,
     status,
 )
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, or_, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.access_policy import evaluate_access_context, require_verified_member_access
+from app.core.config import get_settings
 from app.core.database import AsyncSessionLocal, get_db
 from app.core.security import SESSION_COOKIE_NAME, decode_access_token, get_current_user
 from app.models.drivers import DriverNotification, DriverProfile
@@ -41,6 +47,8 @@ from app.models.social import (
 from app.models.users import User
 
 router = APIRouter(prefix="/social", tags=["ASRT Social & Private Messaging"])
+logger = logging.getLogger(__name__)
+SOCIAL_ACCESS_RECHECK_SECONDS = 5.0
 
 
 # ---------------------------------------------------------------------------
@@ -66,31 +74,89 @@ def _check_driver_rate_limit(driver_id: str, action: str, max_hits: int, window_
 # ---------------------------------------------------------------------------
 # Lightweight in-memory WebSocket connection manager (zero paid infra)
 # ---------------------------------------------------------------------------
+async def _socket_driver_id(websocket: WebSocket) -> str:
+    origin = websocket.headers.get("origin")
+    if origin is not None and origin not in get_settings().cors_origin_list:
+        raise WebSocketException(code=4403)
+    token = websocket.cookies.get(SESSION_COOKIE_NAME) or websocket.query_params.get("token")
+    if not token:
+        raise WebSocketException(code=4401)
+    try:
+        user_id = decode_access_token(token).get("sub")
+    except HTTPException as exc:
+        raise WebSocketException(code=4401) from exc
+    if not user_id:
+        raise WebSocketException(code=4401)
+
+    try:
+        async with asyncio.timeout(3), AsyncSessionLocal() as db:
+            account = (await db.execute(
+                select(User, DriverProfile)
+                .outerjoin(DriverProfile, DriverProfile.user_id == User.id)
+                .where(User.id == user_id)
+            )).one_or_none()
+    except (SQLAlchemyError, TimeoutError) as exc:
+        logger.warning("Could not recheck ASRT social WebSocket access", exc_info=True)
+        raise WebSocketException(code=1011) from exc
+
+    if account is None or not account[0].is_active:
+        raise WebSocketException(code=4401)
+    user, driver = account
+    access = evaluate_access_context(user, driver, allow_staff_preview=False)
+    if driver is None or access.state != "verified_member":
+        raise WebSocketException(code=4403)
+    return driver.id
+
+
+class SocialConnection:
+    def __init__(self, driver_id: str, websocket: WebSocket) -> None:
+        self.driver_id = driver_id
+        self.websocket = websocket
+        self._outbound = asyncio.Lock()
+        self._closed = False
+
+    async def send_if_verified(self, event: dict[str, Any] | str | None = None) -> bool:
+        """Recheck the session and database before any delivery, including idle checks."""
+        async with self._outbound:
+            if self._closed:
+                return False
+            try:
+                if await _socket_driver_id(self.websocket) != self.driver_id:
+                    raise WebSocketException(code=4403)
+            except WebSocketException as exc:
+                self._closed = True
+                await self.websocket.close(code=exc.code)
+                return False
+
+            if isinstance(event, dict):
+                await self.websocket.send_json(event)
+            elif isinstance(event, str):
+                await self.websocket.send_text(event)
+            return True
+
+
 class SocialConnectionManager:
     def __init__(self) -> None:
-        self._connections: dict[str, set[WebSocket]] = defaultdict(set)
+        self._connections: dict[str, set[SocialConnection]] = defaultdict(set)
 
-    async def connect(self, driver_id: str, websocket: WebSocket) -> None:
-        await websocket.accept()
-        self._connections[driver_id].add(websocket)
+    def connect(self, connection: SocialConnection) -> None:
+        self._connections[connection.driver_id].add(connection)
 
-    def disconnect(self, driver_id: str, websocket: WebSocket) -> None:
-        conns = self._connections.get(driver_id)
+    def disconnect(self, connection: SocialConnection) -> None:
+        conns = self._connections.get(connection.driver_id)
         if conns:
-            conns.discard(websocket)
+            conns.discard(connection)
             if not conns:
-                self._connections.pop(driver_id, None)
+                self._connections.pop(connection.driver_id, None)
 
     async def send_to_driver(self, driver_id: str, event: dict[str, Any]) -> None:
-        conns = list(self._connections.get(driver_id, ()))
-        dead: list[WebSocket] = []
-        for ws in conns:
+        for connection in list(self._connections.get(driver_id, ())):
             try:
-                await ws.send_json(event)
-            except Exception:
-                dead.append(ws)
-        for ws in dead:
-            self.disconnect(driver_id, ws)
+                if await connection.send_if_verified(event):
+                    continue
+            except (WebSocketDisconnect, OSError, RuntimeError):
+                pass
+            self.disconnect(connection)
 
 
 ws_manager = SocialConnectionManager()
@@ -121,11 +187,8 @@ async def _get_my_driver(user: User, db: AsyncSession) -> DriverProfile:
     drv = (
         await db.execute(select(DriverProfile).where(DriverProfile.user_id == user.id))
     ).scalar_one_or_none()
-    if drv is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="A driver profile is required to use ASRT Friends & Private Messaging.",
-        )
+    await require_verified_member_access(evaluate_access_context(user, drv, allow_staff_preview=False))
+    assert drv is not None  # Social access requires a verified driver profile.
     return drv
 
 
@@ -894,37 +957,33 @@ async def update_discord_preferences(
 # ---------------------------------------------------------------------------
 @router.websocket("/ws")
 async def social_websocket(websocket: WebSocket):
-    raw_token = websocket.cookies.get(SESSION_COOKIE_NAME) or websocket.query_params.get("token")
-    if not raw_token:
-        await websocket.close(code=4401)
-        return
     try:
-        payload = decode_access_token(raw_token)
-        user_id = payload.get("sub")
-        if not user_id:
-            await websocket.close(code=4401)
+        driver_id = await _socket_driver_id(websocket)
+    except WebSocketException as exc:
+        await websocket.close(code=exc.code)
+        return
+
+    await websocket.accept()
+    connection = SocialConnection(driver_id, websocket)
+    try:
+        if not await connection.send_if_verified({"type": "connected", "driver_id": driver_id}):
             return
-    except HTTPException:
-        await websocket.close(code=4401)
-        return
-
-    async with AsyncSessionLocal() as db:
-        driver = (
-            await db.execute(select(DriverProfile).where(DriverProfile.user_id == user_id))
-        ).scalar_one_or_none()
-    if driver is None:
-        await websocket.close(code=4403)
-        return
-
-    await ws_manager.connect(driver.id, websocket)
-    try:
-        await websocket.send_json({"type": "connected", "driver_id": driver.id})
+        ws_manager.connect(connection)
+        next_check = time.monotonic() + SOCIAL_ACCESS_RECHECK_SECONDS
         while True:
-            # Keep connection alive; clients send pings or simple JSON heartbeats
-            data = await websocket.receive_text()
-            if data == "ping":
-                await websocket.send_text("pong")
-    except WebSocketDisconnect:
-        ws_manager.disconnect(driver.id, websocket)
-    except Exception:
-        ws_manager.disconnect(driver.id, websocket)
+            remaining = next_check - time.monotonic()
+            if remaining <= 0:
+                if not await connection.send_if_verified():
+                    return
+                next_check = time.monotonic() + SOCIAL_ACCESS_RECHECK_SECONDS
+                continue
+            try:
+                data = await asyncio.wait_for(websocket.receive_text(), timeout=remaining)
+            except TimeoutError:
+                continue
+            if data == "ping" and not await connection.send_if_verified("pong"):
+                return
+    except (WebSocketDisconnect, OSError, RuntimeError):
+        pass
+    finally:
+        ws_manager.disconnect(connection)

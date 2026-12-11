@@ -5,20 +5,36 @@ import React, { useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, Calendar, Flag, Trophy } from "lucide-react";
 
 import { PUBLIC_API_BASE } from "@/lib/api";
+import { getDriverPortalEventUrl } from "@/lib/driver-api";
 import type { RacingEventCard } from "@/types/platform";
 
 export function RacingHubClient() {
   const [events, setEvents] = useState<RacingEventCard[]>([]);
   const [simFilter, setSimFilter] = useState("all");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
-    fetch(`${PUBLIC_API_BASE}/public/racing/events`)
-      .then((r) => (r.ok ? r.json() : []))
-      .then((d) => setEvents(Array.isArray(d) ? d : []))
-      .catch(() => setEvents([]))
-      .finally(() => setLoading(false));
-  }, []);
+    const controller = new AbortController();
+    async function loadRaces() {
+      setLoading(true);
+      setLoadError(false);
+      try {
+        const response = await fetch(`${PUBLIC_API_BASE}/public/racing/events`, { signal: controller.signal });
+        if (!response.ok) throw new Error("Race calendar request failed.");
+        const data = await response.json();
+        if (!Array.isArray(data)) throw new Error("Race calendar response was invalid.");
+        setEvents(data);
+      } catch {
+        if (!controller.signal.aborted) setLoadError(true);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+    void loadRaces();
+    return () => controller.abort();
+  }, [loadAttempt]);
 
   const filtered =
     simFilter === "all" ? events : events.filter((e) => e.simulator.toLowerCase() === simFilter);
@@ -65,7 +81,7 @@ export function RacingHubClient() {
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-6">
             <h2 className="font-display text-3xl font-bold uppercase text-white">
-              Published Events ({filtered.length})
+              Published Events{!loading && !loadError && ` (${filtered.length})`}
             </h2>
             <div className="flex flex-wrap gap-1.5">
               {["all", "acc", "lmu", "iracing", "ac"].map((k) => (
@@ -87,6 +103,17 @@ export function RacingHubClient() {
 
           {loading ? (
             <p className="mt-10 font-mono text-xs uppercase text-asrt-muted">Loading events...</p>
+          ) : loadError ? (
+            <div className="asrt-panel mt-10 p-10 text-center">
+              <p role="alert" className="text-sm text-asrt-muted">The race calendar could not load.</p>
+              <button
+                type="button"
+                onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+                className="mt-4 text-sm text-white underline"
+              >
+                Try again
+              </button>
+            </div>
           ) : filtered.length > 0 ? (
             <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {filtered.map((evt) => (
@@ -126,13 +153,13 @@ export function RacingHubClient() {
             <div className="asrt-panel mt-10 p-10 text-center">
               <Flag className="mx-auto h-10 w-10 text-asrt-accent/70" />
               <h3 className="mt-4 font-display text-3xl font-bold uppercase text-white">
-                No Published Racing Events Yet
+                {events.length > 0 ? "No events for this simulator" : "No races on the calendar yet"}
               </h3>
-              <p className="mx-auto mt-3 max-w-xl text-sm text-asrt-muted">
-                ASRT never publishes fake schedules or fabricated race results. Upcoming
-                championships and open-registration rounds appear here as soon as they are published
-                from the Owner Admin Control Centre.
-              </p>
+              {events.length > 0 && (
+                <button type="button" onClick={() => setSimFilter("all")} className="mt-4 text-sm text-white underline">
+                  Show events for all simulators
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -151,6 +178,9 @@ interface EventDetailPayload {
   car_class: string;
   status: string;
   starts_at: string | null;
+  ends_at?: string | null;
+  registration_opens_at?: string | null;
+  registration_closes_at?: string | null;
   max_entries: number | null;
   briefing_markdown: string;
   entries: {
@@ -174,14 +204,29 @@ interface EventDetailPayload {
 export function RacingEventDetailClient({ slug }: { slug: string }) {
   const [evt, setEvt] = useState<EventDetailPayload | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
-    fetch(`${PUBLIC_API_BASE}/public/racing/events/${encodeURIComponent(slug)}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then(setEvt)
-      .catch(() => setEvt(null))
-      .finally(() => setLoading(false));
-  }, [slug]);
+    const controller = new AbortController();
+    async function loadRace() {
+      setLoading(true);
+      setLoadError(false);
+      try {
+        const response = await fetch(`${PUBLIC_API_BASE}/public/racing/events/${encodeURIComponent(slug)}`, {
+          signal: controller.signal,
+        });
+        if (!response.ok && response.status !== 404) throw new Error("Race briefing request failed.");
+        setEvt(response.ok ? await response.json() : null);
+      } catch {
+        if (!controller.signal.aborted) setLoadError(true);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+    void loadRace();
+    return () => controller.abort();
+  }, [slug, loadAttempt]);
 
   if (loading) {
     return (
@@ -190,16 +235,34 @@ export function RacingEventDetailClient({ slug }: { slug: string }) {
       </div>
     );
   }
-  if (!evt) {
+  if (!evt || loadError) {
     return (
       <div className="min-h-screen bg-asrt-bg py-20 text-center">
-        <p className="font-display text-3xl font-bold uppercase text-white">Event Not Found</p>
+        <p className="font-display text-3xl font-bold uppercase text-white">
+          {loadError ? "The race briefing could not load" : "Event not found"}
+        </p>
+        {loadError && (
+          <button
+            type="button"
+            onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+            className="mx-auto mt-4 block text-sm text-white underline"
+          >
+            Try again
+          </button>
+        )}
         <Link href="/racing" className="mt-4 inline-flex items-center gap-2 text-xs text-asrt-accent">
           <ArrowLeft className="h-4 w-4" /> Back to Racing Centre
         </Link>
       </div>
     );
   }
+
+  const scheduleTimes = [
+    { label: "Registration opens", time: evt.registration_opens_at },
+    { label: "Registration closes", time: evt.registration_closes_at },
+    { label: "Race ends", time: evt.ends_at },
+  ].filter(({ time }) => time);
+  const waitlistCount = evt.entries.filter((entry) => entry.status === "waitlist").length;
 
   return (
     <div className="min-h-screen bg-asrt-bg py-12 lg:py-16">
@@ -223,18 +286,31 @@ export function RacingEventDetailClient({ slug }: { slug: string }) {
               </h1>
               <p className="mt-2 text-sm text-asrt-muted">
                 {evt.track_name || "Track TBA"} · {evt.car_class || "Open Class"}
-                {evt.starts_at ? ` · ${new Date(evt.starts_at).toLocaleString()}` : ""}
+                {evt.starts_at ? ` · ${new Date(evt.starts_at).toLocaleString(undefined, { timeZoneName: "short" })}` : ""}
               </p>
             </div>
             {evt.status === "registration_open" && (
               <Link
-                href="/drivers/portal"
+                href={getDriverPortalEventUrl(evt.id)}
                 className="asrt-panel-chamfer bg-asrt-accent px-5 py-3 font-mono text-xs font-semibold uppercase text-white"
               >
-                Register in Driver Portal
+                Register for this race
               </Link>
             )}
           </div>
+
+          {scheduleTimes.length > 0 && (
+            <dl className="mt-6 grid gap-4 border-t border-white/[0.08] pt-5 sm:grid-cols-3">
+              {scheduleTimes.map(({ label, time }) => time && (
+                <div key={label}>
+                  <dt className="text-xs text-asrt-muted">{label}</dt>
+                  <dd className="mt-1 text-sm text-white">
+                    <time dateTime={time}>{new Date(time).toLocaleString(undefined, { timeZoneName: "short" })}</time>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
 
           {evt.briefing_markdown && (
             <div className="mt-6 border-t border-white/[0.08] pt-6 text-sm leading-relaxed text-asrt-text whitespace-pre-line">
@@ -246,9 +322,12 @@ export function RacingEventDetailClient({ slug }: { slug: string }) {
         <div className="mt-8 grid gap-6 lg:grid-cols-2">
           <section className="asrt-panel p-6">
             <h2 className="font-display text-2xl font-bold uppercase text-white">
-              Entry List ({evt.entries.length}
+              Entry List ({evt.entries.length - waitlistCount}
               {evt.max_entries ? ` / ${evt.max_entries}` : ""})
             </h2>
+            {waitlistCount > 0 && (
+              <p className="mt-1 text-xs text-amber-300">{waitlistCount} on the waitlist</p>
+            )}
             {evt.entries.length > 0 ? (
               <ul className="mt-4 divide-y divide-white/[0.06] text-xs">
                 {evt.entries.map((en, idx) => (
@@ -257,7 +336,10 @@ export function RacingEventDetailClient({ slug }: { slug: string }) {
                       {en.car_number ? `#${en.car_number} ` : ""}
                       {en.driver_name}
                     </span>
-                    <span className="font-mono text-asrt-muted">{en.car_model || en.status}</span>
+                    <span className="text-right font-mono text-asrt-muted">
+                      {en.car_model || (en.status === "waitlist" ? "Waitlisted" : en.status)}
+                      {en.car_model && en.status === "waitlist" && " · Waitlisted"}
+                    </span>
                   </li>
                 ))}
               </ul>

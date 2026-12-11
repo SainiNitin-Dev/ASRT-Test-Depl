@@ -17,6 +17,39 @@ async function adminRequest<T>(path: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
+export type AdminRacingEventStatus =
+  | "draft"
+  | "scheduled"
+  | "upcoming"
+  | "registration_open"
+  | "live"
+  | "completed"
+  | "cancelled";
+
+export interface AdminRacingEventInput {
+  title: string;
+  simulator: "acc" | "lmu" | "iracing" | "ac" | "multi";
+  track_name: string;
+  championship_name: string | null;
+  car_class: string;
+  max_entries: number | null;
+  briefing_markdown: string;
+  status: AdminRacingEventStatus;
+  registration_opens_at: string | null;
+  registration_closes_at: string | null;
+  starts_at: string | null;
+  ends_at: string | null;
+  is_featured: boolean;
+}
+
+export interface AdminRacingEvent extends AdminRacingEventInput {
+  id: string;
+  slug: string;
+  effective_status: AdminRacingEventStatus;
+  entries_count: number;
+  results_count: number;
+}
+
 export interface AdminRetailerItem {
   id: string;
   slug: string;
@@ -445,14 +478,14 @@ export const adminApi = {
     adminRequest<{ status: string }>(`/admin/${kind}/${id}`, { method: "DELETE" }),
 
   // Racing & Newsroom
-  listRacingEvents: () => adminRequest<Record<string, unknown>[]>("/admin/racing/events"),
-  createRacingEvent: (payload: Record<string, unknown>) =>
-    adminRequest<Record<string, unknown>>("/admin/racing/events", {
+  listRacingEvents: () => adminRequest<AdminRacingEvent[]>("/admin/racing/events"),
+  createRacingEvent: (payload: AdminRacingEventInput) =>
+    adminRequest<Pick<AdminRacingEvent, "id" | "slug" | "status" | "effective_status">>("/admin/racing/events", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
-  updateRacingEvent: (id: string, payload: Record<string, unknown>) =>
-    adminRequest<Record<string, unknown>>(`/admin/racing/events/${id}`, {
+  updateRacingEvent: (id: string, payload: Partial<AdminRacingEventInput>) =>
+    adminRequest<Pick<AdminRacingEvent, "id" | "status" | "effective_status">>(`/admin/racing/events/${id}`, {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),

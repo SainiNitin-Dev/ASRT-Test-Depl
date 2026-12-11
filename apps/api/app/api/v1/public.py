@@ -1,7 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import re
-import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import FileResponse
@@ -9,10 +8,13 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.api.v1.email_system import DualEmailSubscribeRequest, subscribe_email_updates
 from app.core.access_policy import (
     AccessContext,
-    _is_discord_membership_fresh,
+    evaluate_access_context,
     get_access_context,
+    get_discord_membership_verification,
+    is_steam_identity_verified,
     require_pit_shop_access,
     require_verified_member_access,
 )
@@ -23,15 +25,15 @@ from app.models.cms import BrandSettings, NavigationItem, SitePage
 from app.models.content import (
     ContactEnquiry,
     NewsArticle,
-    NewsletterSubscriber,
     PitStopDeal,
 )
 from app.models.directory import Collaborator, Partner, Sponsor
 from app.models.drivers import DriverProfile, DriverSimulatorProfile
-from app.models.marketplace import CanonicalProduct
+from app.models.marketplace import CanonicalProduct, Retailer, RetailerOffer
 from app.models.racing import EventEntry, RaceResult, RacingEvent
 from app.models.social import DriverBlock, Friendship
 from app.models.users import User
+from app.services.marketplace import STALE_OFFER_DAYS
 from app.services.sim_sync import (
     SUPPORTED_SIMULATOR_CATALOG,
     iracing_adapter,
@@ -209,9 +211,10 @@ async def get_homepage_payload(
     )
 
     # Upcoming & Active Racing Events
+    now = datetime.now(timezone.utc)
     events_res = await db.execute(
         select(RacingEvent)
-        .where(RacingEvent.status.in_(["upcoming", "registration_open", "live"]))
+        .where(RacingEvent.active_at(now))
         .order_by(RacingEvent.is_featured.desc(), RacingEvent.starts_at.asc())
         .limit(4)
     )
@@ -222,8 +225,9 @@ async def get_homepage_payload(
         .join(RacingEvent, RaceResult.event_id == RacingEvent.id)
         .join(DriverProfile, RaceResult.driver_id == DriverProfile.id)
         .where(
-            RacingEvent.status == "completed",
+            RacingEvent.completed_by(now),
             RaceResult.position == 1,
+            RaceResult.verified_by_user_id.is_not(None),
             DriverProfile.is_public.is_(True),
         )
         .order_by(RacingEvent.starts_at.desc())
@@ -268,9 +272,10 @@ async def get_homepage_payload(
     verified_active_members_count = sum(
         1
         for drv in cand_members
-        if _is_discord_membership_fresh(
-            drv, settings_now.discord_membership_verification_ttl_hours
-        )[0]
+        if is_steam_identity_verified(drv)
+        and get_discord_membership_verification(
+            drv, settings_now.discord_membership_verification_ttl_hours, now=now
+        ).status == "verified"
     )
     pub_drivers_count = (
         await db.execute(
@@ -287,7 +292,7 @@ async def get_homepage_payload(
     active_events_count = (
         await db.execute(
             select(func.count(RacingEvent.id)).where(
-                RacingEvent.status.in_(["upcoming", "registration_open", "live"])
+                RacingEvent.active_at(now)
             )
         )
     ).scalar_one() or 0
@@ -324,6 +329,28 @@ async def get_homepage_payload(
         pub_deals_count += pub_canonical_count
     else:
         pub_deals_count = 0
+
+    pit_shop_has_current_offers = False
+    if brand.pit_shop_public_enabled:
+        current_offers = (
+            select(RetailerOffer.id)
+            .join(CanonicalProduct, RetailerOffer.canonical_product_id == CanonicalProduct.id)
+            .join(Retailer, RetailerOffer.retailer_id == Retailer.id)
+            .where(
+                CanonicalProduct.is_published.is_(True),
+                CanonicalProduct.is_test_data.is_(False),
+                Retailer.is_active.is_(True),
+                Retailer.is_test_data.is_(False),
+                Retailer.affiliate_status == "approved",
+                RetailerOffer.offer_status == "published",
+                RetailerOffer.is_test_data.is_(False),
+                RetailerOffer.currency == "INR",
+                RetailerOffer.price_inr > 0,
+                RetailerOffer.availability_status.in_(("in_stock", "low_stock", "preorder")),
+                RetailerOffer.last_synced_at >= now - timedelta(days=STALE_OFFER_DAYS),
+            )
+        )
+        pit_shop_has_current_offers = bool(await db.scalar(select(current_offers.exists())))
 
     page_out = SitePageOut.model_validate(page)
     if not pit_shop_visible_to_viewer:
@@ -383,7 +410,7 @@ async def get_homepage_payload(
             for s in sponsors_res.scalars().all()
         ],
         latest_news=[NewsCardOut.model_validate(n) for n in news_res.scalars().all()],
-        upcoming_events=[RacingEventCardOut.model_validate(e) for e in events_res.scalars().all()],
+        upcoming_events=[RacingEventCardOut.from_event(e, now) for e in events_res.scalars().all()],
         recent_verified_results=recent_results,
         featured_pit_stop_deals=[_deal_to_card(d) for d in pit_stop_deals_list],
         verified_stats=VerifiedPlatformStatsOut(
@@ -396,6 +423,7 @@ async def get_homepage_payload(
             published_sponsors=pub_sponsors_count,
             published_news=pub_news_count,
             published_pit_stop_deals=pub_deals_count,
+            pit_shop_has_current_offers=pit_shop_has_current_offers,
         ),
     )
 
@@ -575,11 +603,10 @@ async def get_public_driver_profile(
         "friendship_id": None,
         "can_message": False,
     }
-    if viewer_user is not None:
-        viewer_driver = (
-            await db.execute(select(DriverProfile).where(DriverProfile.user_id == viewer_user.id))
-        ).scalar_one_or_none()
-        if viewer_driver is not None:
+    viewer_driver = ctx.driver
+    if viewer_driver is not None:
+        social_access = evaluate_access_context(viewer_user, viewer_driver, allow_staff_preview=False)
+        if is_own_profile or social_access.state == "verified_member":
             relationship_state["viewer_authenticated"] = True
             if viewer_driver.id == driver.id:
                 relationship_state["status"] = "self"
@@ -802,7 +829,8 @@ async def list_racing_events(
         .offset(offset)
         .limit(limit)
     )
-    return [RacingEventCardOut.model_validate(e) for e in res.scalars().all()]
+    now = datetime.now(timezone.utc)
+    return [RacingEventCardOut.from_event(e, now) for e in res.scalars().all()]
 
 
 @router.get("/news", response_model=list[NewsCardOut])
@@ -923,48 +951,41 @@ async def get_racing_event_detail(slug: str, db: AsyncSession = Depends(get_db))
     if evt is None:
         raise HTTPException(status_code=404, detail="Racing event not found.")
 
-    drv_ids = {en.driver_id for en in evt.entries} | {r.driver_id for r in evt.results}
-    drv_map: dict[str, DriverProfile] = {}
-    if drv_ids:
-        drvs = (
-            await db.execute(select(DriverProfile).where(DriverProfile.id.in_(drv_ids)))
-        ).scalars().all()
-        drv_map = {d.id: d for d in drvs}
+    active_entries = [entry for entry in evt.entries if entry.status != "withdrawn"]
+    verified_results = [result for result in evt.results if result.verified_by_user_id is not None]
+    driver_ids = {entry.driver_id for entry in active_entries} | {result.driver_id for result in verified_results}
+    drivers = await db.scalars(
+        select(DriverProfile).where(DriverProfile.id.in_(driver_ids), DriverProfile.is_public.is_(True))
+    )
+    public_drivers = {driver.id: driver for driver in drivers}
+
+    entries = []
+    for entry in active_entries:
+        driver = public_drivers.get(entry.driver_id)
+        entries.append({
+            "driver_name": driver.racing_name if driver else "Private driver",
+            "driver_slug": driver.slug if driver else None,
+            "car_number": entry.car_number if driver else None,
+            "car_model": entry.car_model if driver else None,
+            "team_name": entry.team_name if driver else None,
+            "status": entry.status,
+        })
 
     return {
-        "id": evt.id,
-        "slug": evt.slug,
-        "title": evt.title,
-        "championship_name": evt.championship_name,
-        "simulator": evt.simulator,
-        "track_name": evt.track_name,
-        "car_class": evt.car_class,
-        "status": evt.status,
-        "starts_at": evt.starts_at.isoformat() if evt.starts_at else None,
+        **RacingEventCardOut.from_event(evt, datetime.now(timezone.utc)).model_dump(exclude={"is_featured"}),
         "max_entries": evt.max_entries,
         "briefing_markdown": evt.briefing_markdown,
-        "entries": [
-            {
-                "driver_name": drv_map[en.driver_id].racing_name if en.driver_id in drv_map else "Driver",
-                "driver_slug": drv_map[en.driver_id].slug if (en.driver_id in drv_map and drv_map[en.driver_id].is_public) else None,
-                "car_number": en.car_number,
-                "car_model": en.car_model,
-                "team_name": en.team_name,
-                "status": en.status,
-            }
-            for en in evt.entries
-            if en.status != "withdrawn"
-        ],
+        "entries": entries,
         "results": [
             {
                 "position": r.position,
-                "driver_name": drv_map[r.driver_id].racing_name if r.driver_id in drv_map else "Driver",
+                "driver_name": public_drivers[r.driver_id].racing_name if r.driver_id in public_drivers else "Private driver",
                 "laps_completed": r.laps_completed,
                 "points_awarded": r.points_awarded,
                 "status_flag": r.status_flag,
-                "verified": r.verified_by_user_id is not None,
+                "verified": True,
             }
-            for r in sorted(evt.results, key=lambda x: x.position)
+            for r in sorted(verified_results, key=lambda result: result.position)
         ],
     }
 
@@ -1034,32 +1055,8 @@ async def subscribe_newsletter(
     payload: NewsletterSubscribeRequest,
     db: AsyncSession = Depends(get_db),
 ):
-    if not payload.explicit_consent:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Explicit opt-in consent is required to subscribe to ASRT updates.",
-        )
-
-    existing = await db.execute(
-        select(NewsletterSubscriber).where(NewsletterSubscriber.email == payload.email.lower())
+    result = await subscribe_email_updates(
+        DualEmailSubscribeRequest(email=payload.email, explicit_consent=payload.explicit_consent),
+        db=db,
     )
-    sub = existing.scalar_one_or_none()
-    now = datetime.now(timezone.utc)
-    if sub:
-        sub.consent_given = True
-        sub.consent_timestamp = now
-        sub.unsubscribed_at = None
-    else:
-        sub = NewsletterSubscriber(
-            email=payload.email.lower(),
-            consent_given=True,
-            consent_timestamp=now,
-            unsubscribe_token=secrets.token_urlsafe(32),
-        )
-        db.add(sub)
-    await db.commit()
-    return {
-        "status": "subscribed",
-        "unsubscribe_token_issued": True,
-        "message": "Subscription confirmed with explicit consent.",
-    }
+    return {**result, "unsubscribe_token_issued": True}

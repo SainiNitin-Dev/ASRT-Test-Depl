@@ -106,13 +106,20 @@ async def get_pit_shop_public_status(
     }
 
 
+def _include_test_data(
+    include_test: bool = Query(default=False),
+    visibility: tuple[bool, bool] = Depends(get_pit_shop_visibility),
+) -> bool:
+    return include_test and visibility[1]
+
+
 @router.get("/products")
 async def list_canonical_products(
     q: str | None = Query(default=None, max_length=120),
     category: str | None = Query(default=None, max_length=48),
     retailer: str | None = Query(default=None, max_length=120),
     sort: str = Query(default="price_asc", pattern=r"^(price_asc|price_desc|availability)$"),
-    include_test: bool = Query(default=False),
+    include_test: bool = Depends(_include_test_data),
     limit: int = Query(default=24, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     admin_preview: bool = Depends(require_pit_shop_access),
@@ -205,7 +212,7 @@ async def list_canonical_products(
 @router.get("/products/{slug}")
 async def get_canonical_product_detail(
     slug: str,
-    include_test: bool = Query(default=False),
+    include_test: bool = Depends(_include_test_data),
     admin_preview: bool = Depends(require_pit_shop_access),
     db: AsyncSession = Depends(get_db),
 ):
@@ -256,7 +263,7 @@ async def get_canonical_product_detail(
 
 @router.get("/retailers")
 async def list_public_retailers(
-    include_test: bool = Query(default=False),
+    include_test: bool = Depends(_include_test_data),
     _admin_preview: bool = Depends(require_pit_shop_access),
     db: AsyncSession = Depends(get_db),
 ):
@@ -283,6 +290,7 @@ async def redirect_to_retailer_offer(
     offer_id: str,
     request: Request,
     _admin_preview: bool = Depends(require_pit_shop_access),
+    visibility: tuple[bool, bool] = Depends(get_pit_shop_visibility),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -292,7 +300,7 @@ async def redirect_to_retailer_offer(
     offer = (
         await db.execute(
             select(RetailerOffer)
-            .options(selectinload(RetailerOffer.retailer))
+            .options(selectinload(RetailerOffer.retailer), selectinload(RetailerOffer.canonical_product))
             .where(RetailerOffer.id == offer_id)
         )
     ).scalar_one_or_none()
@@ -301,6 +309,14 @@ async def redirect_to_retailer_offer(
         or offer.offer_status != "published"
         or offer.retailer is None
         or not offer.retailer.is_active
+        or (
+            not visibility[1]
+            and (
+                offer.is_test_data
+                or offer.retailer.is_test_data
+                or (offer.canonical_product is not None and offer.canonical_product.is_test_data)
+            )
+        )
     ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

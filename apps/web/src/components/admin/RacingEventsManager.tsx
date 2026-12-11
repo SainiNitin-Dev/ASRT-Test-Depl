@@ -1,0 +1,390 @@
+"use client";
+
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+
+import {
+  adminApi,
+  type AdminRacingEvent,
+  type AdminRacingEventInput,
+  type AdminRacingEventStatus,
+} from "@/lib/admin-api";
+
+const STATUS_LABELS: Record<AdminRacingEventStatus, string> = {
+  draft: "Draft",
+  scheduled: "Automatic schedule",
+  upcoming: "Upcoming",
+  registration_open: "Registration open",
+  live: "Live",
+  completed: "Completed",
+  cancelled: "Cancelled",
+};
+
+const MANUAL_STATUSES = [
+  "draft",
+  "upcoming",
+  "registration_open",
+  "live",
+  "completed",
+  "cancelled",
+] as const;
+
+const SIMULATOR_LABELS = {
+  acc: "Assetto Corsa Competizione",
+  lmu: "Le Mans Ultimate",
+  iracing: "iRacing",
+  ac: "Assetto Corsa",
+  multi: "Multiple simulators",
+};
+
+const SCHEDULE_FIELDS = [
+  { key: "registration_opens_at", label: "Registration opens", scheduledOnly: true },
+  { key: "registration_closes_at", label: "Registration closes", scheduledOnly: true },
+  { key: "starts_at", label: "Race starts", scheduledOnly: false },
+  { key: "ends_at", label: "Race ends", scheduledOnly: false },
+] as const;
+
+type ScheduleField = (typeof SCHEDULE_FIELDS)[number]["key"];
+type EventForm = Omit<AdminRacingEventInput, ScheduleField | "max_entries" | "championship_name"> &
+  Record<ScheduleField | "max_entries" | "championship_name", string>;
+
+const EMPTY_EVENT: EventForm = {
+  title: "",
+  simulator: "acc",
+  track_name: "",
+  championship_name: "",
+  car_class: "",
+  max_entries: "",
+  briefing_markdown: "",
+  status: "draft",
+  registration_opens_at: "",
+  registration_closes_at: "",
+  starts_at: "",
+  ends_at: "",
+  is_featured: true,
+};
+
+const INPUT_CLASS = "w-full border border-white/15 bg-black/70 px-3 py-2 text-sm text-white";
+const LABEL_CLASS = "grid gap-1.5 text-sm font-medium text-white";
+const SECONDARY_BUTTON_CLASS =
+  "border border-white/15 px-3 py-2 font-mono text-xs uppercase text-asrt-muted hover:text-white disabled:opacity-40";
+
+function toLocalInput(value: string | null): string {
+  if (!value) return "";
+  const date = new Date(value);
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 19);
+}
+
+function toUtc(value: string): string | null {
+  return value ? new Date(value).toISOString() : null;
+}
+
+export function RacingEventsManager({
+  onNotify,
+}: {
+  onNotify: (type: "ok" | "err", text: string) => void;
+}) {
+  const [events, setEvents] = useState<AdminRacingEvent[]>([]);
+  const [form, setForm] = useState(EMPTY_EVENT);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const titleInput = useRef<HTMLInputElement>(null);
+  const scheduled = form.status === "scheduled";
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+  const loadEvents = useCallback(async () => {
+    setLoading(true);
+    setLoadError("");
+    try {
+      setEvents(await adminApi.listRacingEvents());
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : "Could not load racing events.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadEvents();
+  }, [loadEvents]);
+
+  function setField<K extends keyof EventForm>(key: K, value: EventForm[K]) {
+    setForm((current) => ({ ...current, [key]: value }));
+  }
+
+  function editEvent(event: AdminRacingEvent) {
+    setEditingId(event.id);
+    setForm({
+      title: event.title,
+      simulator: event.simulator,
+      track_name: event.track_name,
+      championship_name: event.championship_name ?? "",
+      car_class: event.car_class,
+      max_entries: event.max_entries?.toString() ?? "",
+      briefing_markdown: event.briefing_markdown,
+      status: event.status,
+      registration_opens_at: toLocalInput(event.registration_opens_at),
+      registration_closes_at: toLocalInput(event.registration_closes_at),
+      starts_at: toLocalInput(event.starts_at),
+      ends_at: toLocalInput(event.ends_at),
+      is_featured: event.is_featured,
+    });
+    titleInput.current?.focus();
+  }
+
+  function resetForm() {
+    setEditingId(null);
+    setForm(EMPTY_EVENT);
+  }
+
+  async function saveEvent(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      const input: AdminRacingEventInput = {
+        ...form,
+        title: form.title.trim(),
+        track_name: form.track_name.trim(),
+        championship_name: form.championship_name.trim() || null,
+        car_class: form.car_class.trim(),
+        max_entries: form.max_entries ? Number(form.max_entries) : null,
+        registration_opens_at: toUtc(form.registration_opens_at),
+        registration_closes_at: toUtc(form.registration_closes_at),
+        starts_at: toUtc(form.starts_at),
+        ends_at: toUtc(form.ends_at),
+      };
+      if (scheduled) {
+        const opens = Date.parse(input.registration_opens_at ?? "");
+        const closes = Date.parse(input.registration_closes_at ?? "");
+        const starts = Date.parse(input.starts_at ?? "");
+        const ends = Date.parse(input.ends_at ?? "");
+        if (!(opens < closes && closes <= starts && starts < ends)) {
+          onNotify("err", "Registration must open before it closes. Close it by the race start, and set the end after the start.");
+          return;
+        }
+      }
+      if (editingId) {
+        await adminApi.updateRacingEvent(editingId, input);
+      } else {
+        await adminApi.createRacingEvent(input);
+      }
+      onNotify("ok", editingId ? "Event updated." : "Event created.");
+      resetForm();
+      await loadEvents();
+    } catch (error) {
+      onNotify("err", error instanceof Error ? error.message : "Could not save the racing event.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="space-y-4" aria-label="Racing events">
+      <h2 className="font-display text-2xl font-bold uppercase text-white">
+        Racing Events &amp; Championships
+      </h2>
+      <form onSubmit={saveEvent} className="space-y-4 border border-white/10 bg-black/40 p-4">
+        <h3 className="font-display text-xl font-bold text-white">
+          {editingId ? "Edit event" : "Create event"}
+        </h3>
+        <fieldset disabled={saving} className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <label className={LABEL_CLASS}>
+            Event title
+            <input
+              ref={titleInput}
+              type="text"
+              required
+              minLength={3}
+              maxLength={200}
+              value={form.title}
+              onChange={(event) => setField("title", event.target.value)}
+              className={INPUT_CLASS}
+            />
+          </label>
+          <label className={LABEL_CLASS}>
+            Simulator
+            <select
+              value={form.simulator}
+              onChange={(event) => setField("simulator", event.target.value as EventForm["simulator"])}
+              className={INPUT_CLASS}
+            >
+              {Object.entries(SIMULATOR_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+          </label>
+          <label className={LABEL_CLASS}>
+            Track
+            <input
+              type="text"
+              maxLength={160}
+              value={form.track_name}
+              onChange={(event) => setField("track_name", event.target.value)}
+              className={INPUT_CLASS}
+            />
+          </label>
+          <label className={LABEL_CLASS}>
+            Championship
+            <input
+              type="text"
+              maxLength={160}
+              value={form.championship_name}
+              onChange={(event) => setField("championship_name", event.target.value)}
+              className={INPUT_CLASS}
+            />
+          </label>
+          <label className={LABEL_CLASS}>
+            Car class
+            <input
+              type="text"
+              maxLength={120}
+              value={form.car_class}
+              onChange={(event) => setField("car_class", event.target.value)}
+              className={INPUT_CLASS}
+            />
+          </label>
+          <label className={LABEL_CLASS}>
+            Entry limit
+            <input
+              type="number"
+              min={1}
+              max={500}
+              placeholder="Unlimited"
+              value={form.max_entries}
+              onChange={(event) => setField("max_entries", event.target.value)}
+              className={INPUT_CLASS}
+            />
+          </label>
+          <label className={`${LABEL_CLASS} sm:col-span-2 lg:col-span-3`}>
+            Race briefing
+            <textarea
+              rows={3}
+              maxLength={20000}
+              value={form.briefing_markdown}
+              onChange={(event) => setField("briefing_markdown", event.target.value)}
+              className={INPUT_CLASS}
+            />
+          </label>
+          <label className={LABEL_CLASS}>
+            Status and scheduling
+            <select
+              value={form.status}
+              onChange={(event) => setField("status", event.target.value as AdminRacingEventStatus)}
+              className={INPUT_CLASS}
+            >
+              <optgroup label="Manual status">
+                {MANUAL_STATUSES.map((status) => (
+                  <option key={status} value={status}>{STATUS_LABELS[status]}</option>
+                ))}
+              </optgroup>
+              <option value="scheduled">{STATUS_LABELS.scheduled}</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-2 self-end py-2 text-sm text-white">
+            <input
+              type="checkbox"
+              checked={form.is_featured}
+              onChange={(event) => setField("is_featured", event.target.checked)}
+            />
+            Featured event
+          </label>
+          <div className="grid gap-3 border-t border-white/10 pt-4 sm:col-span-2 sm:grid-cols-2 lg:col-span-3">
+            <p className="text-xs text-asrt-muted sm:col-span-2">
+              Times use your device’s time zone ({timeZone}).
+              {scheduled && " The schedule controls registration and the race status on ASRT."}
+            </p>
+            {SCHEDULE_FIELDS.filter((field) => scheduled || !field.scheduledOnly).map(({ key, label }) => (
+              <label key={key} className={LABEL_CLASS}>
+                {label}
+                <input
+                  type="datetime-local"
+                  step={1}
+                  value={form[key]}
+                  required={scheduled}
+                  onChange={(event) => setField(key, event.target.value)}
+                  className={INPUT_CLASS}
+                />
+              </label>
+            ))}
+          </div>
+          <div className="flex gap-2 sm:col-span-2 lg:col-span-3">
+            <button
+              type="submit"
+              className="bg-asrt-accent px-4 py-2 font-mono text-xs font-semibold uppercase text-white disabled:opacity-50"
+            >
+              {saving ? "Saving…" : editingId ? "Save changes" : "Create event"}
+            </button>
+            {editingId && (
+              <button type="button" onClick={resetForm} className={SECONDARY_BUTTON_CLASS}>
+                Cancel edit
+              </button>
+            )}
+          </div>
+        </fieldset>
+      </form>
+
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="font-display text-xl font-bold text-white">All events ({events.length})</h3>
+        <button type="button" disabled={loading} onClick={loadEvents} className={SECONDARY_BUTTON_CLASS}>
+          {loading ? "Loading…" : "Refresh events"}
+        </button>
+      </div>
+      {loadError && <p role="alert" className="text-sm text-red-300">{loadError}</p>}
+      {!loading && !loadError && events.length === 0 && (
+        <p className="border border-dashed border-white/10 p-4 text-sm text-asrt-muted">
+          No events yet. Create your first race above.
+        </p>
+      )}
+      <ul className="space-y-2">
+        {events.map((event) => {
+          const status = event.effective_status || event.status;
+          return (
+            <li key={event.id} className="space-y-2 border border-white/10 bg-black/40 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h4 className="font-semibold text-white">{event.title}</h4>
+                  <p className="text-sm text-asrt-muted">
+                    {SIMULATOR_LABELS[event.simulator] ?? event.simulator}
+                    {event.track_name && ` · ${event.track_name}`}
+                    {` · ${STATUS_LABELS[status] ?? status}`}
+                    {event.status === "scheduled" && " · Automatic schedule"}
+                  </p>
+                  <p className="text-xs text-asrt-muted">
+                    {event.entries_count} active entries · {event.results_count} results
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label={`Edit ${event.title}`}
+                  disabled={saving}
+                  onClick={() => editEvent(event)}
+                  className={SECONDARY_BUTTON_CLASS}
+                >
+                  Edit event
+                </button>
+              </div>
+              <dl className="flex flex-wrap gap-x-5 gap-y-2 text-xs">
+                {SCHEDULE_FIELDS.map(({ key, label }) => {
+                  const time = event[key];
+                  if (!time) return null;
+                  return (
+                    <div key={key}>
+                      <dt className="text-asrt-muted">{label}</dt>
+                      <dd className="text-white">
+                        <time dateTime={time}>
+                          {new Date(time).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+                        </time>
+                      </dd>
+                    </div>
+                  );
+                })}
+              </dl>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}

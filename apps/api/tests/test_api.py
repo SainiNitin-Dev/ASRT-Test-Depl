@@ -1,6 +1,9 @@
+from unittest.mock import AsyncMock
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from app.core.database import get_db
 from app.main import app
 
 
@@ -14,6 +17,24 @@ async def test_health_endpoint():
     assert body["status"] == "ok"
     assert body["database_connected"] is True
     assert body["arc_bot_dependency"] == "independent"
+
+
+@pytest.mark.asyncio
+async def test_health_endpoint_reports_database_outage(monkeypatch):
+    async def unavailable_database():
+        db = AsyncMock()
+        db.execute.side_effect = OSError("Database connection failed")
+        yield db
+
+    monkeypatch.setitem(app.dependency_overrides, get_db, unavailable_database)
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get("/api/v1/health")
+
+    assert response.status_code == 503
+    body = response.json()
+    assert body["status"] == "degraded"
+    assert body["database_connected"] is False
 
 
 @pytest.mark.asyncio

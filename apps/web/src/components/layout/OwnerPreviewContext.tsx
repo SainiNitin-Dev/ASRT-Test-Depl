@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Eye, RotateCcw } from "lucide-react";
 
-import { WELCOME_MODAL_DISMISSED_KEY } from "@/components/layout/PublicSignInModal";
 import { driverApi, type AuthSessionResponse } from "@/lib/driver-api";
 import { MOTORSPORT_EASE } from "@/lib/motion";
 
@@ -60,15 +59,6 @@ export function PlatformSessionProvider({ children }: { children: React.ReactNod
     try {
       const s = await driverApi.getSession();
       setRealSession(s);
-      if (
-        !s.authenticated &&
-        typeof window !== "undefined" &&
-        !pathname.startsWith("/admin") &&
-        !pathname.startsWith("/email") &&
-        sessionStorage.getItem(WELCOME_MODAL_DISMISSED_KEY) !== "1"
-      ) {
-        setAccountModalOpen(true);
-      }
       if (!s.authenticated || !s.user || (s.user.role !== "owner" && s.user.role !== "admin")) {
         setPreviewModeState("owner");
         if (typeof window !== "undefined") {
@@ -85,11 +75,11 @@ export function PlatformSessionProvider({ children }: { children: React.ReactNod
     } finally {
       setSessionLoaded(true);
     }
-  }, [pathname]);
+  }, []);
 
   useEffect(() => {
     refreshSession();
-  }, [refreshSession]);
+  }, [pathname, refreshSession]);
 
   const setPreviewMode = useCallback(
     (mode: OwnerPreviewMode) => {
@@ -107,12 +97,7 @@ export function PlatformSessionProvider({ children }: { children: React.ReactNod
   );
 
   const openAccountModal = useCallback(() => setAccountModalOpen(true), []);
-  const closeAccountModal = useCallback(() => {
-    if (typeof window !== "undefined") {
-      sessionStorage.setItem(WELCOME_MODAL_DISMISSED_KEY, "1");
-    }
-    setAccountModalOpen(false);
-  }, []);
+  const closeAccountModal = useCallback(() => setAccountModalOpen(false), []);
 
   const isSimulatingPreview = isRealOwner && previewMode !== "owner";
 

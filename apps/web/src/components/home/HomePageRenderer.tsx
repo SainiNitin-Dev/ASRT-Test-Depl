@@ -6,6 +6,7 @@ import { motion } from "framer-motion";
 import { ArrowRight, ArrowUpRight, Calendar, Newspaper, ShieldCheck } from "lucide-react";
 
 import { HeroSection } from "@/components/home/HeroSection";
+import { EmailUpdatesSection } from "@/components/home/EmailUpdatesSection";
 import { DiscordLogo } from "@/components/ui/BrandLogos";
 import { PitShopBrandMark } from "@/components/ui/PitShopBrandMark";
 import { sectionReveal, staggerContainer, staggerItem } from "@/lib/motion";
@@ -13,7 +14,6 @@ import type { HomePagePayload } from "@/types/platform";
 
 interface HomePageRendererProps {
   payload: HomePagePayload;
-  apiConnected: boolean;
 }
 
 const SIM_TITLES = [
@@ -69,8 +69,9 @@ const SIM_TITLES = [
  * 6. Featured Racing & Events / News (ONLY rendered when real published records exist).
  * 7. Single Primary Discord Community Invitation band.
  */
-export function HomePageRenderer({ payload, apiConnected }: HomePageRendererProps) {
+export function HomePageRenderer({ payload }: HomePageRendererProps) {
   const pitShopPublicEnabled = payload.brand.pit_shop_public_enabled !== false;
+  const featuredPitShop = pitShopPublicEnabled && payload.verified_stats.pit_shop_has_current_offers === true;
 
   const visibleSections = [...payload.page.sections]
     .filter((s) => s.is_visible && (pitShopPublicEnabled || s.section_type !== "pit_stop_preview"))
@@ -110,12 +111,7 @@ export function HomePageRenderer({ payload, apiConnected }: HomePageRendererProp
     <div className="bg-[#07080A]">
       {/* 1. Full-Bleed GT3 + Driver Hero */}
       {heroSection && (
-        <HeroSection
-          section={heroSection}
-          brand={payload.brand}
-          verifiedStats={payload.verified_stats}
-          apiConnected={apiConnected}
-        />
+        <HeroSection section={heroSection} brand={payload.brand} />
       )}
 
       {/* 2. Concise Organisation Introduction */}
@@ -321,9 +317,9 @@ export function HomePageRenderer({ payload, apiConnected }: HomePageRendererProp
               </Link>
             </motion.div>
 
-            {/* 05 · ASRT.co Pit Shop (Real Sim-Racing Hardware Photo; or Partners when Pit Shop is hidden) */}
+            {/* 05 · Pit Shop or Partners */}
             <motion.div variants={staggerItem} className="md:col-span-2">
-              {pitShopPublicEnabled ? (
+              {featuredPitShop ? (
                 <Link
                   href="/pit-shop"
                   className="asrt-media-card group flex min-h-[260px] flex-col justify-between bg-[#0E1117] p-7"
@@ -628,6 +624,7 @@ export function HomePageRenderer({ payload, apiConnected }: HomePageRendererProp
           </p>
         </div>
       </section>
+      <EmailUpdatesSection pitShopPublicEnabled={pitShopPublicEnabled} />
     </div>
   );
 }

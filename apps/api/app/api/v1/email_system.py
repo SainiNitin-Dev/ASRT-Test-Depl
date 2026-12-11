@@ -5,20 +5,20 @@ Sender Identity Configuration, and Approval-Gated Campaigns API.
 Note: Email is NEVER used for website registration or login (Steam is the only website auth).
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.crypto import encrypt_secret
 from app.core.database import get_db
-from app.core.security import get_optional_current_user, require_roles
+from app.core.security import require_roles
 from app.models.content import NewsletterSubscriber
-from app.models.drivers import DriverProfile
 from app.models.email_system import EmailCampaign, EmailDeliveryLog, EmailSenderConfig
 from app.models.users import AdminAuditLog, User
 from app.services.email_service import (
@@ -75,7 +75,6 @@ class EmailPreferencesUpdateRequest(BaseModel):
 @router.post("/public/email/subscribe", status_code=status.HTTP_201_CREATED)
 async def subscribe_email_updates(
     payload: DualEmailSubscribeRequest,
-    viewer_user: User | None = Depends(get_optional_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     if not payload.explicit_consent:
@@ -91,43 +90,34 @@ async def subscribe_email_updates(
 
     email_norm = payload.email.lower().strip()
     now = datetime.now(timezone.utc)
-    linked_driver_id: str | None = None
-    if viewer_user is not None:
-        drv = (
-            await db.execute(select(DriverProfile.id).where(DriverProfile.user_id == viewer_user.id))
-        ).scalar_one_or_none()
-        linked_driver_id = drv
+    response = {
+        "status": "verification_pending",
+        "message": "Check your inbox for a confirmation email. Already subscribed? Use the preferences link in an ASRT email.",
+    }
 
     existing = (
         await db.execute(
-            select(NewsletterSubscriber).where(NewsletterSubscriber.email == email_norm)
+            select(NewsletterSubscriber).where(NewsletterSubscriber.email == email_norm).with_for_update()
         )
     ).scalar_one_or_none()
 
     if existing is not None:
         if existing.is_verified and existing.unsubscribed_at is None:
-            # Update categories cleanly without creating a duplicate row
-            existing.subscribed_pit_shop = payload.subscribed_pit_shop
-            existing.subscribed_community_events = payload.subscribed_community_events
-            if linked_driver_id:
-                existing.linked_driver_id = linked_driver_id
-            await db.commit()
-            return {
-                "status": "already_verified",
-                "is_verified": True,
-                "subscribed_pit_shop": existing.subscribed_pit_shop,
-                "subscribed_community_events": existing.subscribed_community_events,
-                "message": "Your email is already verified. Category preferences have been updated.",
-            }
-        # Re-subscribing or awaiting verification
+            return response
+        if existing.verification_token and existing.consent_timestamp:
+            last_request = existing.consent_timestamp
+            if last_request.tzinfo is None:
+                last_request = last_request.replace(tzinfo=timezone.utc)
+            if now - last_request < timedelta(minutes=1):
+                return response
+
+        # Keep opted-out addresses inactive until a new link is confirmed.
         existing.consent_given = True
         existing.consent_timestamp = now
-        existing.unsubscribed_at = None
+        existing.is_verified = False
         existing.subscribed_pit_shop = payload.subscribed_pit_shop
         existing.subscribed_community_events = payload.subscribed_community_events
-        existing.verification_token = existing.verification_token or secrets.token_urlsafe(32)
-        if linked_driver_id:
-            existing.linked_driver_id = linked_driver_id
+        existing.verification_token = secrets.token_urlsafe(32)
         sub = existing
     else:
         sub = NewsletterSubscriber(
@@ -139,13 +129,17 @@ async def subscribe_email_updates(
             subscribed_pit_shop=payload.subscribed_pit_shop,
             subscribed_community_events=payload.subscribed_community_events,
             source_path=payload.source_path[:200],
-            linked_driver_id=linked_driver_id,
             unsubscribe_token=secrets.token_urlsafe(32),
         )
         db.add(sub)
 
-    await db.commit()
-    await db.refresh(sub)
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        if await db.scalar(select(NewsletterSubscriber.id).where(NewsletterSubscriber.email == email_norm)):
+            return response
+        raise
 
     # Attempt real verification email using appropriate verified active sender
     settings = get_settings()
@@ -161,39 +155,21 @@ async def subscribe_email_updates(
         )
     ).scalar_one_or_none()
 
-    verification_email_sent = False
-    delivery_note = (
-        "Verification pending: SMTP sender is not yet configured/verified in Owner Admin, "
-        "so no external email was sent."
-    )
     if sender is not None:
-        ok, err = await send_via_sender_config(
+        await send_via_sender_config(
             sender,
             to_email=sub.email,
             subject=f"[{sender.display_name}] Confirm Your Email Subscription",
             body_text=f"Confirm your ASRT email subscription here: {verify_url}",
             body_html=f"<p>Confirm your subscription to <strong>{sender.display_name}</strong>: <a href='{verify_url}'>{verify_url}</a></p>",
         )
-        verification_email_sent = ok
-        delivery_note = (
-            f"Verification email sent via {sender.display_name}."
-            if ok
-            else f"Could not send verification email via SMTP: {err}"
+    if not settings.is_production and (settings.asrt_env == "test" or settings.enable_local_dev_auth_helpers):
+        response.update(
+            dev_verification_url=verify_url,
+            dev_verification_token=sub.verification_token,
+            dev_unsubscribe_token=sub.unsubscribe_token,
         )
-
-    resp = {
-        "status": "verification_pending",
-        "is_verified": False,
-        "verification_email_sent": verification_email_sent,
-        "subscribed_pit_shop": sub.subscribed_pit_shop,
-        "subscribed_community_events": sub.subscribed_community_events,
-        "message": delivery_note,
-    }
-    if not settings.is_production:
-        resp["dev_verification_url"] = verify_url
-        resp["dev_verification_token"] = sub.verification_token
-        resp["dev_unsubscribe_token"] = sub.unsubscribe_token
-    return resp
+    return response
 
 
 @router.post("/public/email/verify")
@@ -204,8 +180,9 @@ async def verify_email_subscription(
     sub = (
         await db.execute(
             select(NewsletterSubscriber).where(
-                NewsletterSubscriber.verification_token == payload.token.strip()
-            )
+                NewsletterSubscriber.verification_token == payload.token.strip(),
+                NewsletterSubscriber.is_verified.is_(False),
+            ).with_for_update()
         )
     ).scalar_one_or_none()
     if sub is None:
@@ -213,6 +190,7 @@ async def verify_email_subscription(
 
     sub.is_verified = True
     sub.verified_at = datetime.now(timezone.utc)
+    sub.verification_token = None
     sub.unsubscribed_at = None
     await db.commit()
     return {
@@ -258,17 +236,20 @@ async def update_email_preferences(
         await db.execute(
             select(NewsletterSubscriber).where(
                 NewsletterSubscriber.unsubscribe_token == unsubscribe_token
-            )
+            ).with_for_update()
         )
     ).scalar_one_or_none()
     if sub is None:
         raise HTTPException(status_code=404, detail="Subscription record not found.")
+    if not sub.is_verified and (payload.subscribed_pit_shop or payload.subscribed_community_events):
+        raise HTTPException(status_code=409, detail="Confirm your email before enabling subscription categories.")
     sub.subscribed_pit_shop = payload.subscribed_pit_shop
     sub.subscribed_community_events = payload.subscribed_community_events
     if payload.subscribed_pit_shop or payload.subscribed_community_events:
         sub.unsubscribed_at = None
     else:
         sub.unsubscribed_at = datetime.now(timezone.utc)
+        sub.verification_token = None
     await db.commit()
     return {
         "status": "updated",
@@ -287,12 +268,13 @@ async def unsubscribe_email_updates(
         await db.execute(
             select(NewsletterSubscriber).where(
                 NewsletterSubscriber.unsubscribe_token == unsubscribe_token
-            )
+            ).with_for_update()
         )
     ).scalar_one_or_none()
     if sub is None:
         raise HTTPException(status_code=404, detail="Unsubscribe link not found.")
     sub.unsubscribed_at = datetime.now(timezone.utc)
+    sub.verification_token = None
     sub.subscribed_pit_shop = False
     sub.subscribed_community_events = False
     await db.commit()
