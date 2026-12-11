@@ -50,6 +50,16 @@ export interface AdminRacingEvent extends AdminRacingEventInput {
   results_count: number;
 }
 
+export interface AdminRacingEventEntry {
+  id: string;
+  racing_name: string;
+  status: string;
+  car_number: string | null;
+  car_model: string | null;
+  team_name: string | null;
+  created_at: string;
+}
+
 export interface AdminRetailerItem {
   id: string;
   slug: string;
@@ -479,6 +489,8 @@ export const adminApi = {
 
   // Racing & Newsroom
   listRacingEvents: () => adminRequest<AdminRacingEvent[]>("/admin/racing/events"),
+  listRacingEventEntries: (id: string, signal: AbortSignal) =>
+    adminRequest<AdminRacingEventEntry[]>(`/admin/racing/events/${encodeURIComponent(id)}/entries`, { signal }),
   createRacingEvent: (payload: AdminRacingEventInput) =>
     adminRequest<Pick<AdminRacingEvent, "id" | "slug" | "status" | "effective_status">>("/admin/racing/events", {
       method: "POST",

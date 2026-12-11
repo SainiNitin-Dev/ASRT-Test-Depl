@@ -5,6 +5,7 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from "react"
 import {
   adminApi,
   type AdminRacingEvent,
+  type AdminRacingEventEntry,
   type AdminRacingEventInput,
   type AdminRacingEventStatus,
 } from "@/lib/admin-api";
@@ -27,6 +28,13 @@ const MANUAL_STATUSES = [
   "completed",
   "cancelled",
 ] as const;
+
+const ENTRY_STATUS_LABELS = new Map([
+  ["registered", "Registered"],
+  ["confirmed", "Confirmed"],
+  ["waitlist", "Waitlist"],
+  ["withdrawn", "Withdrawn"],
+]);
 
 const SIMULATOR_LABELS = {
   acc: "Assetto Corsa Competizione",
@@ -79,6 +87,101 @@ function toUtc(value: string): string | null {
   return value ? new Date(value).toISOString() : null;
 }
 
+type RosterState =
+  | { status: "loading" }
+  | { status: "ready"; entries: AdminRacingEventEntry[] }
+  | { status: "error"; message: string };
+
+function EventRoster({ event }: { event: AdminRacingEvent }) {
+  const [roster, setRoster] = useState<RosterState>({ status: "loading" });
+  const [refreshCount, setRefreshCount] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const entries = await adminApi.listRacingEventEntries(event.id, controller.signal);
+        if (!controller.signal.aborted) setRoster({ status: "ready", entries });
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          const message = error instanceof Error ? error.message : "Could not load entries.";
+          setRoster({ status: "error", message });
+        }
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [event.id, refreshCount]);
+
+  const groups = new Map<string, AdminRacingEventEntry[]>();
+  for (const status of ENTRY_STATUS_LABELS.keys()) groups.set(status, []);
+  if (roster.status === "ready") {
+    for (const entry of roster.entries) {
+      const group = groups.get(entry.status);
+      if (group) group.push(entry);
+      else groups.set(entry.status, [entry]);
+    }
+  }
+
+  return (
+    <section aria-label={`Entries for ${event.title}`} className="space-y-3 border-t border-white/10 pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h5 className="font-semibold text-white">Event entries</h5>
+        <button
+          type="button"
+          disabled={roster.status === "loading"}
+          onClick={() => {
+            setRoster({ status: "loading" });
+            setRefreshCount((count) => count + 1);
+          }}
+          className={SECONDARY_BUTTON_CLASS}
+        >
+          Refresh entries
+        </button>
+      </div>
+      {roster.status === "loading" && (
+        <p role="status" className="text-sm text-asrt-muted">Loading entries…</p>
+      )}
+      {roster.status === "error" && <p role="alert" className="text-sm text-red-300">{roster.message}</p>}
+      {roster.status === "ready" && (
+        roster.entries.length === 0 ? (
+          <p className="text-sm text-asrt-muted">No entries for this event yet.</p>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {Array.from(groups, ([status, entries]) => (
+              <div key={status} className="min-w-0 border border-white/10 p-3">
+                <h6 className="text-sm font-semibold text-white">
+                  {ENTRY_STATUS_LABELS.get(status) ?? status} ({entries.length})
+                </h6>
+                {entries.length > 0 && (
+                  <ul className="mt-2 divide-y divide-white/10">
+                    {entries.map((entry) => {
+                      const details = [
+                        entry.car_number && `#${entry.car_number}`,
+                        entry.car_model,
+                        entry.team_name,
+                      ].filter(Boolean).join(" · ");
+                      return (
+                        <li key={entry.id} className="break-words py-2 text-sm">
+                          <p className="text-white">{entry.racing_name}</p>
+                          {details && <p className="text-asrt-muted">{details}</p>}
+                          <time dateTime={entry.created_at} className="text-xs text-asrt-muted">
+                            {new Date(entry.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+                          </time>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            ))}
+          </div>
+        )
+      )}
+    </section>
+  );
+}
+
 export function RacingEventsManager({
   onNotify,
 }: {
@@ -87,6 +190,7 @@ export function RacingEventsManager({
   const [events, setEvents] = useState<AdminRacingEvent[]>([]);
   const [form, setForm] = useState(EMPTY_EVENT);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [rosterEventId, setRosterEventId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -340,6 +444,8 @@ export function RacingEventsManager({
       <ul className="space-y-2">
         {events.map((event) => {
           const status = event.effective_status || event.status;
+          const rosterOpen = rosterEventId === event.id;
+          const rosterId = `racing-event-entries-${event.id}`;
           return (
             <li key={event.id} className="space-y-2 border border-white/10 bg-black/40 p-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -355,15 +461,27 @@ export function RacingEventsManager({
                     {event.entries_count} active entries · {event.results_count} results
                   </p>
                 </div>
-                <button
-                  type="button"
-                  aria-label={`Edit ${event.title}`}
-                  disabled={saving}
-                  onClick={() => editEvent(event)}
-                  className={SECONDARY_BUTTON_CLASS}
-                >
-                  Edit event
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    aria-label={`${rosterOpen ? "Hide" : "View"} entries for ${event.title}`}
+                    aria-expanded={rosterOpen}
+                    aria-controls={rosterId}
+                    onClick={() => setRosterEventId(rosterOpen ? null : event.id)}
+                    className={SECONDARY_BUTTON_CLASS}
+                  >
+                    {rosterOpen ? "Hide entries" : "View entries"}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Edit ${event.title}`}
+                    disabled={saving}
+                    onClick={() => editEvent(event)}
+                    className={SECONDARY_BUTTON_CLASS}
+                  >
+                    Edit event
+                  </button>
+                </div>
               </div>
               <dl className="flex flex-wrap gap-x-5 gap-y-2 text-xs">
                 {SCHEDULE_FIELDS.map(({ key, label }) => {
@@ -381,6 +499,9 @@ export function RacingEventsManager({
                   );
                 })}
               </dl>
+              <div id={rosterId} hidden={!rosterOpen}>
+                {rosterOpen && <EventRoster event={event} />}
+              </div>
             </li>
           );
         })}

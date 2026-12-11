@@ -30,6 +30,7 @@ from app.core.uploads import validate_banner_image_dimensions, validate_upload
 from app.models.cms import MediaAsset, PageSection, PageVersion, SitePage
 from app.models.content import ContactEnquiry, NewsArticle
 from app.models.directory import Collaborator, Partner, Sponsor
+from app.models.drivers import DriverProfile
 from app.models.integrations import WebhookEndpoint
 from app.models.racing import EventEntry, RaceResult, RacingEvent, racing_time_utc
 from app.models.users import AdminAuditLog, ApiServiceToken, User
@@ -320,6 +321,16 @@ class RaceResultCreateRequest(BaseModel):
     status_flag: str = Field(default="finished", pattern=r"^(finished|dnf|dsq|dns)$")
 
 
+class RacingEventEntryOut(BaseModel):
+    id: str
+    racing_name: str
+    status: str
+    car_number: str | None
+    car_model: str | None
+    team_name: str | None
+    created_at: datetime
+
+
 @router.get("/racing/events")
 async def admin_list_racing_events(
     db: AsyncSession = Depends(get_db),
@@ -354,6 +365,34 @@ async def admin_list_racing_events(
         }
         for e in rows
     ]
+
+
+@router.get("/racing/events/{event_id}/entries", response_model=list[RacingEventEntryOut])
+async def admin_list_racing_event_entries(
+    event_id: str,
+    db: AsyncSession = Depends(get_db),
+    _u: User = Depends(require_roles("owner", "admin", "steward")),
+):
+    if await db.scalar(select(RacingEvent.id).where(RacingEvent.id == event_id)) is None:
+        raise HTTPException(status_code=404, detail="Racing event not found.")
+
+    rows = (
+        await db.execute(
+            select(
+                EventEntry.id,
+                DriverProfile.racing_name,
+                EventEntry.status,
+                EventEntry.car_number,
+                EventEntry.car_model,
+                EventEntry.team_name,
+                EventEntry.created_at,
+            )
+            .join(DriverProfile, DriverProfile.id == EventEntry.driver_id)
+            .where(EventEntry.event_id == event_id)
+            .order_by(EventEntry.created_at, EventEntry.id)
+        )
+    ).mappings()
+    return [{**row, "created_at": racing_time_utc(row["created_at"])} for row in rows]
 
 
 @router.post("/racing/events", status_code=status.HTTP_201_CREATED)
