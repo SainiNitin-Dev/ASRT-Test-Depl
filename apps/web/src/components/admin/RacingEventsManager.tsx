@@ -9,6 +9,9 @@ import {
   type AdminRacingEventInput,
   type AdminRacingEventStatus,
 } from "@/lib/admin-api";
+import { RACING_EVENT_ELIGIBILITY_LABELS, type RacingEventEligibility } from "@/types/platform";
+
+type Notify = (type: "ok" | "err", text: string) => void;
 
 const STATUS_LABELS: Record<AdminRacingEventStatus, string> = {
   draft: "Draft",
@@ -64,6 +67,7 @@ const EMPTY_EVENT: EventForm = {
   max_entries: "",
   briefing_markdown: "",
   status: "draft",
+  eligibility: "driver",
   registration_opens_at: "",
   registration_closes_at: "",
   starts_at: "",
@@ -92,9 +96,11 @@ type RosterState =
   | { status: "ready"; entries: AdminRacingEventEntry[] }
   | { status: "error"; message: string };
 
-function EventRoster({ event }: { event: AdminRacingEvent }) {
+function EventRoster({ event, onNotify }: { event: AdminRacingEvent; onNotify: Notify }) {
   const [roster, setRoster] = useState<RosterState>({ status: "loading" });
   const [refreshCount, setRefreshCount] = useState(0);
+  const [actionInProgress, setActionInProgress] = useState(false);
+  const [reminderCount, setReminderCount] = useState<number | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -122,6 +128,50 @@ function EventRoster({ event }: { event: AdminRacingEvent }) {
       else groups.set(entry.status, [entry]);
     }
   }
+  const status = event.effective_status || event.status;
+  const upcoming = status === "upcoming" || status === "registration_open";
+  const seatedCount = (groups.get("registered")?.length ?? 0) + (groups.get("confirmed")?.length ?? 0);
+  const full = event.max_entries !== null && seatedCount >= event.max_entries;
+  const canRemind = upcoming && seatedCount > 0 && !!event.starts_at && Date.parse(event.starts_at) > Date.now();
+
+  function refreshRoster() {
+    setRoster({ status: "loading" });
+    setRefreshCount((count) => count + 1);
+  }
+
+  async function confirmEntry(entry: AdminRacingEventEntry) {
+    if (actionInProgress) return;
+    setActionInProgress(true);
+    try {
+      await adminApi.confirmRacingEventEntry(event.id, entry.id);
+      onNotify("ok", `${entry.racing_name}'s entry for ${event.title} is confirmed.`);
+      refreshRoster();
+    } catch (error) {
+      onNotify("err", error instanceof Error ? `${event.title} · ${error.message}` : "Could not confirm the entry.");
+    } finally {
+      setActionInProgress(false);
+    }
+  }
+
+  async function remindDrivers() {
+    if (actionInProgress || reminderCount !== null) return;
+    if (!window.confirm(`Send a Driver Portal reminder to registered and confirmed drivers for ${event.title}?`)) return;
+    setActionInProgress(true);
+    try {
+      const { notified_count } = await adminApi.remindRacingEventDrivers(event.id);
+      setReminderCount(notified_count);
+      onNotify(
+        "ok",
+        notified_count
+          ? `Sent ${notified_count} portal ${notified_count === 1 ? "reminder" : "reminders"} for ${event.title}.`
+          : `There are no new drivers to remind for ${event.title}.`,
+      );
+    } catch (error) {
+      onNotify("err", error instanceof Error ? `${event.title} · ${error.message}` : "Could not send the portal reminder.");
+    } finally {
+      setActionInProgress(false);
+    }
+  }
 
   return (
     <section aria-label={`Entries for ${event.title}`} className="space-y-3 border-t border-white/10 pt-3">
@@ -129,16 +179,29 @@ function EventRoster({ event }: { event: AdminRacingEvent }) {
         <h5 className="font-semibold text-white">Event entries</h5>
         <button
           type="button"
-          disabled={roster.status === "loading"}
+          disabled={roster.status === "loading" || actionInProgress}
           onClick={() => {
-            setRoster({ status: "loading" });
-            setRefreshCount((count) => count + 1);
+            setReminderCount(null);
+            refreshRoster();
           }}
           className={SECONDARY_BUTTON_CLASS}
         >
           Refresh entries
         </button>
       </div>
+      {canRemind && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <button
+            type="button"
+            disabled={actionInProgress || reminderCount !== null}
+            onClick={() => void remindDrivers()}
+            className={SECONDARY_BUTTON_CLASS}
+          >
+            {reminderCount === null ? "Send portal reminder" : reminderCount > 0 ? "Reminder sent" : "No new recipients"}
+          </button>
+          <p className="text-xs text-asrt-muted">Reminders go to registered or confirmed drivers in the Driver Portal.</p>
+        </div>
+      )}
       {roster.status === "loading" && (
         <p role="status" className="text-sm text-asrt-muted">Loading entries…</p>
       )}
@@ -148,11 +211,14 @@ function EventRoster({ event }: { event: AdminRacingEvent }) {
           <p className="text-sm text-asrt-muted">No entries for this event yet.</p>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">
-            {Array.from(groups, ([status, entries]) => (
-              <div key={status} className="min-w-0 border border-white/10 p-3">
+            {Array.from(groups, ([entryStatus, entries]) => (
+              <div key={entryStatus} className="min-w-0 border border-white/10 p-3">
                 <h6 className="text-sm font-semibold text-white">
-                  {ENTRY_STATUS_LABELS.get(status) ?? status} ({entries.length})
+                  {ENTRY_STATUS_LABELS.get(entryStatus) ?? entryStatus} ({entries.length})
                 </h6>
+                {upcoming && full && entryStatus === "waitlist" && entries.length > 0 && (
+                  <p className="mt-1 text-xs text-asrt-muted">The grid is full.</p>
+                )}
                 {entries.length > 0 && (
                   <ul className="mt-2 divide-y divide-white/10">
                     {entries.map((entry) => {
@@ -168,6 +234,17 @@ function EventRoster({ event }: { event: AdminRacingEvent }) {
                           <time dateTime={entry.created_at} className="text-xs text-asrt-muted">
                             {new Date(entry.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
                           </time>
+                          {upcoming && (entryStatus === "registered" || entryStatus === "waitlist") && (
+                            <button
+                              type="button"
+                              disabled={actionInProgress || (entryStatus === "waitlist" && full)}
+                              aria-label={`Confirm entry for ${entry.racing_name}`}
+                              onClick={() => void confirmEntry(entry)}
+                              className={`mt-2 block ${SECONDARY_BUTTON_CLASS}`}
+                            >
+                              {entryStatus === "waitlist" ? "Confirm from waitlist" : "Confirm entry"}
+                            </button>
+                          )}
                         </li>
                       );
                     })}
@@ -182,11 +259,7 @@ function EventRoster({ event }: { event: AdminRacingEvent }) {
   );
 }
 
-export function RacingEventsManager({
-  onNotify,
-}: {
-  onNotify: (type: "ok" | "err", text: string) => void;
-}) {
+export function RacingEventsManager({ onNotify }: { onNotify: Notify }) {
   const [events, setEvents] = useState<AdminRacingEvent[]>([]);
   const [form, setForm] = useState(EMPTY_EVENT);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -229,6 +302,7 @@ export function RacingEventsManager({
       max_entries: event.max_entries?.toString() ?? "",
       briefing_markdown: event.briefing_markdown,
       status: event.status,
+      eligibility: event.eligibility ?? "driver",
       registration_opens_at: toLocalInput(event.registration_opens_at),
       registration_closes_at: toLocalInput(event.registration_closes_at),
       starts_at: toLocalInput(event.starts_at),
@@ -361,6 +435,18 @@ export function RacingEventsManager({
               className={INPUT_CLASS}
             />
           </label>
+          <label className={LABEL_CLASS}>
+            Registration eligibility
+            <select
+              value={form.eligibility}
+              onChange={(event) => setField("eligibility", event.target.value as RacingEventEligibility)}
+              className={INPUT_CLASS}
+            >
+              {Object.entries(RACING_EVENT_ELIGIBILITY_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+          </label>
           <label className={`${LABEL_CLASS} sm:col-span-2 lg:col-span-3`}>
             Race briefing
             <textarea
@@ -398,6 +484,7 @@ export function RacingEventsManager({
             <p className="text-xs text-asrt-muted sm:col-span-2">
               Times use your device’s time zone ({timeZone}).
               {scheduled && " The schedule controls registration and the race status on ASRT."}
+              {editingId && " Entered drivers receive schedule changes and cancellations in the Driver Portal."}
             </p>
             {SCHEDULE_FIELDS.filter((field) => scheduled || !field.scheduledOnly).map(({ key, label }) => (
               <label key={key} className={LABEL_CLASS}>
@@ -460,6 +547,9 @@ export function RacingEventsManager({
                   <p className="text-xs text-asrt-muted">
                     {event.entries_count} active entries · {event.results_count} results
                   </p>
+                  <p className="text-xs text-asrt-muted">
+                    Registration · {RACING_EVENT_ELIGIBILITY_LABELS[event.eligibility ?? "driver"]}
+                  </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <button
@@ -500,7 +590,7 @@ export function RacingEventsManager({
                 })}
               </dl>
               <div id={rosterId} hidden={!rosterOpen}>
-                {rosterOpen && <EventRoster event={event} />}
+                {rosterOpen && <EventRoster event={event} onNotify={onNotify} />}
               </div>
             </li>
           );

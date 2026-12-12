@@ -1,6 +1,6 @@
 # ASRT.co Driver Network — Project Status
 
-- **Last updated** 2026-12-11
+- **Last updated** 2026-12-12
 - **Merged base** `development` at `0c7adec`, including the local event, guest-experience, and security changes
 - **Current milestone** Phase 2 of the owner's master specification, identity and security
 - **Completed slices** Verified-member access for Friends and chat, accurate Steam and Discord status, and the ARC API v1 handoff
@@ -19,9 +19,9 @@ Reviewed the [continuation handover](docs/REPORTS/ASRT_CONTINUATION_HANDOVER.md)
 | 2. Identity and security | PARTIAL | Steam sign-in, signed callbacks, and server-side access checks for directories, Friends, and private chat exist. Connected Accounts displays the current state and Discord verification expiry. Verify the live account flow and coordinate Steam reconnect and recovery behaviour with the owner. |
 | 3. Discord membership and ARC API | PARTIAL | The [ARC API v1 contract](docs/ARC_API_V1.md) is documented. Local tests confirm join, leave, and rejoin change the driver's access. Live verification against the official server needs owner-provisioned Discord configuration and a tester. |
 | 4. Simulator and Driver Network | PARTIAL | Automatic simulator detection, directories, profiles, friend requests, and chat exist. Validate Steam library access with the ASRT-owned key and refine per-simulator details and provider status. |
-| 5. Events and notifications | PARTIAL | Owner Studio supports timed events and shows registered, confirmed, waitlisted, and withdrawn entries for each race. Local tests cover roster authorization, event isolation, the selected-race sign-in return, registration, waitlist, and withdrawal. Confirm per-event eligibility rules and coordinate notification design before adding reminders or change and cancellation notices. |
-| 6. Pit Shop | PARTIAL | Import, affiliate tracking, test data isolation, and global visibility exist. Complete brand and price filters and verify refresh and stale handling with an approved retailer feed. |
-| 7. Owner Studio | PARTIAL | Owner sign-in, content tools, and banner draft preview, publication, and rollback exist. Extend previews using actual page components at desktop, tablet, and mobile sizes. |
+| 5. Events and notifications | PARTIAL | Owner Studio supports timed events, per-race eligibility, roster confirmation, and waitlist promotion when a seat is free. The Driver Portal receives entry confirmations, manual reminders for seated drivers, and race change and cancellation notices for current entrants. Email and Discord delivery still need coordination with the owner. |
+| 6. Pit Shop | PARTIAL | Import, affiliate tracking, test data isolation, visibility, and brand and INR price filters exist. Verify refresh and stale handling with an approved retailer feed. |
+| 7. Owner Studio | PARTIAL | Owner sign-in, content tools, banner publishing, and rollback exist. The desktop, tablet, and mobile banner previews use the same hero component as the public homepage and display the current draft and CMS copy. |
 | 8. ARC integration | BLOCKED | The owner is developing the bot separately. Joint testing needs a bot instance, a scoped service token, and official ASRT Discord configuration. |
 | 9. Quality and scale | PARTIAL | Local regression suite passes. Actual phone testing over mobile data, end-to-end accessibility and performance measurements, sustained load testing, and a PostgreSQL restore test remain open. |
 | 10. Oracle preparation | BLOCKED | Container configuration exists. PostgreSQL container staging remains unverified. Public deployment and DNS cutover require the owner's explicit approval. |
