@@ -446,6 +446,7 @@ export function DriverPublicProfileClient({ slug }: { slug: string }) {
                     <button
                       type="button"
                       onClick={() => setShowReport((v) => !v)}
+                      disabled={actionBusy}
                       aria-expanded={showReport}
                       title="Report driver"
                       className="asrt-button asrt-button--secondary"
@@ -496,6 +497,7 @@ export function DriverPublicProfileClient({ slug }: { slug: string }) {
               <div className="grid gap-3 sm:grid-cols-3">
                 <select
                   aria-label="Report category"
+                  disabled={actionBusy}
                   value={reportCategory}
                   onChange={(e) =>
                     setReportCategory(
@@ -517,6 +519,7 @@ export function DriverPublicProfileClient({ slug }: { slug: string }) {
                 <input
                   type="text"
                   required
+                  disabled={actionBusy}
                   minLength={5}
                   maxLength={2000}
                   id="driver-report-details"
@@ -529,7 +532,7 @@ export function DriverPublicProfileClient({ slug }: { slug: string }) {
                   className="asrt-input sm:col-span-2"
                 />
               </div>
-              <FieldError id="driver-report-error">{reportError}</FieldError>
+              <div aria-live="polite"><FieldError id="driver-report-error">{reportError}</FieldError></div>
               <div className="flex flex-wrap gap-2">
                 <button
                   type="submit"
@@ -541,6 +544,7 @@ export function DriverPublicProfileClient({ slug }: { slug: string }) {
                 <button
                   type="button"
                   onClick={() => setShowReport(false)}
+                  disabled={actionBusy}
                   className="asrt-button asrt-button--secondary"
                 >
                   Cancel

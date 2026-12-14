@@ -60,6 +60,9 @@ export function DriversHubClient() {
 
   const { effectiveAccessState, isSimulatingPreview, refreshSession } = usePlatformSession();
   const [session, setSession] = useState<AuthSessionResponse | null>(null);
+  const [sessionPending, setSessionPending] = useState(true);
+  const [sessionError, setSessionError] = useState(false);
+  const [sessionAttempt, setSessionAttempt] = useState(0);
   const [caps, setCaps] = useState<AuthCapabilities | null>(null);
   const [directories, setDirectories] = useState<SimulatorDirectoriesPayload | null>(null);
   const [drivers, setDrivers] = useState<DriverCard[]>([]);
@@ -102,6 +105,8 @@ export function DriversHubClient() {
     let active = true;
     let generation = 0;
     let expiryTimer: number | undefined;
+    setSessionPending(true);
+    setSessionError(false);
     const clearDirectory = () => {
       generation++;
       window.clearTimeout(expiryTimer);
@@ -120,6 +125,7 @@ export function DriversHubClient() {
           const delay = Date.parse(current.membership_expires_at) - Date.now();
           if (!(delay > 0)) {
             clearDirectory();
+            setSessionPending(false);
             return;
           }
           expiryTimer = window.setTimeout(() => {
@@ -134,10 +140,14 @@ export function DriversHubClient() {
         } else {
           setDirectories(null);
         }
+        if (active && request === generation) setSessionError(false);
       } catch {
         if (!active || request !== generation) return;
         setDirectories(null);
         setSession({ authenticated: false, access_state: "guest", user: null, driver: null });
+        setSessionError(true);
+      } finally {
+        if (active && request === generation) setSessionPending(false);
       }
     };
     void refresh();
@@ -154,7 +164,7 @@ export function DriversHubClient() {
       document.removeEventListener("visibilitychange", refresh);
       window.removeEventListener("pageshow", refresh);
     };
-  }, []);
+  }, [sessionAttempt]);
 
   useEffect(() => {
     setPage(0);
@@ -317,7 +327,7 @@ export function DriversHubClient() {
               </p>
 
               <div className="mt-8 grid gap-4 sm:grid-cols-2">
-                <div className="border border-white/[0.08] bg-[#0B0D12]/90 p-5 backdrop-blur-sm">
+                <div className="asrt-panel p-5">
                   <div className="flex items-center gap-2 text-xs text-emerald-400">
                     <BadgeCheck className="h-4 w-4" />
                     <span>Authorised Simulator Reflection</span>
@@ -327,7 +337,7 @@ export function DriversHubClient() {
                     Details are public. Never scrapes private pages or invents hours.
                   </p>
                 </div>
-                <div className="border border-white/[0.08] bg-[#0B0D12]/90 p-5 backdrop-blur-sm">
+                <div className="asrt-panel p-5">
                   <div className="flex items-center gap-2 text-xs text-asrt-goldLight">
                     <ShieldCheck className="h-4 w-4 text-asrt-gold" />
                     <span>Independent Per-Title Records</span>
@@ -343,7 +353,15 @@ export function DriversHubClient() {
             {/* Sign In / Active Session Card */}
             <div className="lg:col-span-5">
               <div className="asrt-panel p-7">
-                {session?.authenticated && session.driver ? (
+                {sessionPending ? (
+                  <Skeleton label="Checking driver account" rows={2} />
+                ) : sessionError ? (
+                  <StatePanel title="Could not check your account" tone="error"
+                    action={<button type="button" className="asrt-button asrt-button--secondary"
+                      onClick={() => setSessionAttempt((attempt) => attempt + 1)}>Try again</button>}>
+                    Check your connection, then retry to load your account and directory access.
+                  </StatePanel>
+                ) : session?.authenticated && session.driver ? (
                   <div>
                     <div className="flex items-center justify-between border-b border-white/[0.08] pb-4">
                       <span className="inline-flex items-center gap-2 text-xs text-emerald-400">
@@ -516,16 +534,16 @@ export function DriversHubClient() {
       </section>
 
       {/* Three-State Access Gate: Simulator Directories & Member Driver Discovery */}
-      {!canViewDirectory ? (
+      {sessionPending || sessionError ? null : !canViewDirectory ? (
         <section id="membership-access" className="scroll-mt-24 py-16 lg:py-20">
           <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
-            <div className="asrt-panel border-asrt-accent/35 p-8 lg:p-10">
-              <div className="inline-flex items-center gap-2 border border-asrt-accent/40 bg-asrt-accent/10 px-3 py-1 text-xs text-asrt-muted">
+            <div className="asrt-panel p-5 sm:p-8 lg:p-10">
+              <div className="asrt-meta inline-flex items-center gap-2">
                 <Lock className="h-3.5 w-3.5" />
                 <span>
                   {accessState === "steam_only"
-                    ? "State B · Steam Authenticated — Discord Server Verification Required"
-                    : "State A · Guest Access — Verified ASRT Members Only"}
+                    ? "Steam connected"
+                    : "Verified ASRT members only"}
                 </span>
               </div>
 
@@ -585,7 +603,7 @@ export function DriversHubClient() {
                     href={discordInviteUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 border border-[#5865F2]/60 bg-[#5865F2]/20 px-5 py-3 text-xs font-semibold text-white hover:bg-[#5865F2]/40"
+                    className="asrt-button asrt-button--secondary"
                   >
                     <DiscordLogo className="h-4 w-4" />
                     <span>Join ASRT Discord</span>
@@ -598,7 +616,7 @@ export function DriversHubClient() {
                 )}
 
                 {accessState === "steam_only" && !session?.driver?.discord_linked && (
-                  <Link href="/drivers/portal?tab=accounts" className="border border-indigo-400/60 bg-indigo-500/20 px-5 py-3 text-sm text-white">
+                  <Link href="/drivers/portal?tab=accounts" className="asrt-button asrt-button--primary">
                     Connect Discord
                   </Link>
                 )}
@@ -608,7 +626,7 @@ export function DriversHubClient() {
                     disabled={verifyBusy}
                     aria-busy={verifyBusy}
                     onClick={handleCheckDiscordMembership}
-                    className="border border-emerald-400/40 bg-emerald-500/15 px-5 py-3 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+                    className="asrt-button asrt-button--primary"
                   >
                     {verifyBusy ? "Checking Discord Server..." : "Verify My Discord Membership"}
                   </button>
@@ -617,7 +635,7 @@ export function DriversHubClient() {
                 {accessState === "steam_only" && (
                   <Link
                     href="/drivers/portal"
-                    className="border border-white/15 px-5 py-3 text-xs text-white hover:border-asrt-accent"
+                    className="asrt-button asrt-button--secondary"
                   >
                     Open My Driver Portal
                   </Link>
@@ -885,10 +903,10 @@ export function DriversHubClient() {
           {(page > 0 || hasNext) && (
             <nav aria-label="Driver directory pages" className="mt-6 flex items-center justify-center gap-4">
               <button type="button" disabled={page === 0 || loadingDrivers} onClick={() => setPage(page - 1)}
-                className="border border-white/20 px-4 py-2 text-sm disabled:opacity-40">Previous</button>
+                className="asrt-button asrt-button--secondary">Previous</button>
               <span className="text-sm text-asrt-muted">Page {page + 1}</span>
               <button type="button" disabled={!hasNext || loadingDrivers} onClick={() => setPage(page + 1)}
-                className="border border-white/20 px-4 py-2 text-sm disabled:opacity-40">Next</button>
+                className="asrt-button asrt-button--secondary">Next</button>
             </nav>
           )}
         </div>
