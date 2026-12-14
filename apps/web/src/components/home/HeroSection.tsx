@@ -94,6 +94,7 @@ export function HeroSection({ section, brand, preview, activeMembers }: HeroSect
   const Headline = isPreview ? "h2" : "h1";
   const Action = isPreview ? "span" : "a";
   const stacked = preview?.viewport === "mobile";
+  const previewButton = isPreview ? " !min-h-0 !px-2 !py-1.5 !text-xs" : "";
   const imageStyle = {
     objectPosition: `${banner?.focal_x ?? 68}% ${banner?.focal_y ?? 52}%`,
     transform: `scale(${banner?.zoom ?? 1})`,
@@ -111,10 +112,10 @@ export function HeroSection({ section, brand, preview, activeMembers }: HeroSect
           ? `min-h-0 flex-1 ${stacked ? "grid-rows-[minmax(0,auto)_minmax(96px,1fr)]" : "grid-cols-[5fr_7fr]"}`
           : "gap-6 px-4 pb-8 pt-8 sm:px-8 md:grid-cols-[5fr_7fr] md:items-stretch md:gap-8 md:py-12 lg:gap-12"
       }`}>
-        <div className={isPreview ? "max-h-full min-h-0 self-center overflow-y-auto px-[5cqw] py-[4cqw]" : "self-center pb-2 md:py-8"}>
+        <div className={isPreview ? "max-h-full min-h-0 self-center overflow-y-auto px-[4cqw] py-[3cqw]" : "self-center pb-2 md:py-8"}>
           <p className="asrt-eyebrow">ASRT Sim Racing Community</p>
-          <Headline className={`asrt-display-hero mt-4 ${
-            isPreview ? "break-words text-[clamp(1.25rem,6cqw,4.5rem)]" : "text-[clamp(3rem,6.25vw,5.5rem)]"
+          <Headline className={`asrt-display-hero ${
+            isPreview ? "mt-2 break-words text-[clamp(1.25rem,6cqw,4.5rem)]" : "mt-4 text-[clamp(3rem,6.25vw,5.5rem)]"
           }`}>
             {heading}
           </Headline>
@@ -123,16 +124,17 @@ export function HeroSection({ section, brand, preview, activeMembers }: HeroSect
           </p>
 
           <div className={`flex flex-wrap items-center gap-2 ${isPreview ? "mt-3" : "mt-6 sm:gap-3"}`}>
-            <Action href={isPreview ? undefined : "/racing"} className="asrt-button asrt-button--primary">
+            <Action href={isPreview ? undefined : "/racing"} className={"asrt-button asrt-button--primary" + previewButton}>
               {c.race_label || "Find a race"} <ArrowRight aria-hidden="true" className="size-4" />
             </Action>
             {c.destinations !== false && (
-              <Action href={isPreview ? undefined : "#explore-asrt"} className="asrt-button asrt-button--secondary">
+              <Action href={isPreview ? undefined : "#explore-asrt"} className={"asrt-button asrt-button--secondary" + previewButton}>
                 {exploreLabel && exploreLabel.toLowerCase() !== "find a race" ? exploreLabel : "Explore ASRT"}
               </Action>
             )}
           </div>
-          <Action href={isPreview ? undefined : "/sim-shepherds"} className="asrt-link mt-4 inline-flex items-center gap-2 text-sm">
+          <Action href={isPreview ? undefined : "/sim-shepherds"}
+            className={"asrt-link inline-flex items-center gap-2 " + (isPreview ? "mt-2 text-xs" : "mt-4 text-sm")}>
             {c.division_label || "Know more about Sim Shepherds"} <ArrowUpRight aria-hidden="true" className="size-4" />
           </Action>
         </div>
