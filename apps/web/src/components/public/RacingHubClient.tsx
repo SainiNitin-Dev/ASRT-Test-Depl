@@ -4,6 +4,7 @@ import Link from "next/link";
 import React, { useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, Calendar, Flag, Trophy } from "lucide-react";
 
+import { Skeleton, StatePanel } from "@/components/ui/Feedback";
 import { PUBLIC_API_BASE } from "@/lib/api";
 import { getDriverPortalEventUrl } from "@/lib/driver-api";
 import { RACING_EVENT_ELIGIBILITY_LABELS, type RacingEventCard } from "@/types/platform";
@@ -40,47 +41,28 @@ export function RacingHubClient() {
     simFilter === "all" ? events : events.filter((e) => e.simulator.toLowerCase() === simFilter);
 
   return (
-    <div className="min-h-screen bg-asrt-bg">
-      <section className="relative overflow-hidden border-b border-white/[0.08] py-20 lg:py-24">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-          <img
-            src="/images/asrt-racing-grid.jpg"
-            alt=""
-            className="h-full w-full object-cover object-center opacity-45"
-          />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#07080A] via-[#07080A]/82 to-[#07080A]/50" />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#07080A] via-transparent to-[#07080A]/60" />
-        </div>
-        <div className="relative z-10 mx-auto max-w-7xl px-5 sm:px-8">
-          <div className="mb-4 inline-flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.26em] text-asrt-goldLight">
-            <span className="h-[1px] w-7 bg-asrt-gold" />
-            <span>Track Operations &amp; Championships</span>
-          </div>
-          <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-            <div>
-              <h1 className="asrt-display-section text-5xl sm:text-6xl">
-                Racing &amp; Events
-              </h1>
-              <p className="asrt-lead mt-4">
-                Official ASRT championships, endurance events, driver entry lists, race briefings,
-                and verified race results.
-              </p>
-            </div>
-            <Link
-              href="/drivers/portal"
-              className="asrt-panel-chamfer inline-flex items-center gap-2 bg-asrt-accent px-5 py-3 font-mono text-xs font-semibold uppercase tracking-wider text-white hover:bg-asrt-accentHover"
-            >
-              <span>Manage My Registrations</span>
-              <ArrowRight className="h-4 w-4" />
+    <div className="min-h-[70vh] bg-asrt-bg">
+      <section className="border-b border-white/10 py-10 sm:py-14">
+        <div className="mx-auto grid max-w-7xl items-center gap-6 px-4 sm:px-8 md:grid-cols-[5fr_7fr] md:gap-8">
+          <div className="min-w-0">
+            <p className="asrt-meta mb-2">Track operations &amp; championships</p>
+            <h1 className="asrt-display-section text-5xl sm:text-6xl">Racing &amp; Events</h1>
+            <p className="asrt-lead mt-4">
+              Official ASRT championships, endurance events, driver entry lists, race briefings,
+              and verified race results.
+            </p>
+            <Link href="/drivers/portal" className="asrt-button asrt-button--primary mt-6">
+              Manage my registrations <ArrowRight aria-hidden="true" className="size-4" />
             </Link>
           </div>
+          <img src="/images/asrt-racing-grid.jpg" alt="" className="aspect-[2/1] w-full rounded-xl object-cover" />
         </div>
       </section>
 
       <section className="py-14 lg:py-16">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-6">
-            <h2 className="font-display text-3xl font-bold uppercase text-white">
+            <h2 className="asrt-display-section text-3xl">
               Published Events{!loading && !loadError && ` (${filtered.length})`}
             </h2>
             <div className="flex flex-wrap gap-1.5">
@@ -89,11 +71,8 @@ export function RacingHubClient() {
                   key={k}
                   type="button"
                   onClick={() => setSimFilter(k)}
-                  className={`border px-3 py-1.5 font-mono text-[11px] uppercase transition-colors ${
-                    simFilter === k
-                      ? "border-asrt-gold/70 bg-asrt-gold/15 text-white"
-                      : "border-white/10 bg-asrt-surface text-asrt-muted hover:border-white/25 hover:text-white"
-                  }`}
+                  aria-pressed={simFilter === k}
+                  className={"asrt-button asrt-button--secondary" + (simFilter === k ? " asrt-current" : "")}
                 >
                   {k === "all" ? "All Sims" : k.toUpperCase()}
                 </button>
@@ -102,14 +81,14 @@ export function RacingHubClient() {
           </div>
 
           {loading ? (
-            <p className="mt-10 font-mono text-xs uppercase text-asrt-muted">Loading events...</p>
+            <Skeleton label="Loading races" className="mt-8" />
           ) : loadError ? (
-            <div className="asrt-panel mt-10 p-10 text-center">
+            <div className="asrt-panel mt-8 p-6 text-center sm:p-10">
               <p role="alert" className="text-sm text-asrt-muted">The race calendar could not load.</p>
               <button
                 type="button"
                 onClick={() => setLoadAttempt((attempt) => attempt + 1)}
-                className="mt-4 text-sm text-white underline"
+                className="asrt-button asrt-button--secondary mt-4"
               >
                 Try again
               </button>
@@ -120,16 +99,16 @@ export function RacingHubClient() {
                 <Link
                   key={evt.id}
                   href={`/racing/${evt.slug}`}
-                  className="asrt-panel asrt-panel-chamfer asrt-card-hover group flex flex-col justify-between p-6"
+                  className="asrt-panel asrt-card-hover group flex flex-col justify-between p-6"
                 >
                   <div>
-                    <div className="flex items-center justify-between font-mono text-[10px] uppercase">
-                      <span className="text-asrt-accent">{evt.simulator.toUpperCase()}</span>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-asrt-muted">{evt.simulator.toUpperCase()}</span>
                       <span className="border border-white/15 px-2 py-0.5 text-white">
                         {evt.status.replace("_", " ")}
                       </span>
                     </div>
-                    <h3 className="mt-3 font-display text-2xl font-bold uppercase text-white group-hover:text-asrt-accent">
+                    <h3 className="asrt-display-section mt-3 text-2xl group-hover:text-asrt-text">
                       {evt.title}
                     </h3>
                     <p className="mt-1 text-xs text-asrt-muted">
@@ -139,27 +118,27 @@ export function RacingHubClient() {
                       Registration · {RACING_EVENT_ELIGIBILITY_LABELS[evt.eligibility ?? "driver"]}
                     </p>
                     {evt.starts_at && (
-                      <p className="mt-3 inline-flex items-center gap-1.5 font-mono text-[11px] text-asrt-text">
-                        <Calendar className="h-3.5 w-3.5 text-asrt-accent" />
+                      <p className="mt-3 inline-flex items-center gap-1.5 text-xs text-asrt-text">
+                        <Calendar className="h-3.5 w-3.5 text-asrt-muted" />
                         <span>{new Date(evt.starts_at).toLocaleString()}</span>
                       </p>
                     )}
                   </div>
-                  <div className="mt-5 flex items-center justify-between border-t border-white/[0.06] pt-3 font-mono text-[11px] uppercase text-asrt-muted group-hover:text-white">
+                  <div className="mt-5 flex items-center justify-between border-t border-white/[0.06] pt-3 text-xs text-asrt-muted group-hover:text-white">
                     <span>Event Briefing &amp; Results</span>
-                    <ArrowRight className="h-3.5 w-3.5 text-asrt-accent" />
+                    <ArrowRight className="h-3.5 w-3.5 text-asrt-muted" />
                   </div>
                 </Link>
               ))}
             </div>
           ) : (
-            <div className="asrt-panel mt-10 p-10 text-center">
+            <div className="asrt-panel mt-8 p-6 text-center sm:p-10">
               <Flag className="mx-auto h-10 w-10 text-asrt-accent/70" />
-              <h3 className="mt-4 font-display text-3xl font-bold uppercase text-white">
+              <h3 className="asrt-display-section mt-4 text-3xl">
                 {events.length > 0 ? "No events for this simulator" : "No races on the calendar yet"}
               </h3>
               {events.length > 0 && (
-                <button type="button" onClick={() => setSimFilter("all")} className="mt-4 text-sm text-white underline">
+                <button type="button" onClick={() => setSimFilter("all")} className="asrt-button asrt-button--secondary mt-4">
                   Show events for all simulators
                 </button>
               )}
@@ -233,30 +212,24 @@ export function RacingEventDetailClient({ slug }: { slug: string }) {
   }, [slug, loadAttempt]);
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-asrt-bg py-20 text-center font-mono text-xs uppercase text-asrt-muted">
-        Loading Event Briefing...
-      </div>
-    );
+    return <Skeleton label="Loading race briefing" className="mx-auto min-h-[60vh] max-w-5xl px-4 py-12 sm:px-8" />;
   }
+
   if (!evt || loadError) {
     return (
-      <div className="min-h-screen bg-asrt-bg py-20 text-center">
-        <p className="font-display text-3xl font-bold uppercase text-white">
-          {loadError ? "The race briefing could not load" : "Event not found"}
-        </p>
-        {loadError && (
-          <button
-            type="button"
-            onClick={() => setLoadAttempt((attempt) => attempt + 1)}
-            className="mx-auto mt-4 block text-sm text-white underline"
-          >
-            Try again
-          </button>
-        )}
-        <Link href="/racing" className="mt-4 inline-flex items-center gap-2 text-xs text-asrt-accent">
-          <ArrowLeft className="h-4 w-4" /> Back to Racing Centre
-        </Link>
+      <div className="mx-auto min-h-[60vh] max-w-3xl px-4 py-12 sm:px-8">
+        <StatePanel heading="h1" tone={loadError ? "error" : "neutral"}
+          title={loadError ? "The race briefing could not load" : "Event not found"}
+          action={
+            <>
+              {loadError && <button type="button" className="asrt-button asrt-button--primary"
+                onClick={() => setLoadAttempt((attempt) => attempt + 1)}>Try again</button>}
+              <Link href="/racing" className="asrt-button asrt-button--secondary">
+                <ArrowLeft aria-hidden="true" className="size-4" /> Back to Racing Centre
+              </Link>
+            </>
+          }
+        />
       </div>
     );
   }
@@ -277,19 +250,19 @@ export function RaceView({ evt }: { evt: EventDetailPayload }) {
       <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
         <Link
           href="/racing"
-          className="inline-flex items-center gap-2 font-mono text-xs uppercase text-asrt-muted hover:text-white"
+          className="inline-flex items-center gap-2 text-xs text-asrt-muted hover:text-white"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           <span>Back to Racing Centre</span>
         </Link>
 
-        <section className="asrt-panel asrt-panel-chamfer mt-6 p-8">
+        <section className="asrt-panel mt-6 p-5 sm:p-8">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <p className="font-mono text-xs uppercase text-asrt-accent">
+              <p className="text-xs text-asrt-muted">
                 {evt.simulator.toUpperCase()} · {evt.status.replace("_", " ")}
               </p>
-              <h1 className="mt-2 font-display text-4xl font-extrabold uppercase text-white sm:text-5xl">
+              <h1 className="asrt-display-section mt-2 text-4xl sm:text-5xl">
                 {evt.title}
               </h1>
               <p className="mt-2 text-sm text-asrt-muted">
@@ -300,7 +273,7 @@ export function RaceView({ evt }: { evt: EventDetailPayload }) {
             {evt.status === "registration_open" && (
               <Link
                 href={getDriverPortalEventUrl(evt.id)}
-                className="asrt-panel-chamfer bg-asrt-accent px-5 py-3 font-mono text-xs font-semibold uppercase text-white"
+                className="asrt-button asrt-button--primary"
               >
                 Register for this race
               </Link>
@@ -331,7 +304,7 @@ export function RaceView({ evt }: { evt: EventDetailPayload }) {
 
         <div className="mt-8 grid gap-6 lg:grid-cols-2">
           <section className="asrt-panel p-6">
-            <h2 className="font-display text-2xl font-bold uppercase text-white">
+            <h2 className="asrt-display-section text-2xl">
               Entry List ({evt.entries.length - waitlistCount}
               {evt.max_entries ? ` / ${evt.max_entries}` : ""})
             </h2>
@@ -341,12 +314,12 @@ export function RaceView({ evt }: { evt: EventDetailPayload }) {
             {evt.entries.length > 0 ? (
               <ul className="mt-4 divide-y divide-white/[0.06] text-xs">
                 {evt.entries.map((en, idx) => (
-                  <li key={idx} className="flex items-center justify-between py-2.5">
+                  <li key={idx} className="flex items-center justify-between gap-3 py-3">
                     <span className="font-semibold text-white">
                       {en.car_number ? `#${en.car_number} ` : ""}
                       {en.driver_name}
                     </span>
-                    <span className="text-right font-mono text-asrt-muted">
+                    <span className="text-right text-asrt-muted">
                       {en.car_model || (en.status === "waitlist" ? "Waitlisted" : en.status)}
                       {en.car_model && en.status === "waitlist" && " · Waitlisted"}
                     </span>
@@ -359,18 +332,18 @@ export function RaceView({ evt }: { evt: EventDetailPayload }) {
           </section>
 
           <section className="asrt-panel p-6">
-            <h2 className="flex items-center gap-2 font-display text-2xl font-bold uppercase text-white">
-              <Trophy className="h-5 w-5 text-asrt-accent" />
+            <h2 className="asrt-display-section flex items-center gap-2 text-2xl">
+              <Trophy className="h-5 w-5 text-asrt-muted" />
               <span>Verified Results ({evt.results.length})</span>
             </h2>
             {evt.results.length > 0 ? (
               <ul className="mt-4 divide-y divide-white/[0.06] text-xs">
                 {evt.results.map((r, idx) => (
-                  <li key={idx} className="flex items-center justify-between py-2.5">
+                  <li key={idx} className="flex items-center justify-between gap-3 py-3">
                     <span className="font-semibold text-white">
                       P{r.position} · {r.driver_name}
                     </span>
-                    <span className="font-mono text-asrt-accent">
+                    <span className="text-asrt-muted">
                       {r.points_awarded} pts · {r.laps_completed} laps
                     </span>
                   </li>
