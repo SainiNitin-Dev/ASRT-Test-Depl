@@ -5,9 +5,11 @@ import React from "react";
 import { Footer } from "@/components/layout/Footer";
 import { MotionConfigWrapper } from "@/components/layout/MotionConfigWrapper";
 import { Navbar } from "@/components/layout/Navbar";
+import { OfflineStatus } from "@/components/layout/OfflineStatus";
 import { PlatformSessionProvider } from "@/components/layout/OwnerPreviewContext";
 import { PageTransitionWrapper } from "@/components/layout/PageTransitionWrapper";
 import { fetchHomePageData } from "@/lib/api";
+import { DEFAULT_HOME_PAYLOAD } from "@/lib/cms-defaults";
 
 import "./globals.css";
 
@@ -44,6 +46,16 @@ export const metadata: Metadata = {
     "ASRT brings Indian and international sim racers together across Assetto Corsa Competizione, Le Mans Ultimate, and iRacing.",
 };
 
+const brandColors = {
+  "--asrt-bg": "background_color",
+  "--asrt-surface": "surface_color",
+  "--asrt-surface-elevated": "surface_elevated_color",
+  "--asrt-accent": "accent_color",
+  "--asrt-accent-hover": "accent_hover_color",
+  "--asrt-text": "text_color",
+  "--asrt-text-muted": "muted_text_color",
+} as const;
+
 export default async function RootLayout({
   children,
 }: Readonly<{
@@ -52,15 +64,11 @@ export default async function RootLayout({
   const { data } = await fetchHomePageData();
   const b = data.brand;
 
-  const cssVariables = {
-    "--asrt-bg": b.background_color,
-    "--asrt-surface": b.surface_color,
-    "--asrt-surface-elevated": b.surface_elevated_color,
-    "--asrt-accent": b.accent_color,
-    "--asrt-accent-hover": b.accent_hover_color,
-    "--asrt-text": b.text_color,
-    "--asrt-text-muted": b.muted_text_color,
-  } as React.CSSProperties;
+  const cssVariables = Object.fromEntries(
+    Object.entries(brandColors)
+      .filter(([, field]) => b[field].toLowerCase() !== DEFAULT_HOME_PAYLOAD.brand[field].toLowerCase())
+      .map(([variable, field]) => [variable, b[field]])
+  ) as React.CSSProperties;
 
   return (
     <html
@@ -73,7 +81,7 @@ export default async function RootLayout({
           <PlatformSessionProvider>
             <a
               href="#main-content"
-              className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:bg-asrt-accent focus:px-4 focus:py-2 focus:font-mono focus:text-xs focus:uppercase focus:text-white"
+              className="asrt-button asrt-button--primary sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100]"
             >
               Skip to content
             </a>
@@ -82,10 +90,11 @@ export default async function RootLayout({
               navigation={data.navigation}
               pitShopFeatured={data.verified_stats.pit_shop_has_current_offers === true}
             />
-            <main id="main-content">
+            <main id="main-content" tabIndex={-1}>
               <PageTransitionWrapper>{children}</PageTransitionWrapper>
             </main>
             <Footer brand={b} />
+            <OfflineStatus />
           </PlatformSessionProvider>
         </MotionConfigWrapper>
       </body>

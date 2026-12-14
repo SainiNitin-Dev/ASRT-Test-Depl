@@ -1,15 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import React, { useEffect, useState } from "react";
-import { ArrowLeft, ArrowRight, ExternalLink, Handshake, ShieldCheck } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowLeft, ArrowRight, ExternalLink } from "lucide-react";
 
+import { Skeleton, StatePanel } from "@/components/ui/Feedback";
 import { PUBLIC_API_BASE } from "@/lib/api";
 import { resolveApiMediaUrl } from "@/lib/driver-api";
 import type { DirectoryCard } from "@/types/platform";
 
+const directoryLinks = [
+  { kind: "partners", label: "Partners" },
+  { kind: "collaborators", label: "Collaborators" },
+  { kind: "sponsors", label: "Sponsors" },
+] as const;
+type DirectoryKind = (typeof directoryLinks)[number]["kind"];
+
 interface DirectoryListConfig {
-  kind: "partners" | "collaborators" | "sponsors";
+  kind: DirectoryKind;
   sector: string;
   eyebrow: string;
   title: string;
@@ -22,146 +30,87 @@ interface DirectoryListConfig {
 export function DirectoryListClient({ config }: { config: DirectoryListConfig }) {
   const [items, setItems] = useState<DirectoryCard[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    fetch(`${PUBLIC_API_BASE}/public/${config.kind}`)
-      .then((r) => (r.ok ? r.json() : []))
-      .then((data) => setItems(Array.isArray(data) ? data : []))
-      .catch(() => setItems([]))
-      .finally(() => setLoading(false));
-  }, [config.kind]);
+    const controller = new AbortController();
+    setLoading(true);
+    setLoadError(false);
+    fetch(`${PUBLIC_API_BASE}/public/${config.kind}`, { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Directory request failed.");
+        const data = await response.json();
+        if (!Array.isArray(data)) throw new Error("Directory response was invalid.");
+        if (!controller.signal.aborted) setItems(data);
+      })
+      .catch(() => { if (!controller.signal.aborted) setLoadError(true); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [config.kind, attempt]);
 
   return (
-    <div className="min-h-screen bg-asrt-bg">
-      <section className="relative overflow-hidden border-b border-white/[0.08] py-16 lg:py-20">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gold-radial" />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-telemetry-grid opacity-20"
-        />
-        <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="mb-4 inline-flex items-center gap-3 font-mono text-[11px] uppercase tracking-[0.22em] text-asrt-muted">
-            <span className="text-asrt-goldLight">{config.sector}</span>
-            <span className="h-px w-6 bg-white/15" />
-            <span>{config.eyebrow}</span>
-          </div>
-          <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-            <div>
-              <h1 className="font-display text-5xl font-extrabold uppercase leading-[0.94] text-white sm:text-6xl">
-                {config.title}
-              </h1>
-              <p className="mt-4 max-w-2xl text-base leading-relaxed text-asrt-muted">
-                {config.description}
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Link
-                href="/partners"
-                className={`border px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider transition-colors ${
-                  config.kind === "partners"
-                    ? "border-asrt-gold/70 bg-asrt-gold/15 text-white"
-                    : "border-white/12 text-asrt-muted hover:border-white/25 hover:text-white"
-                }`}
-              >
-                Partners
+    <div className="min-h-[70vh] bg-asrt-bg">
+      <header className="border-b border-white/10 py-10 sm:py-16">
+        <div className="mx-auto max-w-7xl px-4 sm:px-8">
+          <p className="asrt-meta">{config.eyebrow}</p>
+          <h1 className="asrt-display-section mt-2 text-5xl sm:text-6xl">{config.title}</h1>
+          <p className="asrt-lead mt-4">{config.description}</p>
+          <nav className="mt-6 flex flex-wrap gap-2" aria-label="Organisation directories">
+            {directoryLinks.map(({ kind, label }) => (
+              <Link key={kind} href={"/" + kind} aria-current={config.kind === kind ? "page" : undefined}
+                className={"asrt-button asrt-button--secondary" + (config.kind === kind ? " asrt-current" : "")}>
+                {label}
               </Link>
-              <Link
-                href="/collaborators"
-                className={`border px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider transition-colors ${
-                  config.kind === "collaborators"
-                    ? "border-asrt-gold/70 bg-asrt-gold/15 text-white"
-                    : "border-white/12 text-asrt-muted hover:border-white/25 hover:text-white"
-                }`}
-              >
-                Collaborators
-              </Link>
-              <Link
-                href="/sponsors"
-                className={`border px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider transition-colors ${
-                  config.kind === "sponsors"
-                    ? "border-asrt-gold/70 bg-asrt-gold/15 text-white"
-                    : "border-white/12 text-asrt-muted hover:border-white/25 hover:text-white"
-                }`}
-              >
-                Sponsors
-              </Link>
-            </div>
-          </div>
+            ))}
+          </nav>
         </div>
-      </section>
+      </header>
 
-      <section className="py-14 lg:py-16">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          {loading ? (
-            <p className="font-mono text-xs uppercase tracking-widest text-asrt-muted">
-              Loading directory...
-            </p>
-          ) : items.length > 0 ? (
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {items.map((item) => (
-                <Link
-                  key={item.id}
-                  href={`/${config.kind}/${item.slug}`}
-                  className="asrt-panel asrt-card-hover group flex flex-col justify-between overflow-hidden"
-                >
-                  {/* Premium Architectural Brand Logo Showcase */}
-                  <div className="flex h-36 items-center justify-center border-b border-white/[0.07] bg-[#090B0F] px-8 py-6">
-                    {item.logo_url ? (
-                      <img
-                        src={resolveApiMediaUrl(item.logo_url)}
-                        alt={`${item.name} official logo`}
-                        className="max-h-20 max-w-[200px] object-contain transition-transform duration-300 group-hover:scale-105"
-                      />
-                    ) : (
-                      <span className="font-display text-3xl font-extrabold uppercase tracking-[0.08em] text-white/80">
-                        {item.name}
-                      </span>
-                    )}
+      <section className="mx-auto max-w-7xl px-4 py-8 sm:px-8 sm:py-12" aria-label={config.title + " directory"}>
+        {loading ? (
+          <Skeleton label={"Loading " + config.kind} />
+        ) : loadError ? (
+          <StatePanel tone="error" title="Directory could not load"
+            action={<button type="button" className="asrt-button asrt-button--secondary" onClick={() => setAttempt(attempt + 1)}>Try again</button>}>
+            Try loading the directory again.
+          </StatePanel>
+        ) : items.length ? (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {items.map((item) => (
+              <Link key={item.id} href={`/${config.kind}/${item.slug}`}
+                className="asrt-panel asrt-card-hover flex min-w-0 flex-col overflow-hidden">
+                {item.logo_url && (
+                  <div className="flex h-32 items-center justify-center border-b border-white/10 bg-asrt-bg p-4">
+                    <img src={resolveApiMediaUrl(item.logo_url)} alt="" loading="lazy"
+                      className="max-h-20 w-auto max-w-full object-contain" />
                   </div>
-
-                  <div className="flex flex-1 flex-col justify-between p-6">
-                    <div>
-                      <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-asrt-goldLight">
-                        {item.category_label}
-                      </span>
-                      <h2 className="mt-2 font-display text-3xl font-bold uppercase text-white group-hover:text-asrt-goldLight">
-                        {item.name}
-                    </h2>
-                    {item.tagline && (
-                      <p className="mt-2 text-sm text-asrt-muted">{item.tagline}</p>
-                    )}
+                )}
+                <div className="flex flex-1 flex-col p-5">
+                  {item.category_label && <p className="asrt-meta">{item.category_label}</p>}
+                  <h2 className="asrt-display-section mt-1 text-3xl">{item.name}</h2>
+                  {item.tagline && <p className="mt-2 text-sm text-asrt-muted">{item.tagline}</p>}
+                  <div className="mt-auto flex items-center justify-between gap-2 pt-5 text-sm text-asrt-muted">
+                    <span>Open profile</span>
+                    <ArrowRight aria-hidden="true" size={16} strokeWidth={1.5} />
                   </div>
-                    <div className="mt-6 flex items-center justify-between border-t border-white/[0.06] pt-3 font-mono text-[11px] uppercase text-asrt-muted group-hover:text-white">
-                      <span>Open Profile</span>
-                      <ArrowRight className="h-3.5 w-3.5 text-asrt-goldLight" />
-                    </div>
-                  </div>
-                </Link>
-              ))}
-            </div>
-          ) : (
-            <div className="asrt-panel p-10 text-center">
-              <Handshake className="mx-auto h-10 w-10 text-asrt-accent/70" />
-              <h2 className="mt-4 font-display text-3xl font-bold uppercase text-white">
-                {config.emptyTitle}
-              </h2>
-              <p className="mx-auto mt-3 max-w-xl text-sm text-asrt-muted">{config.emptyCopy}</p>
-              <Link
-                href={`/contact?type=${config.enquiryType}`}
-                className="asrt-panel-chamfer mt-6 inline-flex items-center gap-2 bg-asrt-accent px-5 py-2.5 font-mono text-xs font-semibold uppercase text-white"
-              >
-                <span>Submit Enquiry</span>
-                <ArrowRight className="h-4 w-4" />
+                </div>
               </Link>
-            </div>
-          )}
-        </div>
+            ))}
+          </div>
+        ) : (
+          <StatePanel title={config.emptyTitle} action={
+            <Link href={`/contact?type=${config.enquiryType}`} className="asrt-button asrt-button--secondary">
+              Submit enquiry <ArrowRight aria-hidden="true" size={16} strokeWidth={1.5} />
+            </Link>
+          }>{config.emptyCopy}</StatePanel>
+        )}
       </section>
     </div>
   );
 }
 
-interface DirectoryDetailData {
+export interface DirectoryDetailData {
   id: string;
   slug: string;
   name: string;
@@ -178,133 +127,96 @@ interface DirectoryDetailData {
   campaign_description?: string;
 }
 
-export function DirectoryDetailClient({
-  kind,
-  slug,
-}: {
-  kind: "partners" | "collaborators" | "sponsors";
-  slug: string;
-}) {
+export function DirectoryDetailClient({ kind, slug }: { kind: DirectoryKind; slug: string }) {
   const [item, setItem] = useState<DirectoryDetailData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    fetch(`${PUBLIC_API_BASE}/public/${kind}/${encodeURIComponent(slug)}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then(setItem)
-      .catch(() => setItem(null))
-      .finally(() => setLoading(false));
-  }, [kind, slug]);
+    const controller = new AbortController();
+    setLoading(true);
+    setLoadError(false);
+    fetch(`${PUBLIC_API_BASE}/public/${kind}/${encodeURIComponent(slug)}`, { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok && response.status !== 404) throw new Error("Profile request failed.");
+        const data = response.ok ? await response.json() : null;
+        if (!controller.signal.aborted) setItem(data);
+      })
+      .catch(() => { if (!controller.signal.aborted) setLoadError(true); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [kind, slug, attempt]);
 
-  if (loading) {
+  if (loading || loadError || !item) {
     return (
-      <div className="min-h-screen bg-asrt-bg py-20 text-center font-mono text-xs uppercase text-asrt-muted">
-        Loading profile...
+      <div className="mx-auto min-h-[60vh] max-w-3xl px-4 py-12 sm:px-8">
+        {loading ? <Skeleton label="Loading organisation profile" /> : (
+          <StatePanel heading="h1" tone={loadError ? "error" : "neutral"}
+            title={loadError ? "Profile could not load" : "Profile not found"} action={
+              <>
+                {loadError && <button type="button" onClick={() => setAttempt(attempt + 1)}
+                  className="asrt-button asrt-button--primary">Try again</button>}
+                <Link href={`/${kind}`} className="asrt-button asrt-button--secondary">Back to {kind}</Link>
+              </>
+            }>{loadError ? "Retry to load this profile." : "This listing is unavailable."}</StatePanel>
+        )}
       </div>
     );
   }
 
-  if (!item) {
-    return (
-      <div className="min-h-screen bg-asrt-bg py-20 text-center">
-        <p className="font-display text-3xl font-bold uppercase text-white">Profile Not Found</p>
-        <Link
-          href={`/${kind}`}
-          className="mt-4 inline-flex items-center gap-2 font-mono text-xs uppercase text-asrt-accent"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          <span>Back to {kind}</span>
-        </Link>
-      </div>
-    );
-  }
+  return <DirectoryView item={item} kind={kind} />;
+}
 
+export function DirectoryView({ item, kind }: { item: DirectoryDetailData; kind: string }) {
   const links = [
-    { label: "Official Website", url: item.website_url },
+    { label: "Official website", url: item.website_url },
     { label: "Instagram", url: item.instagram_url },
     { label: "YouTube", url: item.youtube_url },
     { label: "Discord", url: item.discord_url },
-  ].filter((l) => Boolean(l.url));
+  ].filter((link) => link.url && /^https?:\/\//i.test(link.url));
 
   return (
-    <div className="min-h-screen bg-asrt-bg py-12 lg:py-16">
-      <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
-        <Link
-          href={`/${kind}`}
-          className="inline-flex items-center gap-2 font-mono text-xs uppercase text-asrt-muted hover:text-white"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Back to {kind}</span>
-        </Link>
+    <article className="mx-auto max-w-5xl px-4 py-8 sm:px-8 sm:py-12">
+      <Link href={`/${kind}`} className="asrt-button asrt-button--quiet">
+        <ArrowLeft aria-hidden="true" size={16} strokeWidth={1.5} /> Back to {kind}
+      </Link>
 
-        <div className="asrt-panel asrt-panel-chamfer mt-6 p-8 lg:p-10">
-          <div className="flex flex-wrap items-center justify-between gap-6">
-            <div>
-              <span className="inline-flex items-center gap-1.5 border border-asrt-accent/40 bg-asrt-accent/10 px-2.5 py-1 font-mono text-[10px] uppercase text-asrt-accent">
-                <ShieldCheck className="h-3.5 w-3.5" />
-                {item.category_label}
-              </span>
-              <h1 className="mt-3 font-display text-4xl font-extrabold uppercase text-white sm:text-5xl">
-                {item.name}
-              </h1>
-              {item.tagline && <p className="mt-2 text-lg text-asrt-muted">{item.tagline}</p>}
-            </div>
-            {item.logo_url && (
-              <img
-                src={resolveApiMediaUrl(item.logo_url)}
-                alt={item.name}
-                className="h-16 w-auto max-w-[200px] object-contain"
-              />
-            )}
+      <div className="asrt-panel mt-4 p-5 sm:p-8">
+        <div className="flex flex-wrap items-center gap-6 sm:justify-between">
+          <div>
+            {item.category_label && <p className="asrt-meta">{item.category_label}</p>}
+            <h1 className="asrt-display-section mt-1 text-4xl sm:text-5xl">{item.name}</h1>
+            {item.tagline && <p className="asrt-lead mt-2">{item.tagline}</p>}
           </div>
-
-          {item.description && (
-            <div className="mt-6 border-t border-white/[0.08] pt-6 text-sm leading-relaxed text-asrt-text whitespace-pre-line">
-              {item.description}
-            </div>
-          )}
-
-          {item.products_services && (
-            <div className="mt-6 border-t border-white/[0.08] pt-6">
-              <h2 className="font-mono text-xs uppercase tracking-wider text-asrt-accent">
-                Products &amp; Services
-              </h2>
-              <p className="mt-2 text-sm text-asrt-muted whitespace-pre-line">
-                {item.products_services}
-              </p>
-            </div>
-          )}
-
-          {item.campaign_title && (
-            <div className="mt-6 border border-asrt-accent/30 bg-asrt-accent/5 p-5">
-              <p className="font-mono text-[10px] uppercase text-asrt-accent">Active Campaign</p>
-              <h2 className="mt-1 font-display text-2xl font-bold uppercase text-white">
-                {item.campaign_title}
-              </h2>
-              {item.campaign_description && (
-                <p className="mt-2 text-sm text-asrt-muted">{item.campaign_description}</p>
-              )}
-            </div>
-          )}
-
-          {links.length > 0 && (
-            <div className="mt-6 flex flex-wrap gap-3 border-t border-white/[0.08] pt-6">
-              {links.map((l) => (
-                <a
-                  key={l.label}
-                  href={l.url!}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 border border-white/15 bg-black/40 px-4 py-2 font-mono text-xs uppercase text-white hover:border-asrt-accent"
-                >
-                  <span>{l.label}</span>
-                  <ExternalLink className="h-3.5 w-3.5 text-asrt-accent" />
-                </a>
-              ))}
-            </div>
-          )}
+          {item.logo_url && <img src={resolveApiMediaUrl(item.logo_url)} alt="" className="max-h-16 w-auto max-w-full object-contain" />}
         </div>
+
+        {item.description && <p className="mt-6 whitespace-pre-line border-t border-white/10 pt-6 text-sm text-asrt-text">{item.description}</p>}
+        {item.products_services && (
+          <section className="mt-6 border-t border-white/10 pt-6">
+            <h2 className="text-base font-semibold">Products &amp; services</h2>
+            <p className="mt-2 whitespace-pre-line text-sm text-asrt-muted">{item.products_services}</p>
+          </section>
+        )}
+        {item.campaign_title && (
+          <section className="mt-6 rounded-lg bg-asrt-elevated p-4">
+            <p className="asrt-meta">Active campaign</p>
+            <h2 className="asrt-display-section mt-1 text-2xl">{item.campaign_title}</h2>
+            {item.campaign_description && <p className="mt-2 text-sm text-asrt-muted">{item.campaign_description}</p>}
+          </section>
+        )}
+        {links.length > 0 && (
+          <div className="mt-6 flex flex-wrap gap-2 border-t border-white/10 pt-6">
+            {links.map((link) => (
+              <a key={link.label} href={link.url!} target="_blank" rel="noopener noreferrer"
+                className="asrt-button asrt-button--secondary">
+                {link.label} <ExternalLink aria-hidden="true" size={16} strokeWidth={1.5} />
+              </a>
+            ))}
+          </div>
+        )}
       </div>
-    </div>
+    </article>
   );
 }

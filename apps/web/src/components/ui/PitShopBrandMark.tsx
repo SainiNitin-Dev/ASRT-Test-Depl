@@ -15,10 +15,10 @@ export function PitShopBrandMark({ size = "section", className = "" }: PitShopBr
   if (size === "nav") {
     return (
       <span className={`inline-flex flex-col leading-none ${className}`}>
-        <span className="font-display text-base font-extrabold tracking-[0.06em] text-white">
-          ASRT<span className="text-asrt-gold">.co</span>
+        <span className="font-display text-lg font-semibold text-asrt-text">
+          ASRT.co
         </span>
-        <span className="mt-0.5 font-mono text-[8px] font-semibold uppercase tracking-[0.28em] text-asrt-muted">
+        <span className="mt-1 text-xs font-medium text-asrt-muted">
           PIT SHOP
         </span>
       </span>
@@ -28,14 +28,13 @@ export function PitShopBrandMark({ size = "section", className = "" }: PitShopBr
   if (size === "hero") {
     return (
       <div className={`inline-flex flex-col ${className}`}>
-        <span className="font-display text-6xl font-extrabold leading-[0.88] tracking-[0.04em] text-white sm:text-7xl">
-          ASRT<span className="text-asrt-gold">.co</span>
+        <span className="font-display text-6xl font-semibold leading-none text-asrt-text sm:text-7xl">
+          ASRT.co
         </span>
-        <span className="mt-2.5 inline-flex items-center gap-3 font-mono text-xs font-semibold uppercase tracking-[0.38em] text-asrt-muted sm:text-sm">
-          <span className="h-px w-8 bg-asrt-gold" />
+        <span className="mt-2 inline-flex items-center gap-2 text-sm font-medium text-asrt-muted">
           <span>PIT SHOP</span>
-          <span className="h-px w-8 bg-white/20" />
-          <span className="tracking-[0.2em] text-white/75">INDIA</span>
+          <span aria-hidden="true">/</span>
+          <span>India</span>
         </span>
       </div>
     );
@@ -43,11 +42,10 @@ export function PitShopBrandMark({ size = "section", className = "" }: PitShopBr
 
   return (
     <div className={`inline-flex flex-col ${className}`}>
-      <span className="font-display text-4xl font-extrabold leading-[0.9] tracking-[0.04em] text-white sm:text-5xl">
-        ASRT<span className="text-asrt-gold">.co</span>
+      <span className="font-display text-4xl font-semibold leading-none text-asrt-text sm:text-5xl">
+        ASRT.co
       </span>
-      <span className="mt-1.5 inline-flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-[0.32em] text-asrt-muted">
-        <span className="h-px w-5 bg-asrt-gold" />
+      <span className="mt-2 text-sm font-medium text-asrt-muted">
         <span>PIT SHOP</span>
       </span>
     </div>

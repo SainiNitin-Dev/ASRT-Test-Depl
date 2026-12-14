@@ -1,7 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
-import { AlertCircle, BadgeCheck, Check, Copy, ExternalLink, MessageCircle, Plus } from "lucide-react";
+import React, { useEffect, useId, useState } from "react";
+import { BadgeCheck, Check, Copy, ExternalLink, MessageCircle, Plus } from "lucide-react";
+
+import { Notice } from "@/components/ui/Feedback";
 
 interface DiscordConnectActionsProps {
   discordUserId?: string | null;
@@ -32,6 +34,14 @@ export function DiscordConnectActions({
 }: DiscordConnectActionsProps) {
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [showFallbackInfo, setShowFallbackInfo] = useState(false);
+  const [copyError, setCopyError] = useState(false);
+  const noteId = useId();
+
+  useEffect(() => {
+    if (!copiedField) return;
+    const timer = window.setTimeout(() => setCopiedField(null), 1800);
+    return () => window.clearTimeout(timer);
+  }, [copiedField]);
 
   const trimmedId = (discordUserId || "").trim();
   const trimmedUsername = (discordUsername || "").trim();
@@ -47,25 +57,26 @@ export function DiscordConnectActions({
   async function copyText(label: string, text: string, e: React.MouseEvent) {
     e.preventDefault();
     e.stopPropagation();
+    setCopyError(false);
+    setCopiedField(null);
     try {
       await navigator.clipboard.writeText(text);
       setCopiedField(label);
-      setTimeout(() => setCopiedField(null), 1800);
     } catch {
-      // clipboard unavailable
+      setCopyError(true);
     }
   }
 
   if (compact) {
     return (
       <div
-        className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-white/[0.06] pt-3"
+        className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/[0.06] pt-3"
         data-discord-target-id={hasValidSnowflake ? trimmedId : ""}
         onClick={(e) => e.stopPropagation()}
       >
         {discordServerMemberVerified && (
-          <span className="inline-flex items-center gap-1 border border-indigo-400/50 bg-indigo-500/20 px-2 py-0.5 font-mono text-[9px] uppercase text-indigo-200">
-            <BadgeCheck className="h-3 w-3 text-indigo-300" />
+          <span className="inline-flex items-center gap-1 rounded bg-asrt-elevated px-2 py-1 text-xs text-asrt-muted">
+            <BadgeCheck className="h-3 w-3 text-asrt-muted" />
             Discord Member
           </span>
         )}
@@ -77,7 +88,7 @@ export function DiscordConnectActions({
               rel="noopener noreferrer"
               aria-label={`Open Discord profile to add ${displayTarget} as friend`}
               title={`Open ${displayTarget} on Discord to send a friend request yourself`}
-              className="inline-flex items-center gap-1 border border-indigo-400/35 bg-indigo-500/10 px-2 py-1 font-mono text-[10px] uppercase text-indigo-200 hover:bg-indigo-500/25"
+              className="asrt-button asrt-button--secondary"
             >
               <Plus className="h-3 w-3" />
               <span>Discord Friend</span>
@@ -88,7 +99,7 @@ export function DiscordConnectActions({
               rel="noopener noreferrer"
               aria-label={`Open Discord direct chat destination for ${displayTarget}`}
               title={`Open Discord direct chat destination for ${displayTarget}`}
-              className="inline-flex items-center gap-1 border border-indigo-400/35 bg-indigo-500/10 px-2 py-1 font-mono text-[10px] uppercase text-indigo-200 hover:bg-indigo-500/25"
+              className="asrt-button asrt-button--secondary"
             >
               <MessageCircle className="h-3 w-3" />
               <span>Discord Chat</span>
@@ -99,41 +110,43 @@ export function DiscordConnectActions({
             type="button"
             onClick={(e) => copyText("handle", trimmedUsername, e)}
             title="Direct Discord deep-link unavailable without verified Discord ID — click to copy handle"
-            className="inline-flex items-center gap-1 border border-indigo-400/30 bg-indigo-500/10 px-2 py-1 font-mono text-[10px] text-indigo-200 hover:bg-indigo-500/20"
+            className="asrt-button asrt-button--secondary"
           >
             {copiedField === "handle" ? (
               <Check className="h-3 w-3 text-emerald-400" />
             ) : (
               <Copy className="h-3 w-3" />
             )}
-            <span>Copy Handle: @{trimmedUsername}</span>
+            <span>{copiedField === "handle" ? "Handle copied" : "Copy handle: @" + trimmedUsername}</span>
           </button>
         ) : (
-          <span className="font-mono text-[10px] text-asrt-muted">
+          <span className="asrt-meta">
             Discord destination unavailable — use ASRT Friends
           </span>
         )}
+        {copyError && <Notice tone="error">Could not copy the Discord handle. Select it and copy it manually.</Notice>}
+        {copiedField && <span className="sr-only" role="status">Discord handle copied</span>}
       </div>
     );
   }
 
   return (
     <div
-      className="mt-5 border border-indigo-400/25 bg-indigo-500/[0.06] p-4"
+      className="asrt-panel-subtle mt-5 p-4"
       data-discord-target-id={hasValidSnowflake ? trimmedId : ""}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-[11px] uppercase tracking-wider text-indigo-200">
+          <span className="asrt-meta">
             Discord Connection (Separate from ASRT Friends &amp; Chat)
           </span>
           {discordServerMemberVerified ? (
-            <span className="inline-flex items-center gap-1 border border-indigo-400/50 bg-indigo-500/25 px-2 py-0.5 font-mono text-[10px] uppercase text-white">
-              <BadgeCheck className="h-3.5 w-3.5 text-indigo-300" />
+            <span className="inline-flex items-center gap-1 rounded bg-asrt-elevated px-2 py-1 text-xs text-asrt-muted">
+              <BadgeCheck className="h-4 w-4 text-asrt-muted" />
               Discord Member (ASRT Server Verified)
             </span>
           ) : discordLinked ? (
-            <span className="border border-white/15 bg-black/40 px-2 py-0.5 font-mono text-[10px] uppercase text-asrt-muted">
+            <span className="border border-white/15 bg-asrt-bg px-2 py-0.5 tabular-nums text-xs text-asrt-muted">
               Discord Linked · Server Membership Unverified
             </span>
           ) : null}
@@ -141,7 +154,9 @@ export function DiscordConnectActions({
         <button
           type="button"
           onClick={() => setShowFallbackInfo((v) => !v)}
-          className="font-mono text-[10px] uppercase text-indigo-300 hover:underline"
+          aria-expanded={showFallbackInfo}
+          aria-controls={noteId}
+          className="asrt-button asrt-button--quiet"
         >
           {showFallbackInfo ? "Hide Discord Privacy Note" : "How Discord Requests Work"}
         </button>
@@ -155,9 +170,9 @@ export function DiscordConnectActions({
             target="_blank"
             rel="noopener noreferrer"
             aria-label={`Open Discord profile to add ${displayTarget} as friend`}
-            className="inline-flex items-center gap-1.5 border border-indigo-400/50 bg-indigo-500/20 px-3 py-2 font-mono text-[11px] font-semibold uppercase text-white hover:bg-indigo-500/35"
+            className="asrt-button asrt-button--secondary"
           >
-            <Plus className="h-3.5 w-3.5" />
+            <Plus className="h-4 w-4" />
             <span>Open Discord Profile ({displayTarget})</span>
             <ExternalLink className="h-3 w-3" />
           </a>
@@ -170,9 +185,9 @@ export function DiscordConnectActions({
             target="_blank"
             rel="noopener noreferrer"
             aria-label={`Open Discord direct chat destination for ${displayTarget}`}
-            className="inline-flex items-center gap-1.5 border border-indigo-400/40 bg-black/40 px-3 py-2 font-mono text-[11px] font-semibold uppercase text-indigo-200 hover:border-indigo-300 hover:text-white"
+            className="asrt-button asrt-button--secondary"
           >
-            <MessageCircle className="h-3.5 w-3.5" />
+            <MessageCircle className="h-4 w-4" />
             <span>Open Discord Chat ({displayTarget})</span>
             <ExternalLink className="h-3 w-3" />
           </a>
@@ -183,12 +198,12 @@ export function DiscordConnectActions({
           <button
             type="button"
             onClick={(e) => copyText("username", trimmedUsername, e)}
-            className="inline-flex items-center gap-1.5 border border-white/15 bg-black/40 px-3 py-2 font-mono text-[11px] text-white hover:border-indigo-400"
+            className="asrt-button asrt-button--secondary"
           >
             {copiedField === "username" ? (
-              <Check className="h-3.5 w-3.5 text-emerald-400" />
+              <Check className="h-4 w-4 text-emerald-400" />
             ) : (
-              <Copy className="h-3.5 w-3.5 text-indigo-300" />
+              <Copy className="h-4 w-4 text-asrt-muted" />
             )}
             <span>{copiedField === "username" ? `Copied @${trimmedUsername}` : `@${trimmedUsername}`}</span>
           </button>
@@ -199,7 +214,7 @@ export function DiscordConnectActions({
           <button
             type="button"
             onClick={(e) => copyText("uid", trimmedId, e)}
-            className="inline-flex items-center gap-1.5 border border-white/10 bg-black/40 px-2.5 py-2 font-mono text-[10px] text-asrt-muted hover:text-white"
+            className="asrt-button asrt-button--secondary"
           >
             {copiedField === "uid" ? (
               <Check className="h-3 w-3 text-emerald-400" />
@@ -212,24 +227,16 @@ export function DiscordConnectActions({
       </div>
 
       {/* Always-visible honest fallback when direct Discord User ID destination is unavailable */}
+      {copyError && <Notice tone="error" className="mt-3">Could not copy the Discord details. Select the text and copy it manually.</Notice>}
+      {copiedField && <span className="sr-only" role="status">Discord details copied</span>}
       {!webProfileUrl && (
-        <div
-          role="status"
-          className="mt-3 flex items-start gap-2 border border-amber-400/30 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-100"
-        >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
-          <p>
-            <strong>Direct Discord profile &amp; DM links are unavailable for this account</strong>{" "}
-            because no verified numeric Discord User ID is linked yet.
-            {trimmedUsername
-              ? ` Copy @${trimmedUsername} above to add them manually in Discord, or use ASRT's built-in Friends & Private Messages.`
-              : " Use ASRT's built-in Friends & Private Messages to connect safely."}
-          </p>
-        </div>
+        <Notice tone="warning" className="mt-3">
+          Direct Discord links require a verified Discord user ID. {trimmedUsername ? "Use the handle above to find this driver in Discord, or use ASRT Friends." : "Use ASRT Friends to connect."}
+        </Notice>
       )}
 
       {showFallbackInfo && (
-        <p className="mt-3 border-t border-indigo-400/20 pt-2.5 text-xs leading-relaxed text-asrt-muted">
+        <p id={noteId} className="mt-3 border-t border-white/10 pt-3 text-sm leading-relaxed text-asrt-muted">
           ASRT never sends automated Discord friend requests or DMs on your behalf. Clicking{" "}
           <strong>Open Discord Profile</strong> or <strong>Open Discord Chat</strong> opens{" "}
           {displayTarget}&apos;s verified Discord destination in Discord so you can send a request

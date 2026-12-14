@@ -1,195 +1,112 @@
 "use client";
 
 import React, { useState } from "react";
-import { CheckCircle2, Send } from "lucide-react";
+import { Send } from "lucide-react";
 
+import { FieldError, Notice } from "@/components/ui/Feedback";
 import { submitEnquiry } from "@/lib/api";
+import { useActionGate } from "@/lib/use-action-gate";
+
+const contactFields = [
+  { name: "sender_name", label: "Your name", minLength: 2, maxLength: 120, autoComplete: "name" },
+  { name: "sender_email", label: "Email", type: "email", required: true, autoComplete: "email" },
+  { name: "organization", label: "Organisation (optional)", maxLength: 160, autoComplete: "organization" },
+  { name: "discord_handle", label: "Discord handle (optional)", maxLength: 120 },
+  { name: "subject", label: "Subject", minLength: 3, maxLength: 200, full: true },
+] as const;
 
 export function ContactFormClient() {
-  const [enquiryType, setEnquiryType] = useState<
-    "general" | "partnership" | "collaboration" | "team"
-  >("general");
-  const [senderName, setSenderName] = useState("");
-  const [senderEmail, setSenderEmail] = useState("");
-  const [organization, setOrganization] = useState("");
-  const [discordHandle, setDiscordHandle] = useState("");
-  const [subject, setSubject] = useState("");
-  const [message, setMessage] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(
-    null
-  );
+  const { run, isPending } = useActionGate();
+  const sending = isPending("enquiry");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setSubmitting(true);
-    setFeedback(null);
-    try {
-      const res = await submitEnquiry({
-        enquiry_type: enquiryType,
-        sender_name: senderName,
-        sender_email: senderEmail,
-        organization: organization || undefined,
-        discord_handle: discordHandle || undefined,
-        subject,
-        message,
-      });
-      setFeedback({ type: "success", text: res.message });
-      setSenderName("");
-      setSenderEmail("");
-      setOrganization("");
-      setDiscordHandle("");
-      setSubject("");
-      setMessage("");
-    } catch (err) {
-      setFeedback({
-        type: "error",
-        text: err instanceof Error ? err.message : "Failed to submit enquiry.",
-      });
-    } finally {
-      setSubmitting(false);
-    }
+  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    void run("enquiry", async () => {
+      setFeedback(null);
+      const invalid = Array.from(form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"))
+        .filter(field => !field.validity.valid);
+      setErrors(Object.fromEntries(invalid.map(field => [field.name, field.validationMessage])));
+      if (invalid.length) {
+        invalid[0].focus();
+        return;
+      }
+
+      const data = new FormData(form);
+      const enquiryType = form.elements.namedItem("enquiry_type") as HTMLSelectElement;
+      try {
+        const result = await submitEnquiry({
+          enquiry_type: enquiryType.value as Parameters<typeof submitEnquiry>[0]["enquiry_type"],
+          sender_name: String(data.get("sender_name") ?? ""),
+          sender_email: String(data.get("sender_email") ?? ""),
+          organization: String(data.get("organization") ?? "") || undefined,
+          discord_handle: String(data.get("discord_handle") ?? "") || undefined,
+          subject: String(data.get("subject") ?? ""),
+          message: String(data.get("message") ?? ""),
+        });
+        const selectedCategory = enquiryType.value;
+        form.reset();
+        enquiryType.value = selectedCategory;
+        setFeedback({ type: "success", text: result.message });
+      } catch (error) {
+        setFeedback({ type: "error", text: error instanceof Error ? error.message : "Could not send your enquiry. Try again." });
+      }
+    });
+  }
+
+  function fieldFeedback(name: string) {
+    return {
+      "aria-invalid": Boolean(errors[name]),
+      "aria-describedby": errors[name] ? `${name}-error` : undefined,
+      onInput: (event: React.FormEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+        if (errors[name]) setErrors({ ...errors, [name]: event.currentTarget.validationMessage });
+      },
+    };
   }
 
   return (
-    <form onSubmit={handleSubmit} className="asrt-panel asrt-panel-chamfer space-y-5 p-8">
-      <div className="border-b border-white/[0.08] pb-4">
-        <h2 className="font-display text-3xl font-bold uppercase text-white">
-          Send an Enquiry
-        </h2>
-        <p className="mt-1 text-sm text-asrt-muted">
-          Saved securely to the ASRT database for Owner Control Centre review. Private contact details are never exposed publicly.
+    <form onSubmit={handleSubmit} noValidate aria-busy={sending} className="asrt-panel space-y-5 p-5 sm:p-8">
+      <div>
+        <h2 className="asrt-display-section text-3xl">Send an enquiry</h2>
+        <p className="mt-2 text-sm text-asrt-muted">
+          The Owner Control Centre reviews your enquiry. Your contact details stay private.
         </p>
       </div>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div>
-          <label htmlFor="enquiry-type" className="block font-mono text-xs uppercase tracking-wider text-asrt-muted">
-            Enquiry Category
-          </label>
-          <select
-            id="enquiry-type"
-            value={enquiryType}
-            onChange={(e) =>
-              setEnquiryType(e.target.value as "general" | "partnership" | "collaboration" | "team")
-            }
-            className="mt-1.5 w-full border border-white/15 bg-black/60 px-3.5 py-2.5 text-sm text-white"
-          >
-            <option value="general">General Enquiry</option>
-            <option value="partnership">Partnership Enquiry</option>
-            <option value="collaboration">Collaboration Enquiry</option>
-            <option value="team">Sim Shepherds / Team Enquiry</option>
+      <fieldset disabled={sending} className="grid gap-4 sm:grid-cols-2">
+        <label className="grid content-start gap-2 text-sm font-medium sm:col-span-2">
+          Enquiry category
+          <select name="enquiry_type" className="asrt-input" defaultValue="general">
+            <option value="general">General enquiry</option>
+            <option value="partnership">Partnership enquiry</option>
+            <option value="collaboration">Collaboration enquiry</option>
+            <option value="team">Sim Shepherds / Team enquiry</option>
           </select>
-        </div>
-
-        <div>
-          <label htmlFor="sender-name" className="block font-mono text-xs uppercase tracking-wider text-asrt-muted">
-            Your Name *
-          </label>
-          <input
-            id="sender-name"
-            type="text"
-            required
-            minLength={2}
-            value={senderName}
-            onChange={(e) => setSenderName(e.target.value)}
-            className="mt-1.5 w-full border border-white/15 bg-black/60 px-3.5 py-2.5 text-sm text-white"
-          />
-        </div>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div>
-          <label htmlFor="sender-email" className="block font-mono text-xs uppercase tracking-wider text-asrt-muted">
-            Email *
-          </label>
-          <input
-            id="sender-email"
-            type="email"
-            required
-            value={senderEmail}
-            onChange={(e) => setSenderEmail(e.target.value)}
-            className="mt-1.5 w-full border border-white/15 bg-black/60 px-3.5 py-2.5 text-sm text-white"
-          />
-        </div>
-
-        <div>
-          <label htmlFor="organization" className="block font-mono text-xs uppercase tracking-wider text-asrt-muted">
-            Organisation (Optional)
-          </label>
-          <input
-            id="organization"
-            type="text"
-            value={organization}
-            onChange={(e) => setOrganization(e.target.value)}
-            className="mt-1.5 w-full border border-white/15 bg-black/60 px-3.5 py-2.5 text-sm text-white"
-          />
-        </div>
-
-        <div>
-          <label htmlFor="discord-handle" className="block font-mono text-xs uppercase tracking-wider text-asrt-muted">
-            Discord Handle (Optional)
-          </label>
-          <input
-            id="discord-handle"
-            type="text"
-            value={discordHandle}
-            onChange={(e) => setDiscordHandle(e.target.value)}
-            className="mt-1.5 w-full border border-white/15 bg-black/60 px-3.5 py-2.5 text-sm text-white"
-          />
-        </div>
-      </div>
-
-      <div>
-        <label htmlFor="subject" className="block font-mono text-xs uppercase tracking-wider text-asrt-muted">
-          Subject *
         </label>
-        <input
-          id="subject"
-          type="text"
-          required
-          minLength={3}
-          value={subject}
-          onChange={(e) => setSubject(e.target.value)}
-          className="mt-1.5 w-full border border-white/15 bg-black/60 px-3.5 py-2.5 text-sm text-white"
-        />
-      </div>
-
-      <div>
-        <label htmlFor="message" className="block font-mono text-xs uppercase tracking-wider text-asrt-muted">
-          Message *
-        </label>
-        <textarea
-          id="message"
-          rows={5}
-          required
-          minLength={10}
-          value={message}
-          onChange={(e) => setMessage(e.target.value)}
-          className="mt-1.5 w-full border border-white/15 bg-black/60 px-3.5 py-2.5 text-sm text-white"
-        />
-      </div>
-
-      <button
-        type="submit"
-        disabled={submitting}
-        className="asrt-panel-chamfer inline-flex items-center gap-2.5 bg-asrt-accent px-6 py-3 font-mono text-xs font-semibold uppercase tracking-[0.16em] text-white transition-colors hover:bg-asrt-accentHover disabled:opacity-50"
-      >
-        <Send className="h-3.5 w-3.5" />
-        <span>{submitting ? "Sending..." : "Submit Enquiry"}</span>
+        {contactFields.map(({ name, label, ...field }) => (
+          <div key={name} className={"grid content-start gap-2 " + ("full" in field ? "sm:col-span-2" : "")}>
+            <label htmlFor={name} className="text-sm font-medium">{label}</label>
+            <input id={name} name={name} type={"type" in field ? field.type : "text"}
+              required={"required" in field || "minLength" in field}
+              minLength={"minLength" in field ? field.minLength : undefined}
+              maxLength={"maxLength" in field ? field.maxLength : undefined}
+              autoComplete={"autoComplete" in field ? field.autoComplete : undefined}
+              className="asrt-input" {...fieldFeedback(name)} />
+            <FieldError id={`${name}-error`}>{errors[name]}</FieldError>
+          </div>
+        ))}
+        <div className="grid gap-2 sm:col-span-2">
+          <label htmlFor="enquiry-message" className="text-sm font-medium">Message</label>
+          <textarea id="enquiry-message" name="message" required minLength={10} maxLength={5000}
+            rows={5} className="asrt-input resize-y" {...fieldFeedback("message")} />
+          <FieldError id="message-error">{errors.message}</FieldError>
+        </div>
+      </fieldset>
+      {feedback && <Notice tone={feedback.type}>{feedback.text}</Notice>}
+      <button type="submit" disabled={sending} aria-busy={sending} className="asrt-button asrt-button--primary">
+        <Send aria-hidden="true" className="size-4" /> {sending ? "Sending…" : "Submit enquiry"}
       </button>
-
-      {feedback && (
-        <p
-          role="status"
-          className={`flex items-center gap-2 text-sm ${
-            feedback.type === "success" ? "text-emerald-400" : "text-red-400"
-          }`}
-        >
-          {feedback.type === "success" && <CheckCircle2 className="h-4 w-4" />}
-          <span>{feedback.text}</span>
-        </p>
-      )}
     </form>
   );
 }

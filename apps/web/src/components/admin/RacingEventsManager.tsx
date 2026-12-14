@@ -4,11 +4,16 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from "react"
 
 import {
   adminApi,
+  adminRequest,
   type AdminRacingEvent,
   type AdminRacingEventEntry,
   type AdminRacingEventInput,
   type AdminRacingEventStatus,
 } from "@/lib/admin-api";
+import { FieldError, Notice, Skeleton } from "@/components/ui/Feedback";
+import { useActionGate } from "@/lib/use-action-gate";
+import { DraftPreview, RevisionTools } from "./EditorialTools";
+import { RaceView } from "@/components/public/RacingHubClient";
 import { RACING_EVENT_ELIGIBILITY_LABELS, type RacingEventEligibility } from "@/types/platform";
 
 type Notify = (type: "ok" | "err", text: string) => void;
@@ -75,10 +80,9 @@ const EMPTY_EVENT: EventForm = {
   is_featured: true,
 };
 
-const INPUT_CLASS = "w-full border border-white/15 bg-black/70 px-3 py-2 text-sm text-white";
+const INPUT_CLASS = "asrt-input";
 const LABEL_CLASS = "grid gap-1.5 text-sm font-medium text-white";
-const SECONDARY_BUTTON_CLASS =
-  "border border-white/15 px-3 py-2 font-mono text-xs uppercase text-asrt-muted hover:text-white disabled:opacity-40";
+const SECONDARY_BUTTON_CLASS = "asrt-button asrt-button--secondary";
 
 function toLocalInput(value: string | null): string {
   if (!value) return "";
@@ -88,7 +92,8 @@ function toLocalInput(value: string | null): string {
 }
 
 function toUtc(value: string): string | null {
-  return value ? new Date(value).toISOString() : null;
+  if (!value || Number.isNaN(Date.parse(value))) return null;
+  return new Date(value).toISOString();
 }
 
 type RosterState =
@@ -99,7 +104,8 @@ type RosterState =
 function EventRoster({ event, onNotify }: { event: AdminRacingEvent; onNotify: Notify }) {
   const [roster, setRoster] = useState<RosterState>({ status: "loading" });
   const [refreshCount, setRefreshCount] = useState(0);
-  const [actionInProgress, setActionInProgress] = useState(false);
+  const { run: rosterAction, isPending: rosterPending } = useActionGate();
+  const actionInProgress = rosterPending("roster");
   const [reminderCount, setReminderCount] = useState<number | null>(null);
 
   useEffect(() => {
@@ -141,36 +147,34 @@ function EventRoster({ event, onNotify }: { event: AdminRacingEvent; onNotify: N
 
   async function confirmEntry(entry: AdminRacingEventEntry) {
     if (actionInProgress) return;
-    setActionInProgress(true);
-    try {
-      await adminApi.confirmRacingEventEntry(event.id, entry.id);
-      onNotify("ok", `${entry.racing_name}'s entry for ${event.title} is confirmed.`);
-      refreshRoster();
-    } catch (error) {
+    await rosterAction("roster", async () => {
+      try {
+        await adminApi.confirmRacingEventEntry(event.id, entry.id);
+        onNotify("ok", `${entry.racing_name}'s entry for ${event.title} is confirmed.`);
+        refreshRoster();
+      } catch (error) {
       onNotify("err", error instanceof Error ? `${event.title} · ${error.message}` : "Could not confirm the entry.");
-    } finally {
-      setActionInProgress(false);
-    }
+      }
+    });
   }
 
   async function remindDrivers() {
     if (actionInProgress || reminderCount !== null) return;
-    if (!window.confirm(`Send a Driver Portal reminder to registered and confirmed drivers for ${event.title}?`)) return;
-    setActionInProgress(true);
-    try {
-      const { notified_count } = await adminApi.remindRacingEventDrivers(event.id);
-      setReminderCount(notified_count);
-      onNotify(
-        "ok",
-        notified_count
-          ? `Sent ${notified_count} portal ${notified_count === 1 ? "reminder" : "reminders"} for ${event.title}.`
-          : `There are no new drivers to remind for ${event.title}.`,
-      );
-    } catch (error) {
+    if (!window.confirm(`Remind registered and confirmed drivers for ${event.title}? This includes email and Discord for those who opted in.`)) return;
+    await rosterAction("roster", async () => {
+      try {
+        const { notified_count } = await adminApi.remindRacingEventDrivers(event.id);
+        setReminderCount(notified_count);
+        onNotify(
+          "ok",
+          notified_count
+            ? `Sent ${notified_count} portal ${notified_count === 1 ? "reminder" : "reminders"} for ${event.title}.`
+            : `There are no new drivers to remind for ${event.title}.`,
+        );
+      } catch (error) {
       onNotify("err", error instanceof Error ? `${event.title} · ${error.message}` : "Could not send the portal reminder.");
-    } finally {
-      setActionInProgress(false);
-    }
+      }
+    });
   }
 
   return (
@@ -197,22 +201,25 @@ function EventRoster({ event, onNotify }: { event: AdminRacingEvent; onNotify: N
             onClick={() => void remindDrivers()}
             className={SECONDARY_BUTTON_CLASS}
           >
-            {reminderCount === null ? "Send portal reminder" : reminderCount > 0 ? "Reminder sent" : "No new recipients"}
+            {reminderCount === null ? "Send race reminder" : reminderCount > 0 ? "Reminder sent" : "No new recipients"}
           </button>
-          <p className="text-xs text-asrt-muted">Reminders go to registered or confirmed drivers in the Driver Portal.</p>
+          <p className="text-xs text-asrt-muted">
+            Seated drivers receive one portal reminder per race. The scheduler sends it during the final hour
+            if you haven’t already. Email and Discord go to opted-in drivers only.
+          </p>
         </div>
       )}
       {roster.status === "loading" && (
-        <p role="status" className="text-sm text-asrt-muted">Loading entries…</p>
+        <Skeleton label="Loading entries" rows={2} />
       )}
-      {roster.status === "error" && <p role="alert" className="text-sm text-red-300">{roster.message}</p>}
+      {roster.status === "error" && <Notice tone="error">{roster.message} <button type="button" className="asrt-link" onClick={refreshRoster}>Try again</button></Notice>}
       {roster.status === "ready" && (
         roster.entries.length === 0 ? (
           <p className="text-sm text-asrt-muted">No entries for this event yet.</p>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">
             {Array.from(groups, ([entryStatus, entries]) => (
-              <div key={entryStatus} className="min-w-0 border border-white/10 p-3">
+              <div key={entryStatus} className="min-w-0 border border-white/10 p-3 rounded-xl">
                 <h6 className="text-sm font-semibold text-white">
                   {ENTRY_STATUS_LABELS.get(entryStatus) ?? entryStatus} ({entries.length})
                 </h6>
@@ -234,6 +241,34 @@ function EventRoster({ event, onNotify }: { event: AdminRacingEvent; onNotify: N
                           <time dateTime={entry.created_at} className="text-xs text-asrt-muted">
                             {new Date(entry.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
                           </time>
+                          {status === "completed" && ["registered","confirmed"].includes(entryStatus) && (
+                            <details className="mt-2">
+                              <summary className="cursor-pointer text-asrt-goldLight">Publish result</summary>
+                              <form className="mt-2 grid gap-2" onSubmit={async e => {
+                                e.preventDefault();
+                                const data = new FormData(e.currentTarget);
+                                if (!window.confirm("Publish this verified result for " + entry.racing_name + "?")) return;
+                                await rosterAction("roster", async () => {
+                                  try {
+                                    await adminRequest("/admin/racing/events/" + event.id + "/results", {
+                                      method:"POST", body:JSON.stringify({entry_id:entry.id, position:Number(data.get("position")),
+                                        laps_completed:Number(data.get("laps")), points_awarded:Number(data.get("points")), status_flag:data.get("flag")}),
+                                    });
+                                    onNotify("ok", "Verified result published for " + entry.racing_name + ".");
+                                    refreshRoster();
+                                  } catch (err) { onNotify("err", err instanceof Error ? err.message : "Could not publish result."); }
+                                });
+                              }}>
+                                <label>Position<input className={INPUT_CLASS} type="number" name="position" min="1" max="500" required /></label>
+                                <label>Laps completed<input className={INPUT_CLASS} type="number" name="laps" min="0" required /></label>
+                                <label>Points<input className={INPUT_CLASS} type="number" name="points" min="0" required /></label>
+                                <label>Classification<select name="flag" className={INPUT_CLASS}>
+                                  {["finished","dnf","dns","dsq"].map(flag => <option value={flag} key={flag}>{flag.toUpperCase()}</option>)}
+                                </select></label>
+                                <button type="submit" disabled={actionInProgress} className={SECONDARY_BUTTON_CLASS}>{actionInProgress ? "Working…" : "Publish verified result"}</button>
+                              </form>
+                            </details>
+                          )}
                           {upcoming && (entryStatus === "registered" || entryStatus === "waitlist") && (
                             <button
                               type="button"
@@ -259,14 +294,16 @@ function EventRoster({ event, onNotify }: { event: AdminRacingEvent; onNotify: N
   );
 }
 
-export function RacingEventsManager({ onNotify }: { onNotify: Notify }) {
+export function RacingEventsManager({ owner, onNotify }: { owner: boolean; onNotify: Notify }) {
   const [events, setEvents] = useState<AdminRacingEvent[]>([]);
   const [form, setForm] = useState(EMPTY_EVENT);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [rosterEventId, setRosterEventId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [saving, setSaving] = useState(false);
+  const { run, isPending } = useActionGate();
+  const saving = isPending("event");
+  const [scheduleError, setScheduleError] = useState("");
   const titleInput = useRef<HTMLInputElement>(null);
   const scheduled = form.status === "scheduled";
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -317,54 +354,55 @@ export function RacingEventsManager({ onNotify }: { onNotify: Notify }) {
     setForm(EMPTY_EVENT);
   }
 
+  function draftInput(): AdminRacingEventInput {
+    return {
+      ...form, title: form.title.trim(), track_name: form.track_name.trim(),
+      championship_name: form.championship_name.trim() || null, car_class: form.car_class.trim(),
+      max_entries: form.max_entries ? Number(form.max_entries) : null,
+      registration_opens_at: toUtc(form.registration_opens_at),
+      registration_closes_at: toUtc(form.registration_closes_at),
+      starts_at: toUtc(form.starts_at), ends_at: toUtc(form.ends_at),
+    };
+  }
+
   async function saveEvent(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSaving(true);
-    try {
-      const input: AdminRacingEventInput = {
-        ...form,
-        title: form.title.trim(),
-        track_name: form.track_name.trim(),
-        championship_name: form.championship_name.trim() || null,
-        car_class: form.car_class.trim(),
-        max_entries: form.max_entries ? Number(form.max_entries) : null,
-        registration_opens_at: toUtc(form.registration_opens_at),
-        registration_closes_at: toUtc(form.registration_closes_at),
-        starts_at: toUtc(form.starts_at),
-        ends_at: toUtc(form.ends_at),
-      };
-      if (scheduled) {
-        const opens = Date.parse(input.registration_opens_at ?? "");
-        const closes = Date.parse(input.registration_closes_at ?? "");
-        const starts = Date.parse(input.starts_at ?? "");
-        const ends = Date.parse(input.ends_at ?? "");
-        if (!(opens < closes && closes <= starts && starts < ends)) {
-          onNotify("err", "Registration must open before it closes. Close it by the race start, and set the end after the start.");
-          return;
+    await run("event", async () => {
+      setScheduleError("");
+      try {
+        const input = draftInput();
+        if (scheduled) {
+          const opens = Date.parse(input.registration_opens_at ?? "");
+          const closes = Date.parse(input.registration_closes_at ?? "");
+          const starts = Date.parse(input.starts_at ?? "");
+          const ends = Date.parse(input.ends_at ?? "");
+          if (!(opens < closes && closes <= starts && starts < ends)) {
+            setScheduleError("Registration must open before it closes. Close it by the race start, and set the end after the start.");
+            return;
+          }
         }
-      }
-      if (editingId) {
-        await adminApi.updateRacingEvent(editingId, input);
-      } else {
-        await adminApi.createRacingEvent(input);
-      }
-      onNotify("ok", editingId ? "Event updated." : "Event created.");
-      resetForm();
-      await loadEvents();
-    } catch (error) {
+        if (input.status !== "draft" && !window.confirm("Apply " + STATUS_LABELS[input.status] + " to " + input.title + "?")) return;
+        if (editingId) {
+          await adminApi.updateRacingEvent(editingId, input);
+        } else {
+          await adminApi.createRacingEvent(input);
+        }
+        onNotify("ok", editingId ? "Event updated." : "Event created.");
+        resetForm();
+        await loadEvents();
+      } catch (error) {
       onNotify("err", error instanceof Error ? error.message : "Could not save the racing event.");
-    } finally {
-      setSaving(false);
-    }
+      }
+    });
   }
 
   return (
     <section className="space-y-4" aria-label="Racing events">
-      <h2 className="font-display text-2xl font-bold uppercase text-white">
+      <h2 className="font-display text-2xl font-semibold text-white">
         Racing Events &amp; Championships
       </h2>
-      <form onSubmit={saveEvent} className="space-y-4 border border-white/10 bg-black/40 p-4">
-        <h3 className="font-display text-xl font-bold text-white">
+      <form onSubmit={saveEvent} className="space-y-4 border border-white/10 bg-asrt-bg p-4 rounded-xl">
+        <h3 className="font-display text-xl font-semibold text-white">
           {editingId ? "Edit event" : "Create event"}
         </h3>
         <fieldset disabled={saving} className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -494,16 +532,29 @@ export function RacingEventsManager({ onNotify }: { onNotify: Notify }) {
                   step={1}
                   value={form[key]}
                   required={scheduled}
-                  onChange={(event) => setField(key, event.target.value)}
+                  aria-invalid={Boolean(scheduleError)}
+                  aria-describedby={scheduleError ? "race-schedule-error" : undefined}
+                  onChange={(event) => { setField(key, event.target.value); setScheduleError(""); }}
                   className={INPUT_CLASS}
                 />
               </label>
             ))}
+            {scheduleError && <div role="alert" className="sm:col-span-2"><FieldError id="race-schedule-error">{scheduleError}</FieldError></div>}
+          </div>
+          <div className="min-w-0 space-y-3 sm:col-span-2 lg:col-span-3">
+            <DraftPreview>
+              <RaceView evt={{ ...draftInput(), id:editingId || "draft", slug:"preview", entries:[], results:[] }} />
+            </DraftPreview>
+            {owner && <RevisionTools resource={"racing-" + (editingId || "new")} content={draftInput()} onNotify={onNotify}
+              restore={draft => {
+                editEvent({ ...draft, id:editingId || "", slug:"", effective_status:draft.status, entries_count:0, results_count:0 });
+                setEditingId(editingId);
+              }} />}
           </div>
           <div className="flex gap-2 sm:col-span-2 lg:col-span-3">
             <button
               type="submit"
-              className="bg-asrt-accent px-4 py-2 font-mono text-xs font-semibold uppercase text-white disabled:opacity-50"
+              className="asrt-button asrt-button--primary"
             >
               {saving ? "Saving…" : editingId ? "Save changes" : "Create event"}
             </button>
@@ -517,12 +568,13 @@ export function RacingEventsManager({ onNotify }: { onNotify: Notify }) {
       </form>
 
       <div className="flex items-center justify-between gap-3">
-        <h3 className="font-display text-xl font-bold text-white">All events ({events.length})</h3>
+        <h3 className="font-display text-xl font-semibold text-white">All events ({events.length})</h3>
         <button type="button" disabled={loading} onClick={loadEvents} className={SECONDARY_BUTTON_CLASS}>
           {loading ? "Loading…" : "Refresh events"}
         </button>
       </div>
-      {loadError && <p role="alert" className="text-sm text-red-300">{loadError}</p>}
+      {loading && <Skeleton label="Loading racing events" rows={2} />}
+      {loadError && <Notice tone="error">{loadError} <button type="button" className="asrt-link" onClick={loadEvents}>Try again</button></Notice>}
       {!loading && !loadError && events.length === 0 && (
         <p className="border border-dashed border-white/10 p-4 text-sm text-asrt-muted">
           No events yet. Create your first race above.
@@ -534,7 +586,7 @@ export function RacingEventsManager({ onNotify }: { onNotify: Notify }) {
           const rosterOpen = rosterEventId === event.id;
           const rosterId = `racing-event-entries-${event.id}`;
           return (
-            <li key={event.id} className="space-y-2 border border-white/10 bg-black/40 p-3">
+            <li key={event.id} className="space-y-2 border border-white/10 bg-asrt-bg p-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h4 className="font-semibold text-white">{event.title}</h4>

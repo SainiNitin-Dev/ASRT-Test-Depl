@@ -2,12 +2,10 @@
 
 import Link from "next/link";
 import React from "react";
-import { motion } from "framer-motion";
 import { ArrowRight, Award, Calendar, Clock, Flag, Trophy } from "lucide-react";
 
 import { MotorsportButton } from "@/components/ui/MotorsportButton";
 import { SectionHeader } from "@/components/ui/SectionHeader";
-import { sectionReveal } from "@/lib/motion";
 import type { PageSection, RacingEventCard, RecentResultHighlight } from "@/types/platform";
 
 interface RacingHighlightsSectionProps {
@@ -38,14 +36,10 @@ export function RacingHighlightsSection({
     <section
       id="racing-highlights"
       aria-label="Racing and Championship Highlights"
-      className="border-b border-white/[0.08] bg-asrt-bg py-24 lg:py-28"
+      className="border-b border-white/[0.08] bg-asrt-bg py-16 lg:py-20"
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <motion.div
-          variants={sectionReveal}
-          initial="hidden"
-          whileInView="visible"
-          viewport={{ once: true, amount: 0.05 }}
+        <div
         >
           <SectionHeader
             sector={sectorLabel}
@@ -55,11 +49,11 @@ export function RacingHighlightsSection({
             action={
               <MotorsportButton href={c.cta?.href || "/racing"} variant="secondary">
                 <span>{c.cta?.label || "Go to Racing Centre"}</span>
-                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+                <ArrowRight className="h-4 w-4" />
               </MotorsportButton>
             }
           />
-        </motion.div>
+        </div>
 
         {hasContent ? (
           <div className="space-y-8">
@@ -68,21 +62,21 @@ export function RacingHighlightsSection({
                 {events.map((event) => (
                   <article
                     key={event.id}
-                    className="asrt-panel asrt-panel-chamfer flex flex-col justify-between p-6"
+                    className="asrt-panel flex flex-col justify-between p-6"
                   >
                     <div>
-                      <div className="flex items-center justify-between gap-2 font-mono text-[11px] uppercase tracking-[0.18em]">
-                        <span className="text-asrt-accent">{event.simulator.toUpperCase()}</span>
+                      <div className="flex items-center justify-between gap-2 text-sm">
+                        <span className="text-asrt-muted">{event.simulator.toUpperCase()}</span>
                         <span className="border border-white/15 bg-black/40 px-2 py-0.5 text-asrt-text">
                           {event.status.replace("_", " ")}
                         </span>
                       </div>
                       {event.championship_name && (
-                        <p className="mt-3 font-mono text-[10px] uppercase tracking-widest text-asrt-muted">
+                        <p className="mt-3 text-sm text-asrt-muted">
                           {event.championship_name}
                         </p>
                       )}
-                      <h3 className="mt-1 font-display text-2xl font-bold uppercase text-white">
+                      <h3 className="mt-1 asrt-display-section text-2xl text-white">
                         {event.title}
                       </h3>
                       <p className="mt-2 text-sm text-asrt-muted">
@@ -91,16 +85,16 @@ export function RacingHighlightsSection({
                     </div>
                     <div className="mt-6 flex items-center justify-between border-t border-white/[0.08] pt-4">
                       {event.starts_at ? (
-                        <span className="flex items-center gap-2 font-mono text-xs text-asrt-muted">
-                          <Clock className="h-3.5 w-3.5 text-asrt-accent" />
+                        <span className="flex items-center gap-2 text-xs text-asrt-muted">
+                          <Clock className="h-3.5 w-3.5 text-asrt-muted" />
                           <span>{new Date(event.starts_at).toLocaleDateString()}</span>
                         </span>
                       ) : (
-                        <span className="font-mono text-xs text-asrt-muted">Date TBA</span>
+                        <span className="text-xs text-asrt-muted">Date TBA</span>
                       )}
                       <Link
                         href={`/racing?event=${event.slug}`}
-                        className="font-mono text-xs uppercase tracking-wider text-white hover:text-asrt-accent"
+                        className="text-xs text-white hover:underline"
                       >
                         Details &rarr;
                       </Link>
@@ -112,7 +106,7 @@ export function RacingHighlightsSection({
 
             {recentResults.length > 0 && (
               <div className="border border-white/[0.08] bg-asrt-surface p-6">
-                <div className="mb-4 flex items-center gap-2 font-mono text-xs uppercase tracking-[0.2em] text-asrt-accent">
+                <div className="mb-4 flex items-center gap-2 text-xs text-asrt-muted">
                   <Award className="h-4 w-4" />
                   <span>Published Verified Results Highlights</span>
                 </div>
@@ -122,10 +116,10 @@ export function RacingHighlightsSection({
                       key={`${res.event_id}-${res.position}`}
                       className="border border-white/[0.06] bg-black/40 p-4"
                     >
-                      <span className="font-mono text-[10px] uppercase tracking-widest text-asrt-muted">
+                      <span className="text-sm text-asrt-muted">
                         {res.simulator.toUpperCase()} · P{res.position}
                       </span>
-                      <p className="mt-1 font-display text-xl font-bold uppercase text-white">
+                      <p className="mt-1 asrt-display-section text-xl text-white">
                         {res.winner_racing_name}
                       </p>
                       <p className="mt-1 text-xs text-asrt-muted">
@@ -138,20 +132,16 @@ export function RacingHighlightsSection({
             )}
           </div>
         ) : (
-          <motion.div
-            variants={sectionReveal}
-            initial="hidden"
-            whileInView="visible"
-            viewport={{ once: true, amount: 0.05 }}
+          <div
             className="grid gap-6 lg:grid-cols-12"
           >
-            <div className="asrt-panel asrt-panel-chamfer flex flex-col justify-between p-8 lg:col-span-7">
+            <div className="asrt-panel flex flex-col justify-between p-8 lg:col-span-7">
               <div>
-                <div className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-asrt-accent">
+                <div className="inline-flex items-center gap-2 text-sm text-asrt-muted">
                   <Calendar className="h-3.5 w-3.5" />
                   <span>Race Control Status · Stand-By</span>
                 </div>
-                <h3 className="mt-4 font-display text-3xl font-bold uppercase text-white sm:text-4xl">
+                <h3 className="mt-4 asrt-display-section text-3xl text-white sm:text-4xl">
                   {c.empty_state_title || "Upcoming Racing Calendar Preparing for Launch"}
                 </h3>
                 <p className="mt-4 text-sm leading-relaxed text-asrt-muted sm:text-base">
@@ -185,11 +175,11 @@ export function RacingHighlightsSection({
                     key={item.title}
                     className="flex items-start gap-4 border border-white/[0.08] bg-asrt-surface p-6"
                   >
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center border border-asrt-accent/30 bg-asrt-accent/10 text-asrt-accent">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center border border-asrt-accent/30 bg-asrt-accent/10 text-asrt-muted">
                       <Icon className="h-5 w-5" />
                     </div>
                     <div>
-                      <h4 className="font-display text-xl font-bold uppercase text-white">
+                      <h4 className="asrt-display-section text-xl text-white">
                         {item.title}
                       </h4>
                       <p className="mt-1 text-sm text-asrt-muted">{item.text}</p>
@@ -198,7 +188,7 @@ export function RacingHighlightsSection({
                 );
               })}
             </div>
-          </motion.div>
+          </div>
         )}
       </div>
     </section>

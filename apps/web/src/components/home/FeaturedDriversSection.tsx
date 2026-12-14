@@ -2,12 +2,10 @@
 
 import Link from "next/link";
 import React from "react";
-import { motion } from "framer-motion";
 import { ArrowRight, BadgeCheck, Camera, ShieldCheck, User, UserPlus } from "lucide-react";
 
 import { MotorsportButton } from "@/components/ui/MotorsportButton";
 import { SectionHeader } from "@/components/ui/SectionHeader";
-import { sectionReveal, staggerContainer, staggerItem } from "@/lib/motion";
 import type { DriverCard, PageSection } from "@/types/platform";
 
 interface FeaturedDriversSectionProps {
@@ -34,14 +32,10 @@ export function FeaturedDriversSection({
     <section
       id="featured-drivers"
       aria-label="Featured ASRT Drivers"
-      className="border-b border-white/[0.08] bg-asrt-surface py-24 lg:py-28"
+      className="border-b border-white/[0.08] bg-asrt-surface py-16 lg:py-20"
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <motion.div
-          variants={sectionReveal}
-          initial="hidden"
-          whileInView="visible"
-          viewport={{ once: true, amount: 0.05 }}
+        <div
         >
           <SectionHeader
             sector={sectorLabel}
@@ -51,25 +45,20 @@ export function FeaturedDriversSection({
             action={
               <MotorsportButton href={c.cta?.href || "/drivers"} variant="secondary">
                 <span>{c.cta?.label || "View All Drivers"}</span>
-                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+                <ArrowRight className="h-4 w-4" />
               </MotorsportButton>
             }
           />
-        </motion.div>
+        </div>
 
         {drivers.length > 0 ? (
-          <motion.div
-            variants={staggerContainer}
-            initial="hidden"
-            whileInView="visible"
-            viewport={{ once: true, amount: 0.05 }}
+          <div
             className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3"
           >
             {drivers.map((driver) => (
-              <motion.article
+              <article
                 key={driver.id}
-                variants={staggerItem}
-                className="asrt-panel asrt-panel-chamfer asrt-card-hover group flex flex-col justify-between overflow-hidden p-6"
+                className="asrt-panel asrt-card-hover group flex flex-col justify-between overflow-hidden p-6"
               >
                 <div>
                   <div className="flex items-start justify-between gap-4">
@@ -87,18 +76,18 @@ export function FeaturedDriversSection({
                         </div>
                       )}
                       <div>
-                        <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-asrt-muted">
+                        <span className="text-sm text-asrt-muted">
                           {driver.country_code || "ASRT DRIVER"}
                           {driver.is_sim_shepherd ? " · SIM SHEPHERDS" : ""}
                         </span>
-                        <h3 className="mt-0.5 font-display text-2xl font-bold uppercase text-white">
+                        <h3 className="mt-0.5 asrt-display-section text-2xl text-white">
                           {driver.racing_name}
                         </h3>
                       </div>
                     </div>
 
                     {driver.car_number && (
-                      <span className="font-display text-3xl font-extrabold text-asrt-accent">
+                      <span className="font-display text-3xl font-semibold text-asrt-muted">
                         #{driver.car_number}
                       </span>
                     )}
@@ -110,7 +99,7 @@ export function FeaturedDriversSection({
 
                   <div className="mt-5 flex flex-wrap gap-2">
                     {driver.steam_verified && (
-                      <span className="inline-flex items-center gap-1 border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-emerald-300">
+                      <span className="inline-flex items-center gap-1 border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-sm text-emerald-300">
                         <BadgeCheck className="h-3 w-3" />
                         Steam Verified
                       </span>
@@ -118,7 +107,7 @@ export function FeaturedDriversSection({
                     {driver.simulators.map((sim) => (
                       <span
                         key={sim.simulator}
-                        className="border border-white/10 bg-black/40 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-asrt-text"
+                        className="border border-white/10 bg-black/40 px-2.5 py-1 text-sm text-asrt-text"
                       >
                         {sim.simulator.toUpperCase()} ·{" "}
                         {sim.verification_status === "verified" ? "Verified" : "Self-Declared"}
@@ -130,31 +119,27 @@ export function FeaturedDriversSection({
                 <div className="mt-6 border-t border-white/[0.08] pt-4">
                   <Link
                     href={`/drivers/${driver.slug}`}
-                    className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-[0.16em] text-white transition-colors group-hover:text-asrt-accent"
+                    className="inline-flex items-center gap-2 text-xs text-white transition-colors group-hover:underline"
                   >
                     <span>View Driver Profile</span>
                     <ArrowRight className="h-3.5 w-3.5" />
                   </Link>
                 </div>
-              </motion.article>
+              </article>
             ))}
-          </motion.div>
+          </div>
         ) : (
-          <motion.div
-            variants={sectionReveal}
-            initial="hidden"
-            whileInView="visible"
-            viewport={{ once: true, amount: 0.05 }}
-            className="asrt-panel asrt-panel-chamfer overflow-hidden"
+          <div
+            className="asrt-panel overflow-hidden"
           >
             <div className="grid lg:grid-cols-12">
               <div className="border-b border-white/[0.08] p-8 lg:col-span-7 lg:border-b-0 lg:border-r lg:p-10">
-                <span className="inline-flex items-center gap-2 border border-asrt-gold/35 bg-asrt-gold/10 px-3 py-1 font-mono text-[11px] uppercase tracking-[0.2em] text-asrt-goldLight">
+                <span className="inline-flex items-center gap-2 border border-asrt-gold/35 bg-asrt-gold/10 px-3 py-1 text-sm text-asrt-goldLight">
                   <ShieldCheck className="h-3.5 w-3.5 text-asrt-gold" />
                   <span>Authentic Profiles Only</span>
                 </span>
 
-                <h3 className="mt-5 font-display text-3xl font-bold uppercase text-white sm:text-4xl">
+                <h3 className="mt-5 asrt-display-section text-3xl text-white sm:text-4xl">
                   {c.empty_state_title || "Driver Roster Onboarding Open"}
                 </h3>
                 <p className="mt-4 max-w-xl text-sm leading-relaxed text-asrt-muted sm:text-base">
@@ -174,12 +159,12 @@ export function FeaturedDriversSection({
               </div>
 
               <div className="bg-black/35 p-8 lg:col-span-5 lg:p-10">
-                <p className="font-mono text-xs uppercase tracking-[0.2em] text-white">
+                <p className="text-xs text-white">
                   Driver Privacy &amp; Verification Guarantees
                 </p>
                 <div className="mt-6 space-y-5">
                   <div className="border-l-2 border-asrt-accent pl-4">
-                    <h4 className="font-display text-lg font-bold uppercase text-white">
+                    <h4 className="asrt-display-section text-lg text-white">
                       Server-Side Steam OpenID Verification
                     </h4>
                     <p className="mt-1 text-xs leading-relaxed text-asrt-muted">
@@ -187,7 +172,7 @@ export function FeaturedDriversSection({
                     </p>
                   </div>
                   <div className="border-l-2 border-white/25 pl-4">
-                    <h4 className="font-display text-lg font-bold uppercase text-white">
+                    <h4 className="asrt-display-section text-lg text-white">
                       Opt-In Public &amp; Country Controls
                     </h4>
                     <p className="mt-1 text-xs leading-relaxed text-asrt-muted">
@@ -195,7 +180,7 @@ export function FeaturedDriversSection({
                     </p>
                   </div>
                   <div className="border-l-2 border-white/25 pl-4">
-                    <h4 className="font-display text-lg font-bold uppercase text-white">
+                    <h4 className="asrt-display-section text-lg text-white">
                       Consent-First Approved Portraits
                     </h4>
                     <p className="mt-1 text-xs leading-relaxed text-asrt-muted">
@@ -205,7 +190,7 @@ export function FeaturedDriversSection({
                 </div>
               </div>
             </div>
-          </motion.div>
+          </div>
         )}
       </div>
     </section>

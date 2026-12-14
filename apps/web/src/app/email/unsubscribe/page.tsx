@@ -3,7 +3,10 @@
 import Link from "next/link";
 import React, { useEffect, useState } from "react";
 
+import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
+import { Notice, Skeleton, StatePanel } from "@/components/ui/Feedback";
 import { PUBLIC_API_BASE } from "@/lib/api";
+import { useActionGate } from "@/lib/use-action-gate";
 
 export default function EmailUnsubscribePage() {
   const [token, setToken] = useState<string | null>(null);
@@ -11,121 +14,119 @@ export default function EmailUnsubscribePage() {
   const [pitShop, setPitShop] = useState(false);
   const [community, setCommunity] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; retry: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  const { run, isPending } = useActionGate();
+  const saving = isPending("preferences");
 
   useEffect(() => {
-    const t =
-      typeof window !== "undefined"
-        ? new URLSearchParams(window.location.search).get("token")
-        : null;
+    const t = new URLSearchParams(window.location.search).get("token");
     setToken(t);
     if (!t) {
-      setError("Preference / unsubscribe token missing.");
+      setError({ message: "Open the preferences link from your ASRT email.", retry: false });
       setLoading(false);
       return;
     }
-    fetch(`${PUBLIC_API_BASE}/public/email/preferences/${encodeURIComponent(t)}`)
-      .then(async (r) => {
-        const d = await r.json();
-        if (!r.ok) throw new Error(d.detail || "Subscription not found.");
-        setEmail(d.email);
-        setPitShop(Boolean(d.subscribed_pit_shop));
-        setCommunity(Boolean(d.subscribed_community_events));
+    const controller = new AbortController();
+    setLoading(true);
+    setError(null);
+    fetch(`${PUBLIC_API_BASE}/public/email/preferences/${encodeURIComponent(t)}`, { signal: controller.signal })
+      .then(async response => {
+        const data = await response.json();
+        if (controller.signal.aborted) return;
+        if (!response.ok) {
+          setError({
+            message: typeof data.detail === "string" ? data.detail : "Could not load preferences.",
+            retry: response.status === 429 || response.status >= 500,
+          });
+          return;
+        }
+        setEmail(data.email);
+        setPitShop(Boolean(data.subscribed_pit_shop));
+        setCommunity(Boolean(data.subscribed_community_events));
       })
-      .catch((err) => setError(err instanceof Error ? err.message : "Could not load preferences."))
-      .finally(() => setLoading(false));
-  }, []);
+      .catch(() => {
+        if (!controller.signal.aborted) setError({ message: "Couldn’t reach ASRT. Check your connection.", retry: true });
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [attempt]);
 
-  async function savePreferences() {
+  function updatePreferences(unsubscribe: boolean) {
     if (!token) return;
-    setStatusMsg(null);
-    const res = await fetch(`${PUBLIC_API_BASE}/public/email/preferences/${encodeURIComponent(token)}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        subscribed_pit_shop: pitShop,
-        subscribed_community_events: community,
-      }),
+    void run("preferences", async () => {
+      setSaveError(null);
+      setStatusMsg(null);
+      try {
+        const action = unsubscribe ? "unsubscribe" : "preferences";
+        const response = await fetch(`${PUBLIC_API_BASE}/public/email/${action}/${encodeURIComponent(token)}`, {
+          method: unsubscribe ? "POST" : "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: unsubscribe ? undefined : JSON.stringify({
+            subscribed_pit_shop: pitShop,
+            subscribed_community_events: community,
+          }),
+        });
+        if (!response.ok) {
+          const data = await response.json().catch(() => null);
+          setSaveError(typeof data?.detail === "string" ? data.detail : "Could not save preferences. Try again.");
+          return;
+        }
+        if (unsubscribe) {
+          setPitShop(false);
+          setCommunity(false);
+        }
+        setStatusMsg(unsubscribe || (!pitShop && !community)
+          ? "You have been unsubscribed from all ASRT email lists."
+          : "Your email category preferences have been updated.");
+      } catch {
+        setSaveError("Couldn’t reach ASRT. Check your connection and try again.");
+      } finally {
+        setConfirm(false);
+      }
     });
-    if (res.ok) setStatusMsg("Your email category preferences have been updated.");
-  }
-
-  async function unsubscribeAll() {
-    if (!token) return;
-    setStatusMsg(null);
-    const res = await fetch(`${PUBLIC_API_BASE}/public/email/unsubscribe/${encodeURIComponent(token)}`, {
-      method: "POST",
-    });
-    if (res.ok) {
-      setPitShop(false);
-      setCommunity(false);
-      setStatusMsg("You have been unsubscribed from all ASRT email lists.");
-    }
   }
 
   return (
-    <div className="min-h-screen bg-asrt-bg py-20">
-      <div className="mx-auto max-w-lg px-4">
-        <div className="asrt-panel asrt-panel-chamfer p-8">
-          <h1 className="font-display text-4xl font-bold uppercase text-white">
-            Email Preferences
-          </h1>
-          {loading ? (
-            <p className="mt-4 font-mono text-xs text-asrt-muted">Loading...</p>
-          ) : error ? (
-            <p className="mt-4 text-sm text-red-400">{error}</p>
-          ) : (
-            <div className="mt-4 space-y-4 text-sm">
-              <p className="font-mono text-xs text-asrt-muted">Subscriber: {email}</p>
-              <label className="flex items-center gap-2 text-white">
-                <input
-                  type="checkbox"
-                  checked={pitShop}
-                  onChange={(e) => setPitShop(e.target.checked)}
-                  className="accent-asrt-accent"
-                />
-                <span>ASRT.co Pit Shop (India hardware &amp; deals)</span>
-              </label>
-              <label className="flex items-center gap-2 text-white">
-                <input
-                  type="checkbox"
-                  checked={community}
-                  onChange={(e) => setCommunity(e.target.checked)}
-                  className="accent-asrt-accent"
-                />
-                <span>ASRT / Discord &amp; Events (races &amp; announcements)</span>
-              </label>
-              {statusMsg && (
-                <p className="border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-200">
-                  {statusMsg}
-                </p>
-              )}
-              <div className="flex flex-wrap gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={savePreferences}
-                  className="asrt-panel-chamfer bg-asrt-accent px-5 py-2.5 font-mono text-xs font-semibold uppercase text-white"
-                >
-                  Save Preferences
-                </button>
-                <button
-                  type="button"
-                  onClick={unsubscribeAll}
-                  className="border border-red-500/40 px-4 py-2.5 font-mono text-xs uppercase text-red-300"
-                >
-                  Unsubscribe From All
-                </button>
-              </div>
+    <div className="mx-auto min-h-[65vh] max-w-xl px-4 py-12 sm:px-8 sm:py-16">
+      <div className="asrt-panel space-y-4 p-5 sm:p-8">
+        <h1 className="asrt-display-section text-4xl">Email preferences</h1>
+        {loading ? (
+          <Skeleton label="Loading email preferences" rows={1} />
+        ) : error ? (
+          <StatePanel title="Preferences unavailable" tone="error" action={error.retry &&
+            <button type="button" className="asrt-button asrt-button--secondary" onClick={() => setAttempt(attempt + 1)}>Try again</button>
+          }>{error.message}</StatePanel>
+        ) : (
+          <fieldset disabled={saving} aria-busy={saving} className="space-y-4 text-sm">
+            <legend className="asrt-meta break-all">Subscriber · {email}</legend>
+            <label className="flex min-h-9 items-center gap-3">
+              <input type="checkbox" checked={pitShop} onChange={event => setPitShop(event.target.checked)} className="size-4 shrink-0" />
+              ASRT.co Pit Shop (India hardware &amp; deals)
+            </label>
+            <label className="flex min-h-9 items-center gap-3">
+              <input type="checkbox" checked={community} onChange={event => setCommunity(event.target.checked)} className="size-4 shrink-0" />
+              ASRT / Discord &amp; Events (races &amp; announcements)
+            </label>
+            {saveError && <Notice tone="error">{saveError}</Notice>}
+            {statusMsg && <Notice tone="success">{statusMsg}</Notice>}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => updatePreferences(false)} className="asrt-button asrt-button--primary">
+                {saving ? "Saving…" : "Save preferences"}
+              </button>
+              <button type="button" onClick={() => setConfirm(true)} className="asrt-button asrt-button--danger">Unsubscribe from all</button>
             </div>
-          )}
-          <div className="mt-6 border-t border-white/10 pt-4">
-            <Link href="/" className="font-mono text-xs uppercase text-asrt-accent hover:underline">
-              ← Back to ASRT
-            </Link>
-          </div>
-        </div>
+          </fieldset>
+        )}
+        <Link href="/" className="asrt-link inline-block text-sm">Back to ASRT</Link>
       </div>
+      <ConfirmationDialog open={confirm} title="Unsubscribe from all ASRT updates?" confirmLabel="Unsubscribe"
+        onConfirm={() => updatePreferences(true)} onClose={() => setConfirm(false)} busy={saving}>
+        This stops Pit Shop, racing and community emails for this address.
+      </ConfirmationDialog>
     </div>
   );
 }

@@ -1,11 +1,9 @@
 "use client";
 
 import React from "react";
-import { motion } from "framer-motion";
 import { Compass, Eye, Image as ImageIcon, ShieldCheck } from "lucide-react";
 
 import { SectionHeader } from "@/components/ui/SectionHeader";
-import { sectionReveal, staggerContainer, staggerItem } from "@/lib/motion";
 import type { PageSection, VerifiedPlatformStats } from "@/types/platform";
 
 interface AsrtIntroSectionProps {
@@ -53,21 +51,17 @@ export function AsrtIntroSection({
     <section
       id="asrt-intro"
       aria-label="Introduction to ASRT"
-      className="relative border-b border-white/[0.08] bg-asrt-surface py-24 lg:py-28"
+      className="relative border-b border-white/[0.08] bg-asrt-surface py-16 lg:py-20"
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <motion.div
-          variants={sectionReveal}
-          initial="hidden"
-          whileInView="visible"
-          viewport={{ once: true, amount: 0.05 }}
+        <div
         >
           <SectionHeader
             sector={sectorLabel}
             eyebrow={c.eyebrow || "THE ORGANISATION"}
             heading={c.heading || "Where Indian Sim Racing Meets International Standards."}
           />
-        </motion.div>
+        </div>
 
         <div className="grid gap-10 lg:grid-cols-12">
           {/* Narrative + Mission & Vision */}
@@ -80,7 +74,7 @@ export function AsrtIntroSection({
             {/* Mission & Vision Cards */}
             <div className="mt-8 grid gap-4 sm:grid-cols-2">
               <div className="asrt-card-hover border border-white/[0.08] bg-asrt-bg/80 p-5">
-                <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-asrt-goldLight">
+                <div className="flex items-center gap-2 text-sm text-asrt-goldLight">
                   <Compass className="h-3.5 w-3.5 text-asrt-gold" />
                   <span>Mission</span>
                 </div>
@@ -91,7 +85,7 @@ export function AsrtIntroSection({
               </div>
 
               <div className="asrt-card-hover border border-white/[0.08] bg-asrt-bg/80 p-5">
-                <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-asrt-goldLight">
+                <div className="flex items-center gap-2 text-sm text-asrt-goldLight">
                   <Eye className="h-3.5 w-3.5 text-asrt-gold" />
                   <span>Vision</span>
                 </div>
@@ -104,14 +98,10 @@ export function AsrtIntroSection({
           </div>
 
           {/* CMS-Replaceable Supporting Imagery Slot */}
-          <motion.div
-            variants={sectionReveal}
-            initial="hidden"
-            whileInView="visible"
-            viewport={{ once: true, amount: 0.05 }}
+          <div
             className="lg:col-span-5"
           >
-            <div className="asrt-panel asrt-panel-chamfer relative flex h-full min-h-[290px] flex-col justify-between overflow-hidden">
+            <div className="asrt-panel relative flex h-full min-h-[290px] flex-col justify-between overflow-hidden">
               {c.supporting_image_url ? (
                 <img
                   src={c.supporting_image_url}
@@ -121,16 +111,12 @@ export function AsrtIntroSection({
                 />
               ) : (
                 <div className="asrt-carbon-subtle relative flex h-full flex-col justify-between p-8">
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute -right-14 -top-14 h-52 w-52 rounded-full bg-asrt-accent/15 blur-3xl"
-                  />
                   <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-2 border border-white/10 bg-black/45 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.18em] text-asrt-muted">
-                      <ImageIcon className="h-3.5 w-3.5 text-asrt-accent" />
+                    <span className="inline-flex items-center gap-2 border border-white/10 bg-black/45 px-3 py-1 text-sm text-asrt-muted">
+                      <ImageIcon className="h-3.5 w-3.5 text-asrt-muted" />
                       <span>Replaceable Media Slot</span>
                     </span>
-                    <span className="font-mono text-[10px] uppercase tracking-widest text-asrt-accent">
+                    <span className="text-sm text-asrt-muted">
                       16:10
                     </span>
                   </div>
@@ -162,7 +148,7 @@ export function AsrtIntroSection({
                   </div>
 
                   <div className="flex items-start gap-2.5 text-xs text-asrt-muted">
-                    <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-asrt-accent" />
+                    <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-asrt-muted" />
                     <span>
                       {c.supporting_image_caption ||
                         "Temporary Visual Slot — Upload Official ASRT Photography via Media Library."}
@@ -171,41 +157,36 @@ export function AsrtIntroSection({
                 </div>
               )}
             </div>
-          </motion.div>
+          </div>
         </div>
 
         {/* Core Values Grid */}
-        <motion.div
-          variants={staggerContainer}
-          initial="hidden"
-          whileInView="visible"
-          viewport={{ once: true, amount: 0.05 }}
+        <div
           className="mt-10 grid gap-4 md:grid-cols-3"
         >
           {values.map((val) => (
-            <motion.div
+            <div
               key={val.code}
-              variants={staggerItem}
               className="asrt-card-hover group border border-white/[0.08] bg-asrt-bg/75 p-6"
             >
-              <span className="font-mono text-[11px] font-semibold tracking-[0.22em] text-asrt-goldLight">
+              <span className="text-sm font-semibold text-asrt-goldLight">
                 VALUE {val.code}
               </span>
-              <h3 className="mt-3 font-display text-2xl font-bold uppercase tracking-wide text-white">
+              <h3 className="mt-3 asrt-display-section text-2xl text-white">
                 {val.title}
               </h3>
               <p className="mt-2 text-sm leading-relaxed text-asrt-muted">{val.description}</p>
-            </motion.div>
+            </div>
           ))}
-        </motion.div>
+        </div>
 
         {/* Optional Verified Statistics — Displayed ONLY When Real Non-Zero DB Counts Exist */}
         {c.show_verified_stats_when_available !== false && realStats.length > 0 && (
           <div className="mt-10 grid grid-cols-2 gap-4 border-t border-white/[0.08] pt-8 sm:grid-cols-4">
             {realStats.map((stat) => (
               <div key={stat.label} className="border border-white/[0.07] bg-black/35 p-4">
-                <p className="font-display text-4xl font-extrabold text-white">{stat.value}</p>
-                <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.18em] text-asrt-muted">
+                <p className="font-display text-4xl font-semibold text-white">{stat.value}</p>
+                <p className="mt-1 text-sm text-asrt-muted">
                   {stat.label}
                 </p>
               </div>

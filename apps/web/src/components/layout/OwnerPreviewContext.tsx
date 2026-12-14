@@ -30,9 +30,9 @@ const PREVIEW_MODE_KEY = "asrt_owner_preview_mode_session";
 
 const PREVIEW_LABELS: Record<OwnerPreviewMode, string> = {
   owner: "Owner / Admin",
-  guest: "Public Visitor",
-  steam_only: "Steam Registered",
-  verified_member: "Verified Member",
+  guest: "Public visitor",
+  steam_only: "Steam registered",
+  verified_member: "Verified member",
 };
 
 /**
@@ -40,7 +40,7 @@ const PREVIEW_LABELS: Record<OwnerPreviewMode, string> = {
  * SECURITY GUARANTEE:
  * - Preview mode is ONLY available when backend GET /api/v1/auth/me confirms real role === "owner" or "admin".
  * - It NEVER alters backend JWT/RBAC permissions and NEVER renders for non-owners or Guests.
- * - Uses an unobtrusive floating corner pill instead of an awkward full-width top divider bar.
+ * - Shows an in-page indicator while a preview is active.
  */
 export function PlatformSessionProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -52,14 +52,14 @@ export function PlatformSessionProvider({ children }: { children: React.ReactNod
   const isRealOwner = Boolean(
     realSession?.authenticated &&
       realSession.user &&
-      (realSession.user.role === "owner" || realSession.user.role === "admin")
+      realSession.user.role === "owner"
   );
 
   const refreshSession = useCallback(async () => {
     try {
       const s = await driverApi.getSession();
       setRealSession(s);
-      if (!s.authenticated || !s.user || (s.user.role !== "owner" && s.user.role !== "admin")) {
+      if (!s.authenticated || !s.user || s.user.role !== "owner") {
         setPreviewModeState("owner");
         if (typeof window !== "undefined") {
           sessionStorage.removeItem(PREVIEW_MODE_KEY);
@@ -143,42 +143,37 @@ export function PlatformSessionProvider({ children }: { children: React.ReactNod
     <PlatformSessionContext.Provider value={value}>
       {children}
 
-      {/* Polished Floating Corner Preview Pill (Replaces full-width straight divider bar) */}
       <AnimatePresence>
         {isSimulatingPreview && (
           <motion.div
-            key="owner-preview-floating-pill"
-            initial={{ opacity: 0, y: 18, scale: 0.96 }}
+            key="owner-preview-indicator"
+            initial={{ opacity: 0, y: 4 }}
             animate={{
               opacity: 1,
               y: 0,
-              scale: 1,
-              transition: { duration: 0.28, ease: MOTORSPORT_EASE },
+              transition: { duration: 0.16, ease: MOTORSPORT_EASE },
             }}
             exit={{
               opacity: 0,
-              y: 12,
-              scale: 0.96,
-              transition: { duration: 0.18, ease: MOTORSPORT_EASE },
+              y: 4,
+              transition: { duration: 0.16, ease: MOTORSPORT_EASE },
             }}
-            role="status"
-            aria-label="Owner preview simulation active"
-            className="fixed bottom-5 right-5 z-[75] flex flex-wrap items-center gap-3 rounded-full border border-asrt-gold/45 bg-[#0C0E14]/95 py-2 pl-4 pr-2.5 shadow-[0_20px_48px_rgba(0,0,0,0.85)] backdrop-blur-xl"
+            className="asrt-panel fixed bottom-4 right-4 z-[75] flex max-w-[calc(100vw-2rem)] flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 shadow-lg"
           >
-            <span className="inline-flex items-center gap-2 text-[11px] font-medium text-white">
-              <Eye className="h-3.5 w-3.5 text-asrt-gold" />
+            <span role="status" className="inline-flex items-center gap-2 text-sm text-asrt-text">
+              <Eye aria-hidden="true" size={16} strokeWidth={1.5} />
               <span>
                 Previewing:{" "}
-                <strong className="text-asrt-goldLight">{PREVIEW_LABELS[previewMode]}</strong>
+                <strong className="font-semibold">{PREVIEW_LABELS[previewMode]}</strong>
               </span>
             </span>
             <button
               type="button"
               onClick={() => setPreviewMode("owner")}
-              className="inline-flex items-center gap-1.5 rounded-full bg-asrt-gold/20 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-asrt-goldLight transition-colors hover:bg-asrt-gold hover:text-[#07080A]"
+              className="asrt-button asrt-button--quiet"
             >
-              <RotateCcw className="h-3 w-3" />
-              <span>Exit Preview</span>
+              <RotateCcw aria-hidden="true" size={16} strokeWidth={1.5} />
+              <span>Exit preview</span>
             </button>
           </motion.div>
         )}
