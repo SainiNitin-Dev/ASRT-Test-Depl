@@ -108,10 +108,10 @@ export function HeroSection({ section, brand, preview, activeMembers }: HeroSect
     >
       <div className={`mx-auto grid w-full max-w-7xl ${
         isPreview
-          ? `min-h-0 flex-1 ${stacked ? "grid-rows-[auto_minmax(0,1fr)]" : "grid-cols-[5fr_7fr]"}`
+          ? `min-h-0 flex-1 ${stacked ? "grid-rows-[minmax(0,auto)_minmax(96px,1fr)]" : "grid-cols-[5fr_7fr]"}`
           : "gap-6 px-4 pb-8 pt-8 sm:px-8 md:grid-cols-[5fr_7fr] md:items-stretch md:gap-8 md:py-12 lg:gap-12"
       }`}>
-        <div className={isPreview ? "self-center px-[5cqw] py-[4cqw]" : "self-center pb-2 md:py-8"}>
+        <div className={isPreview ? "max-h-full min-h-0 self-center overflow-y-auto px-[5cqw] py-[4cqw]" : "self-center pb-2 md:py-8"}>
           <p className="asrt-eyebrow">ASRT Sim Racing Community</p>
           <Headline className={`asrt-display-hero mt-4 ${
             isPreview ? "break-words text-[clamp(1.25rem,6cqw,4.5rem)]" : "text-[clamp(3rem,6.25vw,5.5rem)]"
@@ -147,7 +147,7 @@ export function HeroSection({ section, brand, preview, activeMembers }: HeroSect
           className={`relative isolate overflow-hidden bg-asrt-surface ${setFocalPoint ? "cursor-crosshair" : ""} ${
           isPreview ? "min-h-0" : "aspect-[4/3] min-h-56 rounded-xl md:aspect-auto md:min-h-[480px]"
         }`}>
-          {hasCustomVideo && !reduceMotion && !videoPaused ? (
+          {hasCustomVideo && reduceMotion === false && !videoPaused ? (
             <video autoPlay muted loop playsInline preload="metadata" poster={poster} aria-hidden="true"
               className="absolute inset-0 size-full object-cover">
               <source src={resolveMediaUrl(c.hero_video_url)} type="video/mp4" />
@@ -167,7 +167,7 @@ export function HeroSection({ section, brand, preview, activeMembers }: HeroSect
             <span aria-hidden="true" className="pointer-events-none absolute z-10 size-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white ring-1 ring-black"
               style={{ left: `${banner?.focal_x ?? 68}%`, top: `${banner?.focal_y ?? 52}%` }} />
           )}
-          {hasCustomVideo && !reduceMotion && (
+          {hasCustomVideo && reduceMotion === false && (
             <button type="button" className="asrt-button asrt-button--secondary absolute bottom-3 right-3"
               onClick={() => setVideoPaused(!videoPaused)}>
               {videoPaused ? <Play aria-hidden="true" className="size-4" /> : <Pause aria-hidden="true" className="size-4" />}
