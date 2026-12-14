@@ -14,8 +14,10 @@ import {
   Upload,
 } from "lucide-react";
 
-import { AsrtBrandMark } from "@/components/ui/AsrtBrandMark";
 import { InstagramLogo, YouTubeLogo } from "@/components/ui/BrandLogos";
+import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
+import { FieldError, Notice, Skeleton, StatePanel } from "@/components/ui/Feedback";
+import { useActionGate } from "@/lib/use-action-gate";
 import {
   driverApi,
   getDriverPortalEventUrl,
@@ -42,10 +44,16 @@ export function OnboardingWizardClient() {
   const selectedRaceId = parseRaceEventId(searchParams.get("event"));
   const [loading, setLoading] = useState(true);
   const [authRequired, setAuthRequired] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [data, setData] = useState<DriverDashboardPayload | null>(null);
+  const { run, isPending } = useActionGate();
 
   const [step, setStep] = useState(1);
-  const [saving, setSaving] = useState(false);
+  const saving = isPending("save");
+  const uploading = isPending("avatar");
+  const [identityError, setIdentityError] = useState("");
+  const stepHeading = useRef<HTMLHeadingElement>(null);
   const [statusMsg, setStatusMsg] = useState<{ type: "success" | "error"; text: string } | null>(
     null
   );
@@ -57,10 +65,10 @@ export function OnboardingWizardClient() {
   const [carNumber, setCarNumber] = useState("");
   const [bio, setBio] = useState("");
   const [avatarUrl, setAvatarUrl] = useState("");
-  const [uploading, setUploading] = useState(false);
 
   // Step 2: Simulators & Experience
   const checkedProfile = useRef("");
+  const libraryInFlight = useRef(false);
   const [checkingLibrary, setCheckingLibrary] = useState(false);
   const [libraryNote, setLibraryNote] = useState("");
   const [experienceLevel, setExperienceLevel] = useState("");
@@ -77,6 +85,8 @@ export function OnboardingWizardClient() {
   const [newAchTitle, setNewAchTitle] = useState("");
   const [newAchSim, setNewAchSim] = useState("ACC");
   const [newAchYear, setNewAchYear] = useState("");
+  const [achievementError, setAchievementError] = useState<{ field: "title" | "year"; message: string } | null>(null);
+  const [removingAchievement, setRemovingAchievement] = useState<number | null>(null);
 
   // Step 5: Privacy & Consent
   const [profileDisplayConsent, setProfileDisplayConsent] = useState(false);
@@ -87,9 +97,14 @@ export function OnboardingWizardClient() {
   const [showStatsPublicly, setShowStatsPublicly] = useState(false);
 
   useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setLoadError(false);
+    setAuthRequired(false);
     driverApi
       .getDashboard(selectedRaceId)
       .then((dash) => {
+        if (!active) return;
         setData(dash);
         const p = dash.profile;
         setStep(Math.min(5, Math.max(1, p.onboarding_step || 1)));
@@ -114,11 +129,18 @@ export function OnboardingWizardClient() {
         setShowStatsPublicly(p.show_stats_publicly);
 
       })
-      .catch(() => setAuthRequired(true))
-      .finally(() => setLoading(false));
-  }, [selectedRaceId]);
+      .catch((error: { status?: number } | null) => {
+        if (!active) return;
+        setAuthRequired(error?.status === 401 || error?.status === 404);
+        setLoadError(error?.status !== 401 && error?.status !== 404);
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [loadAttempt, selectedRaceId]);
 
   const checkLibrary = useCallback(async () => {
+    if (libraryInFlight.current) return;
+    libraryInFlight.current = true;
     setCheckingLibrary(true);
     setLibraryNote("");
     try {
@@ -130,6 +152,7 @@ export function OnboardingWizardClient() {
     } catch (error) {
       setLibraryNote(error instanceof Error ? error.message : "Steam is temporarily unavailable.");
     } finally {
+      libraryInFlight.current = false;
       setCheckingLibrary(false);
     }
   }, []);
@@ -169,108 +192,121 @@ export function OnboardingWizardClient() {
     };
   }
 
-  async function handleSave(nextStep: number, complete = false, exitToPortal = false) {
-    setSaving(true);
-    setStatusMsg(null);
-    try {
-      await driverApi.saveOnboarding(buildPayload(nextStep, complete));
-      if (complete || exitToPortal) {
-        router.push(getDriverPortalEventUrl(selectedRaceId));
-        return;
-      }
-      setStep(nextStep);
-      setStatusMsg({ type: "success", text: "Progress saved securely to your ASRT driver profile." });
-    } catch (err) {
-      setStatusMsg({
-        type: "error",
-        text: err instanceof Error ? err.message : "Could not save onboarding progress.",
-      });
-    } finally {
-      setSaving(false);
-    }
+  function goToStep(nextStep: number) {
+    setStep(nextStep);
+    window.requestAnimationFrame(() => stepHeading.current?.focus());
   }
 
-  async function handleAvatarUpload(e: React.ChangeEvent<HTMLInputElement>) {
+  function handleSave(nextStep: number, complete = false, exitToPortal = false) {
+    void run("save", async () => {
+      const nameLength = Array.from(racingName.trim()).length;
+      if ((complete || nameLength > 0) && nameLength < 2) {
+        setIdentityError("Enter a racing name with at least 2 characters.");
+        goToStep(1);
+        return;
+      }
+      setStatusMsg(null);
+      try {
+        await driverApi.saveOnboarding(buildPayload(nextStep, complete));
+        if (complete || exitToPortal) {
+          router.push(getDriverPortalEventUrl(selectedRaceId));
+          return;
+        }
+        goToStep(nextStep);
+        setStatusMsg({ type: "success", text: "Onboarding progress saved." });
+      } catch (err) {
+        setStatusMsg({
+          type: "error",
+          text: err instanceof Error ? err.message : "Could not save onboarding progress.",
+        });
+      }
+    });
+  }
+
+  function handleAvatarUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    setUploading(true);
-    setStatusMsg(null);
-    try {
-      const res = await driverApi.uploadAvatar(file);
-      setAvatarUrl(res.avatar_url);
-      setStatusMsg({
-        type: "success",
-        text: "Profile image uploaded and original file preserved safely.",
-      });
-    } catch (err) {
-      setStatusMsg({
-        type: "error",
-        text: err instanceof Error ? err.message : "Image upload failed.",
-      });
-    } finally {
-      setUploading(false);
-    }
+    e.target.value = "";
+    void run("avatar", async () => {
+      setStatusMsg(null);
+      try {
+        const res = await driverApi.uploadAvatar(file);
+        setAvatarUrl(res.avatar_url);
+        setStatusMsg({ type: "success", text: "Profile photo uploaded." });
+      } catch (err) {
+        setStatusMsg({ type: "error", text: err instanceof Error ? err.message : "Image upload failed." });
+      }
+    });
   }
 
   function addAchievement() {
-    if (newAchTitle.trim().length < 2) return;
+    const year = newAchYear ? Number(newAchYear) : null;
+    if (newAchTitle.trim().length < 2) {
+      setAchievementError({ field: "title", message: "Enter at least 2 characters for the achievement." });
+      return;
+    }
+    if (year !== null && (!Number.isInteger(year) || year < 1990 || year > 2100)) {
+      setAchievementError({ field: "year", message: "Enter a year from 1990 to 2100, or leave the year blank." });
+      return;
+    }
     setAchievements((prev) => [
       ...prev,
       {
         title: newAchTitle.trim(),
         simulator: newAchSim.trim(),
-        year: newAchYear ? Number(newAchYear) : null,
+        year,
         notes: "",
         verification_status: "self_declared",
       },
     ]);
     setNewAchTitle("");
     setNewAchYear("");
+    setAchievementError(null);
   }
 
   if (loading) {
     return (
-      <div className="flex min-h-[70vh] items-center justify-center bg-asrt-bg font-mono text-xs uppercase tracking-widest text-asrt-muted">
-        Loading Driver Onboarding...
+      <div className="mx-auto min-h-[70vh] max-w-4xl px-4 pb-16 pt-28 sm:px-8">
+        <Skeleton label="Loading driver onboarding" />
       </div>
     );
   }
 
-  if (authRequired || !data) {
+  if (loadError || authRequired || !data) {
     return (
-      <section className="flex min-h-[70vh] items-center justify-center bg-asrt-bg px-4 py-20">
-        <div className="asrt-panel asrt-panel-chamfer max-w-lg p-8 text-center">
-          <div className="mb-5 flex justify-center">
-            <AsrtBrandMark className="h-9" />
-          </div>
-          <h1 className="font-display text-4xl font-bold uppercase text-white">
-            Sign In Required
-          </h1>
-          <p className="mt-3 text-sm text-asrt-muted">
-            Sign in with Steam to start or resume your ASRT driver onboarding.
-          </p>
-          <a
-            href={getSteamLoginStartUrl(selectedRaceId)}
-            className="asrt-panel-chamfer mt-6 inline-flex items-center gap-2 bg-asrt-accent px-6 py-3 font-mono text-xs font-semibold uppercase tracking-wider text-white"
-          >
-            <span>Go to Steam Sign-In</span>
-            <ArrowRight className="h-4 w-4" />
-          </a>
-        </div>
+      <section className="grid min-h-[70vh] place-items-center px-4 pb-16 pt-28">
+        <StatePanel
+          heading="h1"
+          title={loadError ? "Driver onboarding didn’t load" : "Sign in to set up your driver profile"}
+          tone={loadError ? "error" : "neutral"}
+          className="w-full max-w-lg"
+          action={loadError ? (
+            <button type="button" className="asrt-button asrt-button--primary" onClick={() => {
+              setLoading(true);
+              setLoadAttempt(attempt => attempt + 1);
+            }}>Try again</button>
+          ) : (
+            <a href={getSteamLoginStartUrl(selectedRaceId)} className="asrt-button asrt-button--primary">
+              Sign in with Steam <ArrowRight aria-hidden="true" className="size-4" />
+            </a>
+          )}
+        >
+          {loadError ? "Check your connection and try again." : "Use your Steam account to start or resume ASRT driver onboarding."}
+        </StatePanel>
       </section>
     );
   }
 
   return (
-    <section className="min-h-screen bg-asrt-bg py-12 lg:py-16">
+    <section className="min-h-screen bg-asrt-bg pb-16 pt-28 lg:pb-24 lg:pt-32">
       <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="font-mono text-xs uppercase tracking-[0.22em] text-asrt-accent">
-              ASRT Driver Onboarding · Step {step} of 5
+            <p className="asrt-meta tabular-nums">
+              Driver onboarding · Step {step} of {STEPS.length}
             </p>
-            <h1 className="mt-1 font-display text-4xl font-extrabold uppercase text-white sm:text-5xl">
-              Build Your Driver Profile
+            <h1 className="mt-1 font-display text-4xl font-semibold text-asrt-text sm:text-5xl">
+              Build your driver profile
             </h1>
             {data.selected_event && (
               <p className="mt-2 text-sm text-asrt-muted">After setup, you’ll return to {data.selected_event.title}.</p>
@@ -278,106 +314,91 @@ export function OnboardingWizardClient() {
           </div>
           <button
             type="button"
-            disabled={saving}
+            disabled={saving || uploading}
             onClick={() => handleSave(step, false, true)}
-            className="inline-flex items-center gap-2 border border-white/15 bg-asrt-surface px-4 py-2.5 font-mono text-xs uppercase tracking-wider text-white hover:border-white/35"
+            className="asrt-button asrt-button--secondary"
           >
-            <Save className="h-3.5 w-3.5 text-asrt-accent" />
-            <span>{selectedRaceId ? "Save & Continue to Race" : "Save & Finish Later"}</span>
+            <Save className="size-4" aria-hidden="true" />
+            <span>{saving ? "Saving…" : selectedRaceId ? "Save and continue to race" : "Save and finish later"}</span>
           </button>
         </div>
 
         {/* Provenance Legend */}
-        <div className="mt-6 flex flex-wrap gap-2.5 border border-white/[0.08] bg-asrt-surface p-3.5 font-mono text-[10px] uppercase tracking-wider">
-          <span className="inline-flex items-center gap-1.5 border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 text-emerald-300">
-            <BadgeCheck className="h-3.5 w-3.5" />
+        <div className="asrt-panel mt-6 flex flex-wrap gap-x-4 gap-y-2 p-4 text-sm text-asrt-muted">
+          <span className="inline-flex items-center gap-2">
+            <BadgeCheck className="h-4 w-4" />
             {steam?.verified_ownership ? "Steam identity verified" : "Steam identity unverified"}
           </span>
-          <span className="inline-flex items-center gap-1.5 border border-sky-500/35 bg-sky-500/10 px-2.5 py-1 text-sky-300">
-            <ShieldCheck className="h-3.5 w-3.5" />
+          <span className="inline-flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4" />
             ASRT verifies team membership and results
           </span>
-          <span className="inline-flex items-center gap-1.5 border border-white/15 bg-black/40 px-2.5 py-1 text-asrt-muted">
+          <span>
             Member provided · experience and achievements
           </span>
         </div>
 
         {/* Step Indicator Bar */}
-        <div className="mt-6 grid grid-cols-5 gap-2">
+        <nav aria-label="Onboarding steps" className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-5">
           {STEPS.map((s) => (
             <button
               key={s.num}
               type="button"
-              onClick={() => setStep(s.num)}
-              className={`border px-2 py-2.5 text-left transition-colors ${
-                step === s.num
-                  ? "border-asrt-accent bg-asrt-accent/15 text-white"
-                  : step > s.num
-                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                  : "border-white/10 bg-asrt-surface text-asrt-muted"
-              }`}
+              onClick={() => goToStep(s.num)}
+              aria-current={step === s.num ? "step" : undefined}
+              disabled={saving || uploading}
+              className={`rounded-lg border border-white/10 p-3 text-left text-asrt-muted transition-colors hover:bg-asrt-elevated ${step === s.num ? "asrt-current" : "bg-asrt-surface"}`}
             >
-              <p className="font-mono text-[10px] uppercase">0{s.num}</p>
-              <p className="mt-0.5 truncate text-xs font-semibold">{s.title}</p>
+              <span className="asrt-meta block tabular-nums">{s.num}</span>
+              <span className="mt-1 block text-sm font-semibold">{s.title}</span>
             </button>
           ))}
-        </div>
+        </nav>
 
         {/* Main Step Panel */}
-        <div className="asrt-panel asrt-panel-chamfer mt-6 p-6 sm:p-8">
-          {statusMsg && (
-            <div
-              role="status"
-              className={`mb-6 flex items-center gap-2 border px-4 py-3 text-xs ${
-                statusMsg.type === "success"
-                  ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
-                  : "border-red-500/35 bg-red-500/10 text-red-300"
-              }`}
-            >
-              {statusMsg.type === "success" && <CheckCircle2 className="h-4 w-4 shrink-0" />}
-              <span>{statusMsg.text}</span>
-            </div>
-          )}
+        <div className="asrt-panel mt-6 p-5 sm:p-8">
+          <h2 ref={stepHeading} tabIndex={-1} className="mb-5 font-display text-3xl font-semibold">{STEPS[step - 1].title}</h2>
+          {statusMsg && <Notice tone={statusMsg.type} className="mb-5">{statusMsg.text}</Notice>}
 
           {step === 1 && (
             <div className="space-y-5">
               <div className="border border-emerald-500/25 bg-emerald-500/5 p-4 text-xs">
-                <p className="font-mono uppercase tracking-wider text-emerald-300">
+                <p className="tabular-nums text-emerald-300">
                   Imported Steam Identity ({data.profile.steam_import_source || "steam_openid"})
                 </p>
                 <p className="mt-1 text-asrt-muted">
-                  SteamID64: <code className="text-white">{data.profile.steam_id_64}</code>
+                  SteamID64: <code className="text-asrt-text">{data.profile.steam_id_64}</code>
                   {data.profile.steam_display_name && (
-                    <> · Imported Display Name: <strong className="text-white">{data.profile.steam_display_name}</strong></>
+                    <> · Imported Display Name: <strong className="text-asrt-text">{data.profile.steam_display_name}</strong></>
                   )}
                 </p>
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="block font-mono text-xs uppercase text-asrt-muted">
+                  <label className="block tabular-nums text-xs text-asrt-muted">
                     Racing Name * (Self-Declared)
                   </label>
                   <input
                     type="text"
                     value={racingName}
                     onChange={(e) => setRacingName(e.target.value)}
-                    className="mt-1.5 w-full border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white"
+                    className="asrt-input mt-2"
                   />
                 </div>
                 <div>
-                  <label className="block font-mono text-xs uppercase text-asrt-muted">
+                  <label className="block tabular-nums text-xs text-asrt-muted">
                     Real Name (Optional · Private by Default)
                   </label>
                   <input
                     type="text"
                     value={realName}
                     onChange={(e) => setRealName(e.target.value)}
-                    className="mt-1.5 w-full border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white"
+                    className="asrt-input mt-2"
                   />
                 </div>
                 <div>
-                  <label className="block font-mono text-xs uppercase text-asrt-muted">
+                  <label className="block tabular-nums text-xs text-asrt-muted">
                     Country Code (Optional, e.g. IN, GB)
                   </label>
                   <input
@@ -385,11 +406,11 @@ export function OnboardingWizardClient() {
                     maxLength={8}
                     value={countryCode}
                     onChange={(e) => setCountryCode(e.target.value.toUpperCase())}
-                    className="mt-1.5 w-full border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white"
+                    className="asrt-input mt-2"
                   />
                 </div>
                 <div>
-                  <label className="block font-mono text-xs uppercase text-asrt-muted">
+                  <label className="block tabular-nums text-xs text-asrt-muted">
                     Preferred Racing Number (Optional)
                   </label>
                   <input
@@ -398,13 +419,13 @@ export function OnboardingWizardClient() {
                     value={carNumber}
                     onChange={(e) => setCarNumber(e.target.value)}
                     placeholder="e.g. 47"
-                    className="mt-1.5 w-full border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white"
+                    className="asrt-input mt-2"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block font-mono text-xs uppercase text-asrt-muted">
+                <label className="block tabular-nums text-xs text-asrt-muted">
                   Driver Biography
                 </label>
                 <textarea
@@ -412,11 +433,11 @@ export function OnboardingWizardClient() {
                   value={bio}
                   onChange={(e) => setBio(e.target.value)}
                   placeholder="Share your sim-racing background, favourite tracks, or endurance goals..."
-                  className="mt-1.5 w-full border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white"
+                  className="asrt-input mt-2"
                 />
               </div>
 
-              <div className="flex flex-wrap items-center gap-4 border border-white/10 bg-black/35 p-4">
+              <div className="flex flex-wrap items-center gap-4 border border-white/10 bg-asrt-bg p-4">
                 {avatarUrl ? (
                   <img
                     src={resolveApiMediaUrl(avatarUrl)}
@@ -424,15 +445,15 @@ export function OnboardingWizardClient() {
                     className="h-16 w-16 rounded-sm border border-white/20 object-cover"
                   />
                 ) : (
-                  <div className="flex h-16 w-16 items-center justify-center border border-white/15 bg-black/50 font-mono text-[10px] text-asrt-muted">
+                  <div className="flex h-16 w-16 items-center justify-center border border-white/15 bg-asrt-bg tabular-nums text-xs text-asrt-muted">
                     NO IMG
                   </div>
                 )}
                 <div>
-                  <p className="font-mono text-xs uppercase text-white">Profile Image (Original Preserved)</p>
+                  <p className="tabular-nums text-xs text-asrt-text">Profile Image (Original Preserved)</p>
                   <p className="mt-0.5 text-xs text-asrt-muted">PNG, JPEG, or WebP up to 8 MB.</p>
-                  <label className="mt-2 inline-flex cursor-pointer items-center gap-2 border border-white/20 bg-white/5 px-3 py-1.5 font-mono text-[11px] uppercase text-white hover:border-asrt-accent">
-                    <Upload className="h-3.5 w-3.5 text-asrt-accent" />
+                  <label className="mt-2 inline-flex cursor-pointer items-center gap-2 border border-white/20 bg-white/5 px-3 py-2 tabular-nums text-xs text-asrt-text hover:border-asrt-accent">
+                    <Upload className="h-4 w-4 text-asrt-accent" />
                     <span>{uploading ? "Uploading..." : "Upload Image"}</span>
                     <input
                       type="file"
@@ -449,25 +470,25 @@ export function OnboardingWizardClient() {
           {step === 2 && (
             <div className="space-y-6">
               <div className="border border-emerald-500/30 bg-emerald-500/[0.06] p-5">
-                <h2 className="font-display text-2xl font-bold uppercase text-white">Your Steam library</h2>
+                <h2 className="font-display text-2xl font-semibold text-asrt-text">Your Steam library</h2>
                 <p className="mt-2 text-sm leading-relaxed text-asrt-muted">
                   ASRT checks public Steam game details for ACC, Le Mans Ultimate, iRacing and Assetto Corsa.
                   You can finish setup even when your library is private or unavailable.
                 </p>
-                <p role="status" className="mt-3 text-sm text-white">
+                <p role="status" className="mt-3 text-sm text-asrt-text">
                   {!canCheckLibrary
                     ? "Library checks are unavailable. You can refresh later in the Driver Portal."
                     : checkingLibrary ? "Checking your games…" : libraryNote}
                 </p>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   {data.simulators.map((item) => (
-                    <span key={item.simulator} className="border border-emerald-500/40 px-3 py-2 text-xs uppercase text-emerald-200">
+                    <span key={item.simulator} className="border border-emerald-500/40 px-3 py-2 text-xs text-emerald-200">
                       {item.simulator} · {item.verification_source || "Verified"}
                     </span>
                   ))}
                   {canCheckLibrary && !checkingLibrary && (
                     <button type="button" onClick={checkLibrary}
-                      className="border border-white/25 px-4 py-2 text-sm text-white hover:border-asrt-accent">
+                      className="border border-white/25 px-4 py-2 text-sm text-asrt-text hover:border-asrt-accent">
                       Refresh library
                     </button>
                   )}
@@ -476,13 +497,13 @@ export function OnboardingWizardClient() {
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="block font-mono text-xs uppercase text-asrt-muted">
+                  <label className="block tabular-nums text-xs text-asrt-muted">
                     Racing Experience
                   </label>
                   <select
                     value={experienceLevel}
                     onChange={(e) => setExperienceLevel(e.target.value)}
-                    className="mt-1.5 w-full border border-white/15 bg-black/60 px-3.5 py-2.5 text-sm text-white"
+                    className="asrt-input mt-2"
                   >
                     <option value="">Select experience level</option>
                     <option value="rookie">Rookie / New to League Racing</option>
@@ -493,7 +514,7 @@ export function OnboardingWizardClient() {
                 </div>
 
                 <div>
-                  <label className="block font-mono text-xs uppercase text-asrt-muted">
+                  <label className="block tabular-nums text-xs text-asrt-muted">
                     Preferred Racing Classes
                   </label>
                   <div className="mt-2 flex flex-wrap gap-2">
@@ -508,10 +529,10 @@ export function OnboardingWizardClient() {
                               active ? prev.filter((c) => c !== cls) : [...prev, cls]
                             )
                           }
-                          className={`border px-2.5 py-1 font-mono text-[11px] uppercase ${
+                          className={`border px-2 py-1 tabular-nums text-xs  ${
                             active
-                              ? "border-asrt-accent bg-asrt-accent/20 text-white"
-                              : "border-white/15 bg-black/40 text-asrt-muted"
+                              ? "border-asrt-accent bg-asrt-accent/20 text-asrt-text"
+                              : "border-white/15 bg-asrt-bg text-asrt-muted"
                           }`}
                         >
                           {cls}
@@ -527,7 +548,7 @@ export function OnboardingWizardClient() {
           {step === 3 && (
             <div className="space-y-5">
               <div className="border border-white/10 p-4 text-sm text-asrt-muted">
-                <h2 className="mb-2 font-display text-xl font-bold uppercase text-white">Discord</h2>
+                <h2 className="mb-2 font-display text-xl font-semibold text-asrt-text">Discord</h2>
                 {data.connected_accounts.discord.connected
                   ? "Discord is linked. Check your ASRT membership in Connected Accounts."
                   : "After setup, open Connected Accounts in the Driver Portal to link Discord and verify ASRT server membership."}
@@ -535,8 +556,8 @@ export function OnboardingWizardClient() {
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="flex items-center gap-2 font-mono text-xs uppercase text-asrt-muted">
-                    <InstagramLogo className="h-3.5 w-3.5 text-pink-300" />
+                  <label className="flex items-center gap-2 tabular-nums text-xs text-asrt-muted">
+                    <InstagramLogo className="h-4 w-4 text-pink-300" />
                     <span>Instagram (Optional)</span>
                   </label>
                   <input
@@ -546,12 +567,12 @@ export function OnboardingWizardClient() {
                       setSocials((prev) => ({ ...prev, instagram: e.target.value }))
                     }
                     placeholder="@handle or https://instagram.com/..."
-                    className="asrt-input mt-1.5"
+                    className="asrt-input mt-2"
                   />
                 </div>
                 <div>
-                  <label className="flex items-center gap-2 font-mono text-xs uppercase text-asrt-muted">
-                    <YouTubeLogo className="h-3.5 w-3.5 text-red-400" />
+                  <label className="flex items-center gap-2 tabular-nums text-xs text-asrt-muted">
+                    <YouTubeLogo className="h-4 w-4 text-red-400" />
                     <span>YouTube (Optional)</span>
                   </label>
                   <input
@@ -561,7 +582,7 @@ export function OnboardingWizardClient() {
                       setSocials((prev) => ({ ...prev, youtube: e.target.value }))
                     }
                     placeholder="@channel or https://youtube.com/@..."
-                    className="asrt-input mt-1.5"
+                    className="asrt-input mt-2"
                   />
                 </div>
               </div>
@@ -572,7 +593,7 @@ export function OnboardingWizardClient() {
             <div className="space-y-5">
               <p className="text-sm text-asrt-muted">
                 Optionally record notable racing history or endurance finishes. All driver-entered
-                items are transparently tagged <strong className="text-white">Self-Declared</strong>.
+                items are transparently tagged <strong className="text-asrt-text">Self-Declared</strong>.
               </p>
 
               <div className="grid gap-3 sm:grid-cols-12">
@@ -581,28 +602,28 @@ export function OnboardingWizardClient() {
                   value={newAchTitle}
                   onChange={(e) => setNewAchTitle(e.target.value)}
                   placeholder="Achievement or event (e.g. Spa 24H Finisher)"
-                  className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white sm:col-span-6"
+                  className="border border-white/15 bg-asrt-bg px-3 py-2 text-xs text-asrt-text sm:col-span-6"
                 />
                 <input
                   type="text"
                   value={newAchSim}
                   onChange={(e) => setNewAchSim(e.target.value)}
                   placeholder="Sim (ACC)"
-                  className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white sm:col-span-2"
+                  className="border border-white/15 bg-asrt-bg px-3 py-2 text-xs text-asrt-text sm:col-span-2"
                 />
                 <input
                   type="number"
                   value={newAchYear}
                   onChange={(e) => setNewAchYear(e.target.value)}
                   placeholder="Year"
-                  className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white sm:col-span-2"
+                  className="border border-white/15 bg-asrt-bg px-3 py-2 text-xs text-asrt-text sm:col-span-2"
                 />
                 <button
                   type="button"
                   onClick={addAchievement}
-                  className="inline-flex items-center justify-center gap-1 bg-asrt-accent px-3 py-2 font-mono text-xs font-semibold uppercase text-white sm:col-span-2"
+                  className="inline-flex items-center justify-center gap-1 bg-asrt-accent px-3 py-2 tabular-nums text-xs font-semibold text-asrt-text sm:col-span-2"
                 >
-                  <Plus className="h-3.5 w-3.5" />
+                  <Plus className="h-4 w-4" />
                   <span>Add</span>
                 </button>
               </div>
@@ -612,11 +633,11 @@ export function OnboardingWizardClient() {
                   {achievements.map((a, idx) => (
                     <li
                       key={`${a.title}-${idx}`}
-                      className="flex items-center justify-between border border-white/10 bg-black/40 px-4 py-3 text-sm"
+                      className="flex items-center justify-between border border-white/10 bg-asrt-bg px-4 py-3 text-sm"
                     >
                       <div>
-                        <p className="font-semibold text-white">{a.title}</p>
-                        <p className="font-mono text-[10px] uppercase text-asrt-muted">
+                        <p className="font-semibold text-asrt-text">{a.title}</p>
+                        <p className="asrt-meta">
                           {a.simulator || "Sim Racing"} {a.year ? `· ${a.year}` : ""} · Self-Declared
                         </p>
                       </div>
@@ -655,14 +676,14 @@ export function OnboardingWizardClient() {
                     setProfileDisplayConsent(e.target.checked);
                     if (!e.target.checked) setIsPublic(false);
                   }}
-                  className="mt-1 h-4 w-4 accent-[#E10600]"
+                  className="mt-1 h-4 w-4"
                 />
                 <span>
-                  <strong className="text-white">Profile Display Consent:</strong> I consent to ASRT displaying my approved public racing profile on the website.
+                  <strong className="text-asrt-text">Profile Display Consent:</strong> I consent to ASRT displaying my approved public racing profile on the website.
                 </span>
               </label>
 
-              <label className="flex cursor-pointer items-start gap-3 border border-white/10 bg-black/35 p-4 text-sm">
+              <label className="flex cursor-pointer items-start gap-3 border border-white/10 bg-asrt-bg p-4 text-sm">
                 <input
                   type="checkbox"
                   checked={statsDisplayConsent}
@@ -670,52 +691,52 @@ export function OnboardingWizardClient() {
                     setStatsDisplayConsent(e.target.checked);
                     if (!e.target.checked) setShowStatsPublicly(false);
                   }}
-                  className="mt-1 h-4 w-4 accent-[#E10600]"
+                  className="mt-1 h-4 w-4"
                 />
                 <span>
-                  <strong className="text-white">Statistics Display Consent:</strong> I consent to displaying my authorised race results and simulator stats when available.
+                  <strong className="text-asrt-text">Statistics Display Consent:</strong> I consent to displaying my authorised race results and simulator stats when available.
                 </span>
               </label>
 
               <div className="grid gap-3 pt-2 sm:grid-cols-2">
-                <label className="flex items-center gap-3 border border-white/10 bg-black/35 p-3.5 text-xs text-white">
+                <label className="flex items-center gap-3 border border-white/10 bg-asrt-bg p-4 text-xs text-asrt-text">
                   <input
                     type="checkbox"
                     disabled={!profileDisplayConsent}
                     checked={isPublic}
                     onChange={(e) => setIsPublic(e.target.checked)}
-                    className="h-4 w-4 accent-[#E10600]"
+                    className="h-4 w-4"
                   />
                   <span>List my profile in the Public Drivers Directory</span>
                 </label>
 
-                <label className="flex items-center gap-3 border border-white/10 bg-black/35 p-3.5 text-xs text-white">
+                <label className="flex items-center gap-3 border border-white/10 bg-asrt-bg p-4 text-xs text-asrt-text">
                   <input
                     type="checkbox"
                     checked={showCountryPublicly}
                     onChange={(e) => setShowCountryPublicly(e.target.checked)}
-                    className="h-4 w-4 accent-[#E10600]"
+                    className="h-4 w-4"
                   />
                   <span>Show Country Code publicly</span>
                 </label>
 
-                <label className="flex items-center gap-3 border border-white/10 bg-black/35 p-3.5 text-xs text-white">
+                <label className="flex items-center gap-3 border border-white/10 bg-asrt-bg p-4 text-xs text-asrt-text">
                   <input
                     type="checkbox"
                     checked={showRealNamePublicly}
                     onChange={(e) => setShowRealNamePublicly(e.target.checked)}
-                    className="h-4 w-4 accent-[#E10600]"
+                    className="h-4 w-4"
                   />
                   <span>Show Real Name publicly (off by default)</span>
                 </label>
 
-                <label className="flex items-center gap-3 border border-white/10 bg-black/35 p-3.5 text-xs text-white">
+                <label className="flex items-center gap-3 border border-white/10 bg-asrt-bg p-4 text-xs text-asrt-text">
                   <input
                     type="checkbox"
                     disabled={!statsDisplayConsent}
                     checked={showStatsPublicly}
                     onChange={(e) => setShowStatsPublicly(e.target.checked)}
-                    className="h-4 w-4 accent-[#E10600]"
+                    className="h-4 w-4"
                   />
                   <span>Share simulator statistics with verified members and show my name in public race results</span>
                 </label>
@@ -729,7 +750,7 @@ export function OnboardingWizardClient() {
               type="button"
               disabled={step === 1 || saving}
               onClick={() => setStep((s) => Math.max(1, s - 1))}
-              className="inline-flex items-center gap-2 border border-white/15 px-4 py-2.5 font-mono text-xs uppercase tracking-wider text-asrt-text disabled:opacity-40"
+              className="inline-flex items-center gap-2 border border-white/15 px-4 py-2 tabular-nums text-xs text-asrt-text disabled:opacity-40"
             >
               <ArrowLeft className="h-4 w-4" />
               <span>Previous</span>
@@ -740,7 +761,7 @@ export function OnboardingWizardClient() {
                 type="button"
                 disabled={saving}
                 onClick={() => handleSave(step + 1, false, false)}
-                className="asrt-panel-chamfer inline-flex items-center gap-2 bg-asrt-accent px-6 py-3 font-mono text-xs font-semibold uppercase tracking-[0.16em] text-white hover:bg-asrt-accentHover disabled:opacity-50"
+                className="asrt-button asrt-button--primary"
               >
                 <span>{saving ? "Saving..." : "Save & Continue"}</span>
                 <ArrowRight className="h-4 w-4" />
@@ -750,7 +771,7 @@ export function OnboardingWizardClient() {
                 type="button"
                 disabled={saving}
                 onClick={() => handleSave(5, true, true)}
-                className="asrt-panel-chamfer inline-flex items-center gap-2 bg-asrt-accent px-6 py-3 font-mono text-xs font-semibold uppercase tracking-[0.16em] text-white hover:bg-asrt-accentHover disabled:opacity-50"
+                className="asrt-button asrt-button--primary"
               >
                 <CheckCircle2 className="h-4 w-4" />
                 <span>{saving ? "Completing..." : "Complete Onboarding & Enter Portal"}</span>

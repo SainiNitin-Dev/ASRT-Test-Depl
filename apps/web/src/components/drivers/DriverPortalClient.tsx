@@ -42,6 +42,9 @@ import { DriverDeliveryPreferences } from "./DriverDeliveryPreferences";
 import { DriverSocialPanel } from "@/components/drivers/DriverSocialPanel";
 import { usePlatformSession } from "@/components/layout/OwnerPreviewContext";
 import { AsrtBrandMark } from "@/components/ui/AsrtBrandMark";
+import { ConfirmationDialog } from "@/components/ui/ConfirmationDialog";
+import { FieldError, Notice, Skeleton, StatePanel } from "@/components/ui/Feedback";
+import { useActionGate } from "@/lib/use-action-gate";
 import { InstagramLogo, YouTubeLogo } from "@/components/ui/BrandLogos";
 import { RACING_EVENT_ELIGIBILITY_LABELS } from "@/types/platform";
 
@@ -110,7 +113,10 @@ export function DriverPortalClient() {
   const [loadError, setLoadError] = useState(false);
   const [dash, setDash] = useState<DriverDashboardPayload | null>(null);
   const [toast, setToast] = useState<{ type: "success" | "error"; text: string } | null>(null);
-  const [entrySaving, setEntrySaving] = useState(false);
+  const { run, isPending } = useActionGate();
+  const entrySaving = isPending("entry");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [confirmAction, setConfirmAction] = useState<"steam" | "discord" | "account" | null>(null);
 
   // Editable Profile fields
   const [racingName, setRacingName] = useState("");
@@ -134,10 +140,10 @@ export function DriverPortalClient() {
 
   // Deletion confirmation
   const [deletePhrase, setDeletePhrase] = useState("");
-  const [syncBusy, setSyncBusy] = useState(false);
+  const syncBusy = isPending("steam-sync");
   const [initialChatConvId, setInitialChatConvId] = useState<string | null>(null);
   const [socialAccessLost, setSocialAccessLost] = useState(false);
-  const [socialAccessChecking, setSocialAccessChecking] = useState(false);
+  const socialAccessChecking = isPending("social-access");
   const [elapsedDiscordExpiry, setElapsedDiscordExpiry] = useState<string | null>(null);
   const discordMembership = dash?.connected_accounts.discord.membership_status;
   const discordExpiry = dash?.connected_accounts.discord.verification_expires_at;
@@ -213,25 +219,24 @@ export function DriverPortalClient() {
     void refreshSession();
   }, [loadDashboard, refreshSession]);
 
-  async function checkSocialAccess() {
-    setSocialAccessChecking(true);
-    const [updated] = await Promise.all([loadDashboard(), refreshSession()]);
-    if (updated?.social_access === true) setSocialAccessLost(false);
-    setSocialAccessChecking(false);
+  function checkSocialAccess() {
+    void run("social-access", async () => {
+      const [updated] = await Promise.all([loadDashboard(), refreshSession()]);
+      if (updated?.social_access === true) setSocialAccessLost(false);
+    });
   }
 
-  async function verifyMembership() {
-    setSocialAccessChecking(true);
-    try {
-      const result = await driverApi.verifyOwnDiscordMembership();
-      const [updated] = await Promise.all([loadDashboard(), refreshSession()]);
-      setSocialAccessLost(updated?.social_access !== true);
-      notify(result.status === "verified" && updated?.social_access ? "success" : "error", result.message);
-    } catch (error) {
-      notify("error", error instanceof Error ? error.message : "Discord verification is unavailable.");
-    } finally {
-      setSocialAccessChecking(false);
-    }
+  function verifyMembership() {
+    void run("social-access", async () => {
+      try {
+        const result = await driverApi.verifyOwnDiscordMembership();
+        const [updated] = await Promise.all([loadDashboard(), refreshSession()]);
+        setSocialAccessLost(updated?.social_access !== true);
+        notify(result.status === "verified" && updated?.social_access ? "success" : "error", result.message);
+      } catch (error) {
+        notify("error", error instanceof Error ? error.message : "Discord verification is unavailable.");
+      }
+    });
   }
 
   useEffect(() => {
@@ -267,182 +272,250 @@ export function DriverPortalClient() {
 
   async function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
-    try {
-      await driverApi.updateProfile({
-        racing_name: racingName,
-        real_name: realName,
-        country_code: countryCode,
-        car_number: carNumber,
-        bio,
-        experience_level: experienceLevel,
-        social_links: {
-          instagram: instagramUrl.trim(),
-          youtube: youtubeUrl.trim(),
-        },
-      });
-      await loadDashboard();
-      notify("success", "Driver profile updated and saved.");
-    } catch (err) {
-      notify("error", err instanceof Error ? err.message : "Profile update failed.");
-    }
+    if (!validateForm(e.currentTarget as HTMLFormElement)) return;
+    await run("profile", async () => {
+      try {
+        await driverApi.updateProfile({
+          racing_name: racingName,
+          real_name: realName,
+          country_code: countryCode,
+          car_number: carNumber,
+          bio,
+          experience_level: experienceLevel,
+          social_links: {
+            instagram: instagramUrl.trim(),
+            youtube: youtubeUrl.trim(),
+          },
+        });
+        await loadDashboard();
+        notify("success", "Driver profile updated and saved.");
+      } catch (err) {
+        notify("error", err instanceof Error ? err.message : "Profile update failed.");
+      }
+    });
   }
 
   async function handleAvatarUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    try {
-      await driverApi.uploadAvatar(file);
-      await loadDashboard();
-      notify("success", "Profile photo updated (original upload preserved).");
-    } catch (err) {
-      notify("error", err instanceof Error ? err.message : "Upload failed.");
-    }
+    e.currentTarget.value = "";
+    await run("avatar", async () => {
+      try {
+        await driverApi.uploadAvatar(file);
+        await loadDashboard();
+        notify("success", "Profile photo updated (original upload preserved).");
+      } catch (err) {
+        notify("error", err instanceof Error ? err.message : "Upload failed.");
+      }
+    });
   }
 
   async function handleAddAchievement(e: React.FormEvent) {
     e.preventDefault();
-    if (!dash || achTitle.trim().length < 2) return;
-    try {
-      const next = [
-        ...dash.profile.achievements_json,
-        {
-          title: achTitle.trim(),
-          simulator: achSim.trim(),
-          year: achYear ? Number(achYear) : null,
-          notes: "",
-          verification_status: "self_declared",
-        },
-      ];
-      await driverApi.updateProfile({ achievements: next });
-      setAchTitle("");
-      setAchYear("");
-      await loadDashboard();
-      notify("success", "Self-declared achievement added.");
-    } catch (err) {
-      notify("error", err instanceof Error ? err.message : "Failed to save achievement.");
+    if (!dash || !validateForm(e.currentTarget as HTMLFormElement)) return;
+    if (achTitle.trim().length < 2) {
+      setFieldErrors({ "achievement-title": "Enter at least 2 characters for the achievement." });
+      document.getElementById("achievement-title")?.focus();
+      return;
     }
+    await run("achievement", async () => {
+      try {
+        const next = [
+          ...dash.profile.achievements_json,
+          {
+            title: achTitle.trim(),
+            simulator: achSim.trim(),
+            year: achYear ? Number(achYear) : null,
+            notes: "",
+            verification_status: "self_declared",
+          },
+        ];
+        await driverApi.updateProfile({ achievements: next });
+        setAchTitle("");
+        setAchYear("");
+        await loadDashboard();
+        notify("success", "Self-declared achievement added.");
+      } catch (err) {
+        notify("error", err instanceof Error ? err.message : "Failed to save achievement.");
+      }
+    });
   }
 
   async function handleSubmitTeamRequest(e: React.FormEvent) {
     e.preventDefault();
-    try {
-      await driverApi.submitTeamRequest({
-        team_name: "Sim Shepherds",
-        requested_simulators: teamSims,
-        preferred_role: teamRole,
-        motivation: teamMotivation,
-      });
-      setTeamMotivation("");
-      await loadDashboard();
-      notify("success", "Sim Shepherds team membership request submitted for staff review.");
-    } catch (err) {
-      notify("error", err instanceof Error ? err.message : "Could not submit request.");
-    }
+    if (!teamSims.length || !validateForm(e.currentTarget as HTMLFormElement)) return;
+    await run("team", async () => {
+      try {
+        await driverApi.submitTeamRequest({
+          team_name: "Sim Shepherds",
+          requested_simulators: teamSims,
+          preferred_role: teamRole,
+          motivation: teamMotivation,
+        });
+        setTeamMotivation("");
+        await loadDashboard();
+        notify("success", "Sim Shepherds team membership request submitted for staff review.");
+      } catch (err) {
+        notify("error", err instanceof Error ? err.message : "Could not submit request.");
+      }
+    });
   }
 
   async function handlePrivacyToggle(field: string, value: boolean) {
-    try {
-      await driverApi.updatePrivacy({ [field]: value });
-      await loadDashboard();
-      notify("success", "Privacy and visibility preference saved.");
-    } catch (err) {
-      notify("error", err instanceof Error ? err.message : "Could not update privacy setting.");
-    }
+    await run("privacy", async () => {
+      try {
+        await driverApi.updatePrivacy({ [field]: value });
+        await loadDashboard();
+        notify("success", "Privacy and visibility preference saved.");
+      } catch (err) {
+        notify("error", err instanceof Error ? err.message : "Could not update privacy setting.");
+      }
+    });
   }
 
   async function handleExportJson() {
-    try {
-      const exported = await driverApi.exportData();
-      const blob = new Blob([JSON.stringify(exported, null, 2)], {
-        type: "application/json",
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `asrt-driver-data-${dash?.profile.slug || "export"}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      notify("success", "Personal ASRT driver data exported as JSON.");
-    } catch (err) {
-      notify("error", err instanceof Error ? err.message : "Export failed.");
-    }
-  }
-
-  async function handleDeleteAccount(e: React.FormEvent) {
-    e.preventDefault();
-    try {
-      await driverApi.deleteAccount(deletePhrase);
-      await refreshSession();
-      router.push("/drivers?auth_status=deleted");
-    } catch (err) {
-      notify("error", err instanceof Error ? err.message : "Account deletion failed.");
-    }
-  }
-
-  async function handleLogout() {
-    await driverApi.logout();
-    await refreshSession();
-    router.push("/drivers");
-  }
-
-  async function updateEventEntry(event: DriverRacingEvent, withdraw: boolean) {
-    if (!dash || entrySaving || (!withdraw && event.registration_block_reason)) return;
-    setEntrySaving(true);
-    try {
-      if (withdraw) {
-        await driverApi.withdrawEvent(event.id);
-        notify("success", `Withdrew from ${event.title}.`);
-      } else {
-        const entry = await driverApi.registerEvent(event.id, {
-          car_number: dash.profile.car_number || undefined,
+    await run("export", async () => {
+      try {
+        const exported = await driverApi.exportData();
+        const blob = new Blob([JSON.stringify(exported, null, 2)], {
+          type: "application/json",
         });
-        notify(
-          "success",
-          entry.status === "waitlist"
-            ? `You're on the waitlist for ${event.title}.`
-            : `You're registered for ${event.title}.`,
-        );
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `asrt-driver-data-${dash?.profile.slug || "export"}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        notify("success", "Personal ASRT driver data exported as JSON.");
+      } catch (err) {
+        notify("error", err instanceof Error ? err.message : "Export failed.");
       }
-    } catch (error) {
-      notify("error", error instanceof Error ? error.message : "Could not update your race entry.");
-    } finally {
-      await loadDashboard();
-      setEntrySaving(false);
-    }
+    });
+  }
+
+  function validateForm(form: HTMLFormElement) {
+    const invalid = Array.from(form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"))
+      .filter(field => !field.validity.valid);
+    setFieldErrors(Object.fromEntries(invalid.map(field => [field.id, field.validationMessage])));
+    invalid[0]?.focus();
+    return invalid.length === 0;
+  }
+
+  function fieldFeedback(id: string) {
+    return {
+      id,
+      "aria-invalid": Boolean(fieldErrors[id]),
+      "aria-describedby": fieldErrors[id] ? id + "-error" : undefined,
+      onInput: (event: React.FormEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
+        const message = event.currentTarget.validationMessage;
+        if (fieldErrors[id]) setFieldErrors(previous => ({ ...previous, [id]: message }));
+      },
+    };
+  }
+
+  function applyDestructiveAction() {
+    if (!confirmAction) return;
+    void run("confirm", async () => {
+      try {
+        if (confirmAction === "steam") {
+          await driverApi.unlinkSteam(true);
+          setDash(null);
+          setAuthRequired(true);
+          await refreshSession();
+          router.replace("/drivers/portal?auth_status=disconnected");
+        } else if (confirmAction === "discord") {
+          await driverApi.unlinkDiscord();
+          await loadDashboard();
+          await refreshSession();
+          notify("success", "Discord connection details removed.");
+        } else {
+          await driverApi.deleteAccount(deletePhrase);
+          await refreshSession();
+          router.push("/drivers?auth_status=deleted");
+        }
+      } catch (error) {
+        notify("error", error instanceof Error ? error.message : "Could not finish this action.");
+      } finally {
+        setConfirmAction(null);
+      }
+    });
+  }
+
+  function handleLogout() {
+    void run("logout", async () => {
+      try {
+        await driverApi.logout();
+        await refreshSession();
+        router.push("/drivers");
+      } catch (error) {
+        notify("error", error instanceof Error ? error.message : "Could not sign out.");
+      }
+    });
+  }
+
+  function updateEventEntry(event: DriverRacingEvent, withdraw: boolean) {
+    if (!dash || (!withdraw && event.registration_block_reason)) return;
+    void run("entry", async () => {
+      try {
+        if (withdraw) {
+          await driverApi.withdrawEvent(event.id);
+          notify("success", "Withdrew from " + event.title + ".");
+        } else {
+          const entry = await driverApi.registerEvent(event.id, {
+            car_number: dash.profile.car_number || undefined,
+          });
+          notify(
+            "success",
+            entry.status === "waitlist"
+              ? "You're on the waitlist for " + event.title + "."
+              : "You're registered for " + event.title + ".",
+          );
+        }
+      } catch (error) {
+        notify("error", error instanceof Error ? error.message : "Could not update your race entry.");
+      } finally {
+        await loadDashboard();
+      }
+    });
+  }
+
+  function updateRecord(key: string, action: () => Promise<unknown>, success: string) {
+    void run(key, async () => {
+      try {
+        await action();
+        await loadDashboard();
+        notify("success", success);
+      } catch (error) {
+        notify("error", error instanceof Error ? error.message : "Could not update this record.");
+      }
+    });
   }
 
   if (loading) {
-    return (
-      <div className="flex min-h-[70vh] items-center justify-center bg-asrt-bg font-mono text-xs uppercase tracking-widest text-asrt-muted">
-        Loading ASRT Driver Portal...
-      </div>
-    );
+    return <Skeleton label="Loading ASRT Driver Portal" className="mx-auto min-h-[55vh] max-w-5xl px-4 py-12" />;
   }
 
   if (!dash && loadError) {
     return (
-      <section className="min-h-[55vh] bg-asrt-bg px-4 py-20 text-center">
-        <p role="alert" className="mb-4 text-sm text-asrt-muted">The driver portal could not load.</p>
-        <button
-          type="button"
-          onClick={() => { setLoading(true); void loadDashboard(); }}
-          className="border border-white/20 px-4 py-2 text-sm text-white"
-        >
-          Try again
-        </button>
-      </section>
+      <div className="mx-auto min-h-[55vh] max-w-3xl px-4 py-12">
+        <StatePanel heading="h1" title="Driver portal didn’t load" tone="error" action={
+          <button type="button" onClick={() => { setLoading(true); void loadDashboard(); }} className="asrt-button asrt-button--primary">
+            Try again
+          </button>
+        }>Check your connection and try again.</StatePanel>
+      </div>
     );
   }
 
   if (authRequired || !dash) {
     return (
       <section className="flex min-h-[70vh] items-center justify-center bg-asrt-bg px-4 py-20">
-        <div className="asrt-panel asrt-panel-chamfer max-w-lg p-8 text-center">
+        <div className="asrt-panel max-w-lg p-8 text-center">
           <div className="mb-5 flex justify-center">
             <AsrtBrandMark className="h-9" />
           </div>
-          <h1 className="font-display text-4xl font-bold uppercase text-white">
-            Driver Portal Sign-In Required
+          <h1 className="font-display text-4xl font-semibold text-asrt-text">
+            Sign in to the Driver Portal
           </h1>
           <p className="mt-3 text-sm text-asrt-muted">
             {selectedRaceId
@@ -462,7 +535,7 @@ export function DriverPortalClient() {
           )}
           <a
             href={getSteamLoginStartUrl(selectedRaceId)}
-            className="asrt-panel-chamfer mt-6 inline-flex items-center gap-2 bg-asrt-accent px-6 py-3 font-mono text-xs font-semibold uppercase tracking-wider text-white"
+            className="asrt-button asrt-button--primary mt-6"
           >
             <span>Sign in with Steam</span>
             <ArrowRight className="h-4 w-4" />
@@ -510,41 +583,41 @@ export function DriverPortalClient() {
     <section className="min-h-screen bg-asrt-bg py-10 lg:py-14">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         {/* Top Driver Header Strip */}
-        <div className="asrt-panel asrt-panel-chamfer mb-8 flex flex-wrap items-center justify-between gap-4 p-6">
-          <div className="flex items-center gap-4">
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-6">
+          <div className="flex min-w-0 items-center gap-4 break-words">
             {p.avatar_url || p.steam_avatar_url ? (
               <img
                 src={resolveApiMediaUrl(p.avatar_url || p.steam_avatar_url)}
                 alt={p.racing_name}
-                className="h-16 w-16 rounded-sm border border-white/20 object-cover"
+                className="size-16 shrink-0 rounded-xl border border-white/20 object-cover"
               />
             ) : (
-              <div className="flex h-16 w-16 items-center justify-center border border-white/15 bg-black/50 text-asrt-muted">
+              <div className="flex size-16 shrink-0 items-center rounded-xl justify-center border border-white/15 bg-asrt-bg text-asrt-muted">
                 <User className="h-7 w-7" />
               </div>
             )}
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="font-display text-3xl font-extrabold uppercase text-white sm:text-4xl">
+                <h1 className="font-display text-3xl font-semibold text-asrt-text sm:text-4xl">
                   {p.racing_name}
                 </h1>
                 {p.car_number && (
-                  <span className="font-display text-2xl font-bold text-asrt-accent">
+                  <span className="font-display text-2xl font-semibold text-asrt-accent">
                     #{p.car_number}
                   </span>
                 )}
                 {simulatedSteam ? (
-                  <span className="border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] uppercase text-amber-300">
+                  <span className="border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 tabular-nums text-xs text-amber-300">
                     Simulated Local Test Account
                   </span>
                 ) : steamVerified && (
-                  <span className="inline-flex items-center gap-1 border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] uppercase text-emerald-300">
+                  <span className="inline-flex items-center gap-1 border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 tabular-nums text-xs text-emerald-300">
                     <BadgeCheck className="h-3 w-3" />
                     Steam Verified
                   </span>
                 )}
               </div>
-              <p className="mt-1 font-mono text-[11px] uppercase tracking-wider text-asrt-muted">
+              <p className="mt-1 tabular-nums text-xs text-asrt-muted">
                 Visibility: {p.is_public ? p.approval_status === "approved" ? "Published" : "Awaiting approval" : "Private"} · Staff Review:{" "}
                 {p.approval_status.replace("_", " ")} · Team:{" "}
                 {p.is_sim_shepherd ? `Sim Shepherds (${p.sim_shepherd_role || "Driver"})` : "Independent"}
@@ -556,7 +629,7 @@ export function DriverPortalClient() {
             {p.onboarding_status !== "completed" && (
               <Link
                 href="/drivers/onboarding"
-                className="border border-asrt-accent bg-asrt-accent/15 px-4 py-2 font-mono text-xs uppercase tracking-wider text-white"
+                className="asrt-button asrt-button--primary"
               >
                 Resume Onboarding
               </Link>
@@ -564,38 +637,31 @@ export function DriverPortalClient() {
             <button
               type="button"
               onClick={handleLogout}
-              className="inline-flex items-center gap-2 border border-white/15 px-4 py-2 font-mono text-xs uppercase tracking-wider text-asrt-muted hover:text-white"
+              disabled={isPending("logout")}
+              className="asrt-button asrt-button--secondary"
             >
-              <LogOut className="h-3.5 w-3.5" />
-              <span>Sign out on all devices</span>
+              <LogOut className="h-4 w-4" />
+              <span>{isPending("logout") ? "Signing out…" : "Sign out on all devices"}</span>
             </button>
           </div>
         </div>
 
         {toast && (
-          <div
-            role="status"
-            className={`mb-6 flex items-center justify-between border px-4 py-3 text-xs ${
-              toast.type === "success"
-                ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
-                : "border-red-500/35 bg-red-500/10 text-red-300"
-            }`}
-          >
-            <span>{toast.text}</span>
-            <button
-              type="button"
-              onClick={() => setToast(null)}
-              className="font-mono text-[10px] uppercase underline"
-            >
-              Dismiss
-            </button>
-          </div>
+          <Notice tone={toast.type} className="mb-6">
+            <span>{toast.text}</span>{" "}
+            <button type="button" onClick={() => setToast(null)} className="asrt-link">Dismiss</button>
+          </Notice>
         )}
 
-        <div className="grid gap-8 lg:grid-cols-12">
-          {/* Sidebar Navigation */}
-          <aside className="lg:col-span-3">
-            <nav aria-label="Driver Portal Sections" className="asrt-panel p-2">
+        <div className="grid gap-5 lg:grid-cols-[minmax(12rem,1fr)_minmax(0,4fr)] lg:gap-8">
+          <aside className="min-w-0">
+            <label className="grid gap-2 lg:hidden">
+              <span className="asrt-meta">Driver portal section</span>
+              <select value={tab} onChange={(event) => setTab(event.target.value as PortalTab)} className="asrt-input">
+                {TABS.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
+              </select>
+            </label>
+            <nav aria-label="Driver portal sections" className="asrt-panel sticky top-24 hidden p-2 lg:block">
               {TABS.map((item) => {
                 const Icon = item.icon;
                 const active = tab === item.key;
@@ -606,21 +672,17 @@ export function DriverPortalClient() {
                     type="button"
                     aria-current={active ? "page" : undefined}
                     onClick={() => setTab(item.key)}
-                    className={`flex w-full items-center justify-between px-3.5 py-2.5 text-left font-mono text-xs uppercase tracking-wider transition-colors ${
-                      active
-                        ? "border-l-2 border-asrt-accent bg-asrt-accent/15 text-white"
-                        : "text-asrt-muted hover:bg-white/[0.04] hover:text-white"
-                    }`}
+                    className={"asrt-button asrt-button--quiet w-full justify-start text-left " + (active ? "asrt-current" : "text-asrt-muted")}
                   >
-                    <span className="inline-flex items-center gap-2.5">
-                      <Icon className="h-3.5 w-3.5 text-asrt-accent" />
+                    <span className="inline-flex items-center gap-2">
+                      <Icon aria-hidden="true" className="size-4 text-asrt-muted" />
                       <span>{item.label}</span>
                     </span>
                     {socialTabLocked && (
-                      <Lock className="h-3.5 w-3.5 shrink-0 text-asrt-muted" aria-hidden="true" />
+                      <Lock className="h-4 w-4 shrink-0 text-asrt-muted" aria-hidden="true" />
                     )}
                     {item.key === "notifications" && unreadNotificationsCount > 0 && (
-                      <span className="rounded-full bg-asrt-accent px-1.5 py-0.5 text-[10px] font-bold text-white">
+                      <span className="ml-auto rounded bg-asrt-elevated px-2 text-xs font-semibold tabular-nums text-asrt-text">
                         {unreadNotificationsCount}
                       </span>
                     )}
@@ -631,88 +693,88 @@ export function DriverPortalClient() {
           </aside>
 
           {/* Main Active Module Panel */}
-          <div className="lg:col-span-9">
-            <div className="asrt-panel p-6 sm:p-8">
+          <div className="min-w-0">
+            <div className="asrt-panel p-4 sm:p-6 lg:p-8">
               {/* 1. DASHBOARD OVERVIEW */}
               {tab === "overview" && (
                 <div className="space-y-6">
-                  <h2 className="font-display text-3xl font-bold uppercase text-white">
+                  <h2 className="font-display text-3xl font-semibold text-asrt-text">
                     Driver Dashboard
                   </h2>
-                  <div className="grid gap-4 sm:grid-cols-4">
-                    <div className="border border-white/10 bg-black/40 p-4">
-                      <p className="font-mono text-[10px] uppercase text-asrt-muted">Simulators</p>
-                      <p className="mt-1 font-display text-3xl font-bold text-white">
+                  <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+                    <div className="asrt-panel-subtle p-4">
+                      <p className="asrt-meta">Simulators</p>
+                      <p className="mt-1 font-display text-3xl font-semibold text-asrt-text">
                         {dash.simulators.length}
                       </p>
                     </div>
-                    <div className="border border-white/10 bg-black/40 p-4">
-                      <p className="font-mono text-[10px] uppercase text-asrt-muted">Active Entries</p>
-                      <p className="mt-1 font-display text-3xl font-bold text-white">
+                    <div className="asrt-panel-subtle p-4">
+                      <p className="asrt-meta">Active Entries</p>
+                      <p className="mt-1 font-display text-3xl font-semibold text-asrt-text">
                         {dash.registrations.length}
                       </p>
                     </div>
-                    <div className="border border-white/10 bg-black/40 p-4">
-                      <p className="font-mono text-[10px] uppercase text-asrt-muted">Verified Races</p>
-                      <p className="mt-1 font-display text-3xl font-bold text-white">
+                    <div className="asrt-panel-subtle p-4">
+                      <p className="asrt-meta">Verified Races</p>
+                      <p className="mt-1 font-display text-3xl font-semibold text-asrt-text">
                         {dash.race_history.length}
                       </p>
                     </div>
-                    <div className="border border-white/10 bg-black/40 p-4">
-                      <p className="font-mono text-[10px] uppercase text-asrt-muted">Unread Alerts</p>
-                      <p className="mt-1 font-display text-3xl font-bold text-asrt-accent">
+                    <div className="asrt-panel-subtle p-4">
+                      <p className="asrt-meta">Unread Alerts</p>
+                      <p className="mt-1 font-display text-3xl font-semibold text-asrt-accent">
                         {unreadNotificationsCount}
                       </p>
                     </div>
                   </div>
 
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <div className="border border-white/10 bg-black/35 p-5">
-                      <p className="font-mono text-xs uppercase text-asrt-accent">Account Provenance</p>
+                    <div className="asrt-panel-subtle p-4 sm:p-5">
+                      <p className="tabular-nums text-xs text-asrt-accent">Account Provenance</p>
                       <ul className="mt-3 space-y-2 text-xs text-asrt-muted">
                         <li>
-                          SteamID64: <code className="text-white">{p.steam_id_64 || "None"}</code>
+                          SteamID64: <code className="text-asrt-text">{p.steam_id_64 || "None"}</code>
                         </li>
                         <li>
-                          Profile Import Source: <strong className="text-white">{p.steam_import_source || "steam_openid"}</strong>
+                          Profile Import Source: <strong className="text-asrt-text">{p.steam_import_source || "steam_openid"}</strong>
                         </li>
                         <li>
-                          Onboarding Status: <strong className="text-white">{p.onboarding_status}</strong>
+                          Onboarding Status: <strong className="text-asrt-text">{p.onboarding_status}</strong>
                         </li>
                         <li>
-                          Staff Approval: <strong className="text-white">{p.approval_status}</strong>
+                          Staff Approval: <strong className="text-asrt-text">{p.approval_status}</strong>
                         </li>
                       </ul>
                     </div>
 
-                    <div className="border border-white/10 bg-black/35 p-5">
-                      <p className="font-mono text-xs uppercase text-asrt-accent">Quick Actions</p>
+                    <div className="asrt-panel-subtle p-4 sm:p-5">
+                      <p className="tabular-nums text-xs text-asrt-accent">Quick Actions</p>
                       <div className="mt-3 flex flex-wrap gap-2">
                         <button
                           type="button"
                           onClick={() => setTab("profile")}
-                          className="border border-white/15 px-3 py-1.5 font-mono text-[11px] uppercase text-white hover:border-asrt-accent"
+                          className="border border-white/15 px-3 py-2 tabular-nums text-xs text-asrt-text hover:border-asrt-accent"
                         >
                           Edit Profile
                         </button>
                         <button
                           type="button"
                           onClick={() => setTab("simulators")}
-                          className="border border-white/15 px-3 py-1.5 font-mono text-[11px] uppercase text-white hover:border-asrt-accent"
+                          className="border border-white/15 px-3 py-2 tabular-nums text-xs text-asrt-text hover:border-asrt-accent"
                         >
                           Manage Simulators
                         </button>
                         <button
                           type="button"
                           onClick={() => setTab("team")}
-                          className="border border-white/15 px-3 py-1.5 font-mono text-[11px] uppercase text-white hover:border-asrt-accent"
+                          className="border border-white/15 px-3 py-2 tabular-nums text-xs text-asrt-text hover:border-asrt-accent"
                         >
                           Sim Shepherds Application
                         </button>
                         <button
                           type="button"
                           onClick={() => setTab("privacy")}
-                          className="border border-white/15 px-3 py-1.5 font-mono text-[11px] uppercase text-white hover:border-asrt-accent"
+                          className="border border-white/15 px-3 py-2 tabular-nums text-xs text-asrt-text hover:border-asrt-accent"
                         >
                           Privacy Controls
                         </button>
@@ -724,68 +786,76 @@ export function DriverPortalClient() {
 
               {/* 2. EDITABLE DRIVER PROFILE */}
               {tab === "profile" && (
-                <form onSubmit={handleSaveProfile} className="space-y-5">
-                  <h2 className="font-display text-3xl font-bold uppercase text-white">
+                <form noValidate onSubmit={handleSaveProfile} aria-busy={isPending("profile")} className="space-y-5">
+                  <h2 className="font-display text-3xl font-semibold text-asrt-text">
                     Editable Driver Profile
                   </h2>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div>
-                      <label className="block font-mono text-xs uppercase text-asrt-muted">
+                      <label htmlFor="racing-name" className="block tabular-nums text-xs text-asrt-muted">
                         Racing Name *
                       </label>
                       <input
                         type="text"
                         required
                         minLength={2}
+                        {...fieldFeedback("racing-name")}
+                        maxLength={120}
                         value={racingName}
                         onChange={(e) => setRacingName(e.target.value)}
-                        className="mt-1.5 w-full border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white"
+                        className="asrt-input mt-2"
                       />
+                      <FieldError id="racing-name-error">{fieldErrors["racing-name"]}</FieldError>
                     </div>
                     <div>
-                      <label className="block font-mono text-xs uppercase text-asrt-muted">
+                      <label htmlFor="real-name" className="block tabular-nums text-xs text-asrt-muted">
                         Real Name (Optional)
                       </label>
                       <input
                         type="text"
+                        {...fieldFeedback("real-name")}
+                        maxLength={120}
                         value={realName}
                         onChange={(e) => setRealName(e.target.value)}
-                        className="mt-1.5 w-full border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white"
+                        className="asrt-input mt-2"
                       />
                     </div>
                     <div>
-                      <label className="block font-mono text-xs uppercase text-asrt-muted">
+                      <label htmlFor="country-code" className="block tabular-nums text-xs text-asrt-muted">
                         Country Code
                       </label>
                       <input
                         type="text"
                         maxLength={8}
+                        {...fieldFeedback("country-code")}
                         value={countryCode}
                         onChange={(e) => setCountryCode(e.target.value.toUpperCase())}
-                        className="mt-1.5 w-full border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white"
+                        className="asrt-input mt-2"
                       />
                     </div>
                     <div>
-                      <label className="block font-mono text-xs uppercase text-asrt-muted">
+                      <label htmlFor="car-number" className="block tabular-nums text-xs text-asrt-muted">
                         Car Number
                       </label>
                       <input
                         type="text"
                         maxLength={16}
+                        {...fieldFeedback("car-number")}
                         value={carNumber}
                         onChange={(e) => setCarNumber(e.target.value)}
-                        className="mt-1.5 w-full border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white"
+                        className="asrt-input mt-2"
                       />
                     </div>
                   </div>
                   <div>
-                    <label className="block font-mono text-xs uppercase text-asrt-muted">
+                    <label htmlFor="experience" className="block tabular-nums text-xs text-asrt-muted">
                       Experience Level
                     </label>
                     <select
+                      {...fieldFeedback("experience")}
                       value={experienceLevel}
                       onChange={(e) => setExperienceLevel(e.target.value)}
-                      className="mt-1.5 w-full border border-white/15 bg-black/60 px-3.5 py-2.5 text-sm text-white"
+                      className="asrt-input mt-2"
                     >
                       <option value="">Not specified</option>
                       <option value="rookie">Rookie</option>
@@ -795,44 +865,48 @@ export function DriverPortalClient() {
                     </select>
                   </div>
                   <div>
-                    <label className="block font-mono text-xs uppercase text-asrt-muted">
+                    <label htmlFor="biography" className="block tabular-nums text-xs text-asrt-muted">
                       Biography
                     </label>
                     <textarea
                       rows={4}
+                      {...fieldFeedback("biography")}
+                      maxLength={2000}
                       value={bio}
                       onChange={(e) => setBio(e.target.value)}
-                      className="asrt-input mt-1.5"
+                      className="asrt-input mt-2"
                     />
                   </div>
                   <div className="grid gap-4 border-t border-white/[0.08] pt-5 sm:grid-cols-2">
                     <div>
-                      <label className="flex items-center gap-2 font-mono text-xs uppercase text-asrt-muted">
-                        <InstagramLogo className="h-3.5 w-3.5 text-pink-300" />
+                      <label htmlFor="instagram" className="flex items-center gap-2 tabular-nums text-xs text-asrt-muted">
+                        <InstagramLogo className="h-4 w-4 text-pink-300" />
                         <span>Instagram (Optional)</span>
                       </label>
                       <input
                         type="text"
+                        {...fieldFeedback("instagram")}
                         value={instagramUrl}
                         onChange={(e) => setInstagramUrl(e.target.value)}
                         placeholder="@handle or https://instagram.com/..."
-                        className="asrt-input mt-1.5"
+                        className="asrt-input mt-2"
                       />
                     </div>
                     <div>
-                      <label className="flex items-center gap-2 font-mono text-xs uppercase text-asrt-muted">
-                        <YouTubeLogo className="h-3.5 w-3.5 text-red-400" />
+                      <label htmlFor="youtube" className="flex items-center gap-2 tabular-nums text-xs text-asrt-muted">
+                        <YouTubeLogo className="h-4 w-4 text-red-400" />
                         <span>YouTube (Optional)</span>
                       </label>
                       <input
                         type="text"
+                        {...fieldFeedback("youtube")}
                         value={youtubeUrl}
                         onChange={(e) => setYoutubeUrl(e.target.value)}
                         placeholder="@channel or https://youtube.com/@..."
-                        className="asrt-input mt-1.5"
+                        className="asrt-input mt-2"
                       />
                     </div>
-                    <p className="text-[11px] text-asrt-muted sm:col-span-2">
+                    <p className="text-xs text-asrt-muted sm:col-span-2">
                       Supported driver social links: Instagram and YouTube only. Links open via
                       official HTTPS URLs in browser or native app if supported by the visitor&apos;s
                       device.
@@ -841,17 +915,19 @@ export function DriverPortalClient() {
                   <div className="flex flex-wrap items-center gap-4">
                     <button
                       type="submit"
-                      className="asrt-panel-chamfer bg-asrt-accent px-6 py-3 font-mono text-xs font-semibold uppercase tracking-wider text-white"
+                      disabled={isPending("profile") || isPending("avatar")}
+                      className="asrt-button asrt-button--primary"
                     >
-                      Save Profile Changes
+                      {isPending("profile") ? "Saving…" : "Save profile changes"}
                     </button>
-                    <label className="inline-flex cursor-pointer items-center gap-2 border border-white/20 px-4 py-3 font-mono text-xs uppercase text-white hover:border-asrt-accent">
-                      <Upload className="h-3.5 w-3.5 text-asrt-accent" />
-                      <span>Upload New Photo</span>
+                    <label className="asrt-button asrt-button--secondary cursor-pointer focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--asrt-focus)]">
+                      <Upload className="h-4 w-4 text-asrt-accent" />
+                      <span>{isPending("avatar") ? "Uploading…" : "Upload new photo"}</span>
                       <input
                         type="file"
                         accept="image/png,image/jpeg,image/webp"
                         onChange={handleAvatarUpload}
+                        disabled={isPending("avatar") || isPending("profile")}
                         className="sr-only"
                       />
                     </label>
@@ -863,26 +939,26 @@ export function DriverPortalClient() {
               {tab === "accounts" && (
                 <div className="space-y-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <h2 className="font-display text-3xl font-bold uppercase text-white">
+                    <h2 className="font-display text-3xl font-semibold text-asrt-text">
                       Connected Accounts
                     </h2>
                     <button
                       type="button"
                       disabled={socialAccessChecking}
                       onClick={checkSocialAccess}
-                      className="border border-white/20 px-4 py-2 text-sm text-asrt-muted hover:text-white disabled:opacity-50"
+                      className="border border-white/20 px-4 py-2 text-sm text-asrt-muted hover:text-asrt-text disabled:opacity-50"
                     >
                       {socialAccessChecking ? "Checking status…" : "Refresh status"}
                     </button>
                   </div>
-                  <div className="border border-white/10 bg-black/40 p-5">
-                    <h3 className="font-display text-2xl font-bold uppercase text-white">Steam</h3>
+                  <div className="asrt-panel-subtle p-4 sm:p-5">
+                    <h3 className="font-display text-2xl font-semibold text-asrt-text">Steam</h3>
                     <p className="mt-2 text-sm text-asrt-muted">
                       ASRT account created {formatAccountDate(p.created_at)} · {canUseSocial ? "Full member access" : "Personal portal only"}
                     </p>
                     <dl className="mt-3 grid gap-x-5 gap-y-1 text-sm sm:grid-cols-[max-content_1fr]">
                       <dt className="text-asrt-muted">Account connection</dt>
-                      <dd className="text-white">
+                      <dd className="text-asrt-text">
                         {simulatedSteam ? "Simulated local account" : steam.connected ? "Connected" : "Not connected"}
                       </dd>
                       <dt className="text-asrt-muted">Ownership verification</dt>
@@ -892,7 +968,7 @@ export function DriverPortalClient() {
                       {steamVerified && steam.verified_at && (
                         <>
                           <dt className="text-asrt-muted">Verified on</dt>
-                          <dd className="text-white">
+                          <dd className="text-asrt-text">
                             <time dateTime={steam.verified_at}>{formatAccountDate(steam.verified_at)}</time>
                           </dd>
                         </>
@@ -900,11 +976,11 @@ export function DriverPortalClient() {
                       {steam.connected && !simulatedSteam && steam.steam_id_64 && (
                         <>
                           <dt className="text-asrt-muted">SteamID64</dt>
-                          <dd className="break-all text-white">{steam.steam_id_64}</dd>
+                          <dd className="break-all text-asrt-text">{steam.steam_id_64}</dd>
                         </>
                       )}
                       <dt className="text-asrt-muted">Steam library sync</dt>
-                      <dd className="text-white">{steamLibraryStatus}</dd>
+                      <dd className="text-asrt-text">{steamLibraryStatus}</dd>
                     </dl>
                     {!steam.connected && (
                       <p className="mt-3 text-sm text-asrt-muted">
@@ -926,29 +1002,15 @@ export function DriverPortalClient() {
                           href={steam.steam_profile_url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 font-mono text-xs text-asrt-accent hover:underline"
+                          className="inline-flex items-center gap-2 tabular-nums text-xs text-asrt-accent hover:underline"
                         >
                           <span>View Steam Community Profile</span>
-                          <ExternalLink className="h-3.5 w-3.5" />
+                          <ExternalLink className="h-4 w-4" />
                         </a>
                         <button
                           type="button"
-                          onClick={async () => {
-                            try {
-                              if (!window.confirm("Disconnect Steam, sign out on every device, hide your profile and erase Steam playtime? ASRT keeps a sign-in fingerprint so the same Steam account can reconnect.")) return;
-                              await driverApi.unlinkSteam(true);
-                              setDash(null);
-                              setAuthRequired(true);
-                              await refreshSession();
-                              router.replace("/drivers/portal?auth_status=disconnected");
-                            } catch (err) {
-                              notify(
-                                "error",
-                                err instanceof Error ? err.message : "Steam unlink failed."
-                              );
-                            }
-                          }}
-                          className="border border-white/15 px-3 py-1 font-mono text-[10px] uppercase text-asrt-muted hover:border-red-400/50 hover:text-red-300"
+                          onClick={() => setConfirmAction("steam")}
+                          className="asrt-button asrt-button--danger"
                         >
                           Unlink Steam &amp; Clear Stored Playtime
                         </button>
@@ -956,11 +1018,11 @@ export function DriverPortalClient() {
                     )}
                   </div>
 
-                  <div className="border border-white/10 bg-black/40 p-5">
-                    <h3 className="font-display text-2xl font-bold uppercase text-white">Discord</h3>
+                  <div className="asrt-panel-subtle p-4 sm:p-5">
+                    <h3 className="font-display text-2xl font-semibold text-asrt-text">Discord</h3>
                     <dl className="mt-3 grid gap-x-5 gap-y-1 text-sm sm:grid-cols-[max-content_1fr]">
                       <dt className="text-asrt-muted">Account connection</dt>
-                      <dd className="text-white">
+                      <dd className="text-asrt-text">
                         {discord.connected
                           ? discord.discord_username ? `Linked as @${discord.discord_username}` : "Linked"
                           : "Not linked"}
@@ -968,13 +1030,13 @@ export function DriverPortalClient() {
                       {!discord.connected && discord.discord_username && (
                         <>
                           <dt className="text-asrt-muted">Saved handle</dt>
-                          <dd className="text-white">{discord.discord_username}</dd>
+                          <dd className="text-asrt-text">{discord.discord_username}</dd>
                         </>
                       )}
                       {discord.connected && discord.linked_at && (
                         <>
                           <dt className="text-asrt-muted">Linked on</dt>
-                          <dd className="text-white">
+                          <dd className="text-asrt-text">
                             <time dateTime={discord.linked_at}>{formatAccountDate(discord.linked_at)}</time>
                           </dd>
                         </>
@@ -986,7 +1048,7 @@ export function DriverPortalClient() {
                       {discord.verified_at && (
                         <>
                           <dt className="text-asrt-muted">Last verified</dt>
-                          <dd className="text-white">
+                          <dd className="text-asrt-text">
                             <time dateTime={discord.verified_at}>{formatAccountDate(discord.verified_at)}</time>
                           </dd>
                         </>
@@ -994,7 +1056,7 @@ export function DriverPortalClient() {
                       {discord.verification_expires_at && (
                         <>
                           <dt className="text-asrt-muted">{discordStatus === "expired" ? "Expired on" : "Valid until"}</dt>
-                          <dd className="text-white">
+                          <dd className="text-asrt-text">
                             <time dateTime={discord.verification_expires_at}>
                               {formatAccountDate(discord.verification_expires_at)}
                             </time>
@@ -1022,37 +1084,28 @@ export function DriverPortalClient() {
                       {discord.oauth_configured && (
                         <a
                           href={getDiscordLinkStartUrl()}
-                          className="border border-indigo-400/50 bg-indigo-500/20 px-3 py-1.5 font-mono text-xs uppercase text-white hover:bg-indigo-500/35"
+                          className="asrt-button asrt-button--secondary"
                         >
                           {discord.connected ? "Relink Discord" : "Link Discord"}
                         </a>
                       )}
                       {discordStatus !== "verified" && invite && /^https:\/\/(discord\.gg|discord(?:app)?\.com\/invite)\/[a-z0-9-]+$/i.test(invite) && (
                         <a href={invite} target="_blank" rel="noopener noreferrer"
-                          className="border border-indigo-400/50 px-3 py-2 text-xs text-white hover:bg-indigo-500/20">
+                          className="asrt-button asrt-button--secondary">
                           Join ASRT Discord
                         </a>
                       )}
                       {discord.connected && discord.membership_check_configured && (
                         <button type="button" disabled={socialAccessChecking} onClick={verifyMembership}
-                          className="border border-white/20 px-3 py-2 text-xs text-white hover:border-asrt-accent disabled:opacity-60">
+                          className="border border-white/20 px-3 py-2 text-xs text-asrt-text hover:border-asrt-accent disabled:opacity-60">
                           {socialAccessChecking ? "Checking…" : discordStatus === "verified" ? "Renew verification" : "Verify ASRT membership"}
                         </button>
                       )}
                       {(discord.connected || discord.discord_username) && (
                         <button
                           type="button"
-                          onClick={async () => {
-                            try {
-                              await driverApi.unlinkDiscord();
-                              await loadDashboard();
-                              await refreshSession();
-                              notify("success", discord.connected ? "Discord account unlinked." : "Saved Discord handle cleared.");
-                            } catch (error) {
-                              notify("error", error instanceof Error ? error.message : "Could not update your Discord connection.");
-                            }
-                          }}
-                          className="border border-white/20 px-3 py-1.5 font-mono text-xs uppercase text-asrt-muted hover:text-white"
+                          onClick={() => setConfirmAction("discord")}
+                          className="asrt-button asrt-button--danger"
                         >
                           {discord.connected ? "Unlink Discord" : "Clear saved handle"}
                         </button>
@@ -1067,7 +1120,7 @@ export function DriverPortalClient() {
                 <div className="space-y-6">
                   <div className="flex flex-wrap items-center justify-between gap-4">
                     <div>
-                      <h2 className="font-display text-3xl font-bold uppercase text-white">
+                      <h2 className="font-display text-3xl font-semibold text-asrt-text">
                         Simulators &amp; Steam Library Sync
                       </h2>
                       <p className="mt-1 text-xs text-asrt-muted">
@@ -1078,8 +1131,7 @@ export function DriverPortalClient() {
                     <button
                       type="button"
                       disabled={syncBusy || !steamVerified || !steam.steam_web_api_configured}
-                      onClick={async () => {
-                        setSyncBusy(true);
+                      onClick={() => void run("steam-sync", async () => {
                         try {
                           const res = await driverApi.syncSteamSimulators();
                           await loadDashboard();
@@ -1093,13 +1145,11 @@ export function DriverPortalClient() {
                             "error",
                             err instanceof Error ? err.message : "Steam sync failed."
                           );
-                        } finally {
-                          setSyncBusy(false);
                         }
-                      }}
-                      className="asrt-panel-chamfer inline-flex items-center gap-2 bg-asrt-accent px-4 py-2.5 font-mono text-xs font-semibold uppercase text-white hover:bg-asrt-accentHover disabled:opacity-50"
+                      })}
+                      className="asrt-button asrt-button--primary"
                     >
-                      <RefreshCw className={`h-3.5 w-3.5 ${syncBusy ? "animate-spin" : ""}`} />
+                      <RefreshCw className={`h-4 w-4 ${syncBusy ? "animate-spin" : ""}`} />
                       <span>{syncBusy ? "Syncing Steam..." : "Sync Steam Library"}</span>
                     </button>
                   </div>
@@ -1111,19 +1161,19 @@ export function DriverPortalClient() {
 
                   {/* Honest iRacing & No Hesi Controls */}
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <div className="border border-white/10 bg-black/40 p-4 text-xs">
-                      <p className="font-mono text-[10px] uppercase text-amber-300">
+                    <div className="border border-white/10 bg-asrt-bg p-4 text-xs">
+                      <p className="tabular-nums text-xs text-amber-300">
                         iRacing Official Provider Status
                       </p>
-                      <p className="mt-1.5 leading-relaxed text-asrt-muted">
+                      <p className="mt-2 leading-relaxed text-asrt-muted">
                         {dash.iracing_status?.message ||
                           "Direct iRacing verification is unavailable."}
                       </p>
                     </div>
-                    <div className="border border-white/10 bg-black/40 p-4 text-xs">
+                    <div className="border border-white/10 bg-asrt-bg p-4 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <div>
-                          <p className="font-mono text-[10px] uppercase text-asrt-accent">
+                          <p className="tabular-nums text-xs text-asrt-accent">
                             No Hesi (Assetto Corsa Community)
                           </p>
                           <p className="mt-1 text-asrt-muted">
@@ -1140,7 +1190,9 @@ export function DriverPortalClient() {
                           return (
                             <button
                               type="button"
-                              onClick={async () => {
+                              aria-pressed={isNoHesi}
+                              disabled={isPending("no-hesi")}
+                              onClick={() => void run("no-hesi", async () => {
                                 try {
                                   await driverApi.toggleNoHesi(!isNoHesi);
                                   await loadDashboard();
@@ -1156,14 +1208,10 @@ export function DriverPortalClient() {
                                     err instanceof Error ? err.message : "Toggle failed."
                                   );
                                 }
-                              }}
-                              className={`shrink-0 border px-3 py-1.5 font-mono text-[10px] uppercase ${
-                                isNoHesi
-                                  ? "border-asrt-accent bg-asrt-accent/20 text-white"
-                                  : "border-white/15 text-asrt-muted hover:text-white"
-                              }`}
+                              })}
+                              className={"asrt-button asrt-button--secondary shrink-0 " + (isNoHesi ? "asrt-current" : "")}
                             >
-                              {isNoHesi ? "Enabled" : "Enable"}
+                              {isPending("no-hesi") ? "Updating…" : isNoHesi ? "Enabled" : "Enable"}
                             </button>
                           );
                         })()}
@@ -1177,8 +1225,8 @@ export function DriverPortalClient() {
                         const unavailable = sim.sync_status === "error" || sim.sync_status === "not_configured";
                         const hours = (minutes?: number | null) => minutes == null ? "Unavailable" : (minutes / 60).toFixed(1) + " hr";
                         return (
-                          <article key={sim.simulator} className="border border-white/10 bg-black/40 p-4">
-                            <h3 className="font-display text-2xl font-bold uppercase text-white">{sim.simulator}</h3>
+                          <article key={sim.simulator} className="asrt-panel-subtle p-4">
+                            <h3 className="font-display text-2xl font-semibold text-asrt-text">{sim.simulator}</h3>
                             <p className="mt-1 text-xs text-asrt-gold">
                               {sim.verification_source || "ASRT"} · {unavailable ? "Last verified" : "Verified"}
                               {sim.last_synced_at && <> {formatAccountDate(sim.last_synced_at)}</>}
@@ -1204,17 +1252,17 @@ export function DriverPortalClient() {
                   )}
 
                   {dash.sync_jobs && dash.sync_jobs.length > 0 && (
-                    <div className="border border-white/10 bg-black/40 p-4">
-                      <p className="font-mono text-[10px] uppercase tracking-wider text-asrt-muted">
+                    <div className="asrt-panel-subtle p-4">
+                      <p className="asrt-meta">
                         Recent Sync History
                       </p>
                       <div className="mt-2 space-y-1.5 text-xs">
                         {dash.sync_jobs.slice(0, 5).map((j) => (
                           <div
                             key={j.id}
-                            className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.05] pb-1.5 last:border-none"
+                            className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.05] pb-2 last:border-none"
                           >
-                            <span className="font-mono text-white">
+                            <span className="tabular-nums text-asrt-text">
                               {j.status.toUpperCase()} ({j.games_detected} detected)
                             </span>
                             <span className="text-asrt-muted">
@@ -1243,7 +1291,7 @@ export function DriverPortalClient() {
                   />
                 ) : (
                   <section aria-labelledby="social-access-heading" className="space-y-4">
-                    <h2 id="social-access-heading" className="font-display text-3xl font-bold uppercase text-white">
+                    <h2 id="social-access-heading" className="font-display text-3xl font-semibold text-asrt-text">
                       {tab === "friends" ? "Friends & Requests" : "Private Chat"}
                     </h2>
                     <p role="status" className="max-w-prose text-sm text-asrt-muted">
@@ -1252,7 +1300,7 @@ export function DriverPortalClient() {
                     <div className="flex flex-wrap gap-3">
                       <Link
                         href="/drivers#membership-access"
-                        className="border border-asrt-accent/50 px-4 py-2 text-sm text-white hover:border-asrt-accent"
+                        className="border border-asrt-accent/50 px-4 py-2 text-sm text-asrt-text hover:border-asrt-accent"
                       >
                         Go to membership verification
                       </Link>
@@ -1260,7 +1308,7 @@ export function DriverPortalClient() {
                         type="button"
                         disabled={socialAccessChecking}
                         onClick={checkSocialAccess}
-                        className="border border-white/20 px-4 py-2 text-sm text-asrt-muted hover:text-white disabled:opacity-50"
+                        className="border border-white/20 px-4 py-2 text-sm text-asrt-muted hover:text-asrt-text disabled:opacity-50"
                       >
                         {socialAccessChecking ? "Checking access…" : "Recheck access"}
                       </button>
@@ -1272,15 +1320,15 @@ export function DriverPortalClient() {
               {/* 5. STATS & ACHIEVEMENTS */}
               {tab === "stats" && (
                 <div className="space-y-6">
-                  <h2 className="font-display text-3xl font-bold uppercase text-white">
+                  <h2 className="font-display text-3xl font-semibold text-asrt-text">
                     Statistics &amp; Achievements
                   </h2>
-                  <div className="border border-white/10 bg-black/40 p-5 text-sm text-asrt-muted">
-                    <p className="font-mono text-xs uppercase text-emerald-400">
+                  <div className="border border-white/10 bg-asrt-bg p-5 text-sm text-asrt-muted">
+                    <p className="tabular-nums text-xs text-emerald-400">
                       Verified ASRT Race Statistics
                     </p>
                     {dash.race_history.length > 0 ? (
-                      <p className="mt-2 text-white">
+                      <p className="mt-2 text-asrt-text">
                         Completed ASRT Races: {dash.race_history.length} · Total Points:{" "}
                         {dash.race_history.reduce((acc, r) => acc + r.points_awarded, 0)}
                       </p>
@@ -1291,33 +1339,25 @@ export function DriverPortalClient() {
                     )}
                   </div>
 
-                  <form onSubmit={handleAddAchievement} className="grid gap-3 sm:grid-cols-12">
-                    <input
-                      type="text"
-                      value={achTitle}
-                      onChange={(e) => setAchTitle(e.target.value)}
-                      placeholder="Add self-declared achievement..."
-                      className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white sm:col-span-6"
-                    />
-                    <input
-                      type="text"
-                      value={achSim}
-                      onChange={(e) => setAchSim(e.target.value)}
-                      placeholder="Sim"
-                      className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white sm:col-span-2"
-                    />
-                    <input
-                      type="number"
-                      value={achYear}
-                      onChange={(e) => setAchYear(e.target.value)}
-                      placeholder="Year"
-                      className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white sm:col-span-2"
-                    />
-                    <button
-                      type="submit"
-                      className="bg-asrt-accent px-3 py-2 font-mono text-xs font-semibold uppercase text-white sm:col-span-2"
-                    >
-                      Add
+                  <form onSubmit={handleAddAchievement} noValidate className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[2fr_1fr_1fr_auto] xl:items-start">
+                    <label className="grid gap-2 text-sm">
+                      Achievement
+                      <input type="text" required minLength={2} maxLength={160} value={achTitle}
+                        onChange={(event) => setAchTitle(event.target.value)} className="asrt-input" {...fieldFeedback("achievement-title")} />
+                      <FieldError id="achievement-title-error">{fieldErrors["achievement-title"]}</FieldError>
+                    </label>
+                    <label className="grid gap-2 text-sm">
+                      Simulator
+                      <input type="text" maxLength={48} value={achSim} onChange={(event) => setAchSim(event.target.value)} className="asrt-input" />
+                    </label>
+                    <label className="grid gap-2 text-sm">
+                      Year (optional)
+                      <input type="number" min={1990} max={2100} value={achYear}
+                        onChange={(event) => setAchYear(event.target.value)} className="asrt-input" {...fieldFeedback("achievement-year")} />
+                      <FieldError id="achievement-year-error">{fieldErrors["achievement-year"]}</FieldError>
+                    </label>
+                    <button type="submit" disabled={isPending("achievement")} className="asrt-button asrt-button--primary self-end xl:mt-7">
+                      {isPending("achievement") ? "Adding…" : "Add"}
                     </button>
                   </form>
 
@@ -1326,10 +1366,10 @@ export function DriverPortalClient() {
                       {p.achievements_json.map((a, idx) => (
                         <li
                           key={`${a.title}-${idx}`}
-                          className="border border-white/10 bg-black/40 px-4 py-3 text-sm"
+                          className="border border-white/10 bg-asrt-bg px-4 py-3 text-sm"
                         >
-                          <p className="font-semibold text-white">{a.title}</p>
-                          <p className="font-mono text-[10px] uppercase text-asrt-muted">
+                          <p className="font-semibold text-asrt-text">{a.title}</p>
+                          <p className="asrt-meta">
                             {a.simulator} {a.year ? `· ${a.year}` : ""} · Self-Declared
                           </p>
                         </li>
@@ -1344,21 +1384,21 @@ export function DriverPortalClient() {
               {/* 6. TEAM MEMBERSHIP REQUESTS */}
               {tab === "team" && (
                 <div className="space-y-6">
-                  <h2 className="font-display text-3xl font-bold uppercase text-white">
+                  <h2 className="font-display text-3xl font-semibold text-asrt-text">
                     Sim Shepherds Team Membership
                   </h2>
                   {p.is_sim_shepherd ? (
                     <div className="border border-emerald-500/35 bg-emerald-500/10 p-5">
-                      <p className="font-mono text-xs uppercase text-emerald-300">
+                      <p className="tabular-nums text-xs text-emerald-300">
                         Active Sim Shepherds Member
                       </p>
-                      <p className="mt-1 text-sm text-white">
+                      <p className="mt-1 text-sm text-asrt-text">
                         Approved Role: {p.sim_shepherd_role || "Driver"}
                       </p>
                     </div>
                   ) : (
-                    <form onSubmit={handleSubmitTeamRequest} className="space-y-4 border border-white/10 bg-black/40 p-5">
-                      <p className="font-mono text-xs uppercase text-asrt-accent">
+                    <form onSubmit={handleSubmitTeamRequest} noValidate className="asrt-panel-subtle space-y-4 p-4 sm:p-5">
+                      <p className="tabular-nums text-xs text-asrt-accent">
                         Apply to Join Sim Shepherds
                       </p>
                       <div className="flex flex-wrap gap-2">
@@ -1368,14 +1408,15 @@ export function DriverPortalClient() {
                             <button
                               key={sim}
                               type="button"
+                              aria-pressed={on}
                               onClick={() =>
                                 setTeamSims((prev) =>
                                   on ? prev.filter((x) => x !== sim) : [...prev, sim]
                                 )
                               }
-                              className={`border px-3 py-1.5 font-mono text-xs uppercase ${
+                              className={`border px-3 py-2 tabular-nums text-xs  ${
                                 on
-                                  ? "border-asrt-accent bg-asrt-accent/20 text-white"
+                                  ? "border-asrt-accent bg-asrt-accent/20 text-asrt-text"
                                   : "border-white/15 text-asrt-muted"
                               }`}
                             >
@@ -1384,46 +1425,41 @@ export function DriverPortalClient() {
                           );
                         })}
                       </div>
-                      <input
-                        type="text"
-                        required
-                        value={teamRole}
-                        onChange={(e) => setTeamRole(e.target.value)}
-                        placeholder="Preferred Role (e.g. Endurance Driver, GT3 Specialist)"
-                        className="w-full border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white"
-                      />
-                      <textarea
-                        rows={3}
-                        required
-                        minLength={10}
-                        value={teamMotivation}
-                        onChange={(e) => setTeamMotivation(e.target.value)}
-                        placeholder="Why would you like to represent Sim Shepherds?"
-                        className="w-full border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white"
-                      />
+                      <label className="grid gap-2 text-sm">
+                        Preferred role
+                        <input type="text" required minLength={2} maxLength={80} value={teamRole}
+                          onChange={(event) => setTeamRole(event.target.value)} className="asrt-input" {...fieldFeedback("team-role")} />
+                        <FieldError id="team-role-error">{fieldErrors["team-role"]}</FieldError>
+                      </label>
+                      <label className="grid gap-2 text-sm">
+                        Why would you like to represent Sim Shepherds?
+                        <textarea rows={3} required minLength={10} maxLength={2000} value={teamMotivation}
+                          onChange={(event) => setTeamMotivation(event.target.value)} className="asrt-input" {...fieldFeedback("team-motivation")} />
+                        <FieldError id="team-motivation-error">{fieldErrors["team-motivation"]}</FieldError>
+                      </label>
                       <button
                         type="submit"
-                        disabled={teamSims.length === 0}
-                        className="asrt-panel-chamfer bg-asrt-accent px-5 py-3 font-mono text-xs font-semibold uppercase text-white disabled:opacity-50"
+                        disabled={teamSims.length === 0 || isPending("team")}
+                        className="asrt-button asrt-button--primary"
                       >
-                        Submit Team Application
+                        {isPending("team") ? "Submitting…" : "Submit team application"}
                       </button>
                     </form>
                   )}
 
                   {dash.team_requests.length > 0 && (
                     <div className="space-y-3">
-                      <p className="font-mono text-xs uppercase text-asrt-muted">Application History</p>
+                      <p className="asrt-meta">Application History</p>
                       {dash.team_requests.map((req) => (
                         <div
                           key={req.id}
-                          className="flex flex-wrap items-center justify-between gap-3 border border-white/10 bg-black/40 p-4 text-sm"
+                          className="flex flex-wrap items-center justify-between gap-3 border border-white/10 bg-asrt-bg p-4 text-sm"
                         >
                           <div>
-                            <p className="font-semibold text-white">
+                            <p className="font-semibold text-asrt-text">
                               {req.team_name} · {req.preferred_role}
                             </p>
-                            <p className="font-mono text-[10px] uppercase text-asrt-muted">
+                            <p className="asrt-meta">
                               Status: {req.status} · Simulators:{" "}
                               {req.requested_simulators_json.join(", ").toUpperCase()}
                             </p>
@@ -1434,12 +1470,9 @@ export function DriverPortalClient() {
                           {req.status === "pending" && (
                             <button
                               type="button"
-                              onClick={async () => {
-                                await driverApi.withdrawTeamRequest(req.id);
-                                await loadDashboard();
-                                notify("success", "Team application withdrawn.");
-                              }}
-                              className="border border-white/20 px-3 py-1.5 font-mono text-[11px] uppercase text-asrt-muted hover:text-white"
+                              disabled={isPending("team-withdraw")}
+                              onClick={() => updateRecord("team-withdraw", () => driverApi.withdrawTeamRequest(req.id), "Team application withdrawn.")}
+                              className="border border-white/20 px-3 py-2 tabular-nums text-xs text-asrt-muted hover:text-asrt-text"
                             >
                               Withdraw
                             </button>
@@ -1454,12 +1487,12 @@ export function DriverPortalClient() {
               {/* 7. EVENTS & REGISTRATION */}
               {tab === "events" && (
                 <div className="space-y-6" id="race-registration">
-                  <h2 className="font-display text-3xl font-bold uppercase text-white">
+                  <h2 className="font-display text-3xl font-semibold text-asrt-text">
                     Event Discovery &amp; Registration
                   </h2>
                   {selectedRaceId && !selectedRace && (
                     <p role="status" className="text-sm text-asrt-muted">
-                      This race is no longer available. <Link href="/racing" className="text-white underline">Browse published races</Link>.
+                      This race is no longer available. <Link href="/racing" className="text-asrt-text underline">Browse published races</Link>.
                     </p>
                   )}
                   {loadError && (
@@ -1479,15 +1512,15 @@ export function DriverPortalClient() {
                         return (
                           <article
                             key={evt.id}
-                            className={`flex flex-wrap items-center justify-between gap-4 border bg-black/40 p-5 ${
+                            className={`flex flex-wrap items-center justify-between gap-4 border bg-asrt-bg p-5 ${
                               evt.id === selectedRaceId ? "border-asrt-gold/60" : "border-white/10"
                             }`}
                           >
                             <div>
-                              <p className="font-mono text-[10px] uppercase text-asrt-accent">
+                              <p className="tabular-nums text-xs text-asrt-accent">
                                 {evt.simulator.toUpperCase()} · {evt.status.replace("_", " ")}
                               </p>
-                              <h3 className="font-display text-2xl font-bold uppercase text-white">
+                              <h3 className="font-display text-2xl font-semibold text-asrt-text">
                                 {evt.title}
                               </h3>
                               <p className="text-xs text-asrt-muted">
@@ -1510,7 +1543,7 @@ export function DriverPortalClient() {
                                 type="button"
                                 disabled={entrySaving || loadError}
                                 onClick={() => void updateEventEntry(evt, true)}
-                                className="border border-white/20 px-4 py-2 font-mono text-xs uppercase text-asrt-muted hover:text-white disabled:opacity-50"
+                                className="border border-white/20 px-4 py-2 tabular-nums text-xs text-asrt-muted hover:text-asrt-text disabled:opacity-50"
                               >
                                 {isWaitlisted ? "Leave waitlist" : "Withdraw entry"}
                               </button>
@@ -1520,12 +1553,12 @@ export function DriverPortalClient() {
                                 disabled={entrySaving || loadError || Boolean(blockReason)}
                                 aria-describedby={blockReasonId}
                                 onClick={() => void updateEventEntry(evt, false)}
-                                className="asrt-panel-chamfer bg-asrt-accent px-5 py-2.5 font-mono text-xs font-semibold uppercase text-white disabled:opacity-50"
+                                className="asrt-button asrt-button--primary"
                               >
                                 Register Now
                               </button>
                             ) : (
-                              <span className="font-mono text-xs uppercase text-asrt-muted">
+                              <span className="asrt-meta">
                                 Registration Not Open
                               </span>
                             )}
@@ -1544,13 +1577,13 @@ export function DriverPortalClient() {
               {/* 8. RACE RESULTS & HISTORY */}
               {tab === "results" && (
                 <div className="space-y-5">
-                  <h2 className="font-display text-3xl font-bold uppercase text-white">
+                  <h2 className="font-display text-3xl font-semibold text-asrt-text">
                     Race Results &amp; History
                   </h2>
                   {dash.race_history.length > 0 ? (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-sm">
-                        <thead className="border-b border-white/10 font-mono text-[11px] uppercase text-asrt-muted">
+                    <div className="asrt-table-scroll">
+                      <table className="asrt-table text-sm">
+                        <thead className="border-b border-white/10 tabular-nums text-xs text-asrt-muted">
                           <tr>
                             <th className="py-2 pr-4">Event</th>
                             <th className="py-2 pr-4">Sim</th>
@@ -1562,13 +1595,13 @@ export function DriverPortalClient() {
                         <tbody className="divide-y divide-white/[0.06]">
                           {dash.race_history.map((r) => (
                             <tr key={r.result_id}>
-                              <td className="py-3 pr-4 text-white">{r.event_title}</td>
-                              <td className="py-3 pr-4 font-mono text-xs uppercase text-asrt-accent">
+                              <td className="py-3 pr-4 text-asrt-text">{r.event_title}</td>
+                              <td className="py-3 pr-4 tabular-nums text-xs text-asrt-accent">
                                 {r.simulator}
                               </td>
-                              <td className="py-3 pr-4 font-mono text-white">P{r.position}</td>
-                              <td className="py-3 pr-4 font-mono text-white">{r.points_awarded}</td>
-                              <td className="py-3 font-mono text-xs uppercase text-asrt-muted">
+                              <td className="py-3 pr-4 tabular-nums text-asrt-text">P{r.position}</td>
+                              <td className="py-3 pr-4 tabular-nums text-asrt-text">{r.points_awarded}</td>
+                              <td className="py-3 tabular-nums text-xs text-asrt-muted">
                                 {r.status_flag}
                               </td>
                             </tr>
@@ -1589,17 +1622,15 @@ export function DriverPortalClient() {
                 <div className="space-y-5">
                   <DriverDeliveryPreferences />
                   <div className="flex items-center justify-between">
-                    <h2 className="font-display text-3xl font-bold uppercase text-white">
+                    <h2 className="font-display text-3xl font-semibold text-asrt-text">
                       Notifications
                     </h2>
                     {unreadNotificationsCount > 0 && (
                       <button
                         type="button"
-                        onClick={async () => {
-                          await driverApi.markAllNotificationsRead();
-                          await loadDashboard();
-                        }}
-                        className="font-mono text-xs uppercase text-asrt-accent hover:underline"
+                        disabled={isPending("notice-read")}
+                        onClick={() => updateRecord("notice-read", driverApi.markAllNotificationsRead, "Notifications marked as read.")}
+                        className="asrt-button asrt-button--secondary"
                       >
                         Mark All Read
                       </button>
@@ -1612,15 +1643,15 @@ export function DriverPortalClient() {
                           key={n.id}
                           className={`flex items-start justify-between gap-4 border p-4 ${
                             n.is_read
-                              ? "border-white/[0.07] bg-black/30"
+                              ? "border-white/[0.07] bg-asrt-bg"
                               : "border-asrt-accent/40 bg-asrt-accent/5"
                           }`}
                         >
                           <div>
-                            <p className="font-mono text-[10px] uppercase text-asrt-accent">
+                            <p className="tabular-nums text-xs text-asrt-accent">
                               {n.category} {!n.is_read ? "· UNREAD" : ""}
                             </p>
-                            <p className="mt-1 font-semibold text-white">{n.title}</p>
+                            <p className="mt-1 font-semibold text-asrt-text">{n.title}</p>
                             <p className="mt-1 whitespace-pre-line break-words text-sm text-asrt-muted">{n.message}</p>
                             <time className="mt-1 block text-xs text-asrt-muted" dateTime={n.created_at}>{formatAccountDate(n.created_at)}</time>
                             {n.link_href && /^\/(?![\/\\])/.test(n.link_href) && (
@@ -1630,11 +1661,9 @@ export function DriverPortalClient() {
                           {!n.is_read && (
                             <button
                               type="button"
-                              onClick={async () => {
-                                await driverApi.markNotificationRead(n.id);
-                                await loadDashboard();
-                              }}
-                              className="shrink-0 border border-white/15 px-2.5 py-1 font-mono text-[10px] uppercase text-white"
+                              disabled={isPending("notice-read")}
+                              onClick={() => updateRecord("notice-read", () => driverApi.markNotificationRead(n.id), "Notification marked as read.")}
+                              className="asrt-button asrt-button--secondary"
                             >
                               Mark Read
                             </button>
@@ -1651,7 +1680,7 @@ export function DriverPortalClient() {
               {/* 10. PRIVACY & VISIBILITY */}
               {tab === "privacy" && (
                 <div className="space-y-4">
-                  <h2 className="font-display text-3xl font-bold uppercase text-white">
+                  <h2 className="font-display text-3xl font-semibold text-asrt-text">
                     Privacy &amp; Profile Visibility
                   </h2>
                   <p className="text-sm text-asrt-muted">
@@ -1702,18 +1731,19 @@ export function DriverPortalClient() {
                   ].map((item) => (
                     <label
                       key={item.field}
-                      className="flex cursor-pointer items-center justify-between border border-white/10 bg-black/40 p-4 text-sm text-white"
+                      className="flex cursor-pointer items-center justify-between border border-white/10 bg-asrt-bg p-4 text-sm text-asrt-text"
                     >
                       <span>{item.label}</span>
                       <input
                         type="checkbox"
                         checked={item.checked}
                         disabled={
+                          isPending("privacy") ||
                           (!p.profile_display_consent && ["is_public", "share_discord_with_members", "share_steam_with_members"].includes(item.field)) ||
                           (!p.stats_display_consent && item.field === "show_stats_publicly")
                         }
                         onChange={(e) => handlePrivacyToggle(item.field, e.target.checked)}
-                        className="h-4 w-4 accent-[#E10600]"
+                        className="h-4 w-4"
                       />
                     </label>
                   ))}
@@ -1723,11 +1753,11 @@ export function DriverPortalClient() {
               {/* 11. ACCOUNT SECURITY */}
               {tab === "security" && (
                 <div className="space-y-5">
-                  <h2 className="font-display text-3xl font-bold uppercase text-white">
+                  <h2 className="font-display text-3xl font-semibold text-asrt-text">
                     Account Security
                   </h2>
-                  <div className="space-y-3 border border-white/10 bg-black/40 p-5 text-sm">
-                    <p className="text-white">
+                  <div className="space-y-3 border border-white/10 bg-asrt-bg p-5 text-sm">
+                    <p className="text-asrt-text">
                       <strong>Authentication Method:</strong> {dash.security.auth_method}
                     </p>
                     <p className="text-asrt-muted">
@@ -1747,10 +1777,11 @@ export function DriverPortalClient() {
                   <button
                     type="button"
                     onClick={handleLogout}
-                    className="inline-flex items-center gap-2 border border-white/20 px-5 py-3 font-mono text-xs uppercase text-white hover:border-asrt-accent"
+                    disabled={isPending("logout")}
+              className="asrt-button asrt-button--secondary"
                   >
                     <LogOut className="h-4 w-4 text-asrt-accent" />
-                    <span>Sign out on all devices</span>
+                    <span>{isPending("logout") ? "Signing out…" : "Sign out on all devices"}</span>
                   </button>
                 </div>
               )}
@@ -1758,12 +1789,12 @@ export function DriverPortalClient() {
               {/* 12 & 13. DATA EXPORT & ACCOUNT DELETION */}
               {tab === "data" && (
                 <div className="space-y-6">
-                  <h2 className="font-display text-3xl font-bold uppercase text-white">
+                  <h2 className="font-display text-3xl font-semibold text-asrt-text">
                     Data Export &amp; Account Deletion
                   </h2>
 
-                  <div className="border border-white/10 bg-black/40 p-5">
-                    <h3 className="font-display text-2xl font-bold uppercase text-white">
+                  <div className="asrt-panel-subtle p-4 sm:p-5">
+                    <h3 className="font-display text-2xl font-semibold text-asrt-text">
                       Export Personal Data (JSON)
                     </h3>
                     <p className="mt-1 text-xs text-asrt-muted">
@@ -1772,38 +1803,43 @@ export function DriverPortalClient() {
                     <button
                       type="button"
                       onClick={handleExportJson}
-                      className="mt-4 inline-flex items-center gap-2 border border-white/20 bg-white/5 px-5 py-2.5 font-mono text-xs uppercase text-white hover:border-asrt-accent"
+                      disabled={isPending("export")}
+                      className="asrt-button asrt-button--secondary mt-4"
                     >
                       <Download className="h-4 w-4 text-asrt-accent" />
-                      <span>Download JSON Data Export</span>
+                      <span>{isPending("export") ? "Preparing export…" : "Download JSON export"}</span>
                     </button>
                   </div>
 
                   <form
-                    onSubmit={handleDeleteAccount}
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      if (deletePhrase.trim() === "DELETE MY ACCOUNT") setConfirmAction("account");
+                    }}
                     className="space-y-4 border border-red-500/35 bg-red-500/5 p-5"
                   >
                     <div className="flex items-center gap-2 text-red-400">
                       <AlertTriangle className="h-5 w-5" />
-                      <h3 className="font-display text-2xl font-bold uppercase text-white">
+                      <h3 className="font-display text-2xl font-semibold text-asrt-text">
                         Delete &amp; Anonymize ASRT Account
                       </h3>
                     </div>
                     <p className="text-xs text-red-200/85">
                       This immediately removes public profile visibility, clears personal details, unlinks Steam/Discord identifiers, and deactivates your ASRT login. Type{" "}
-                      <code className="font-mono font-bold text-white">DELETE MY ACCOUNT</code> to confirm.
+                      <code className="tabular-nums font-semibold text-asrt-text">DELETE MY ACCOUNT</code> to confirm.
                     </p>
                     <input
                       type="text"
                       value={deletePhrase}
                       onChange={(e) => setDeletePhrase(e.target.value)}
+                      aria-label="Account deletion confirmation phrase"
                       placeholder="Type DELETE MY ACCOUNT"
-                      className="w-full border border-red-500/40 bg-black/60 px-3.5 py-2.5 text-sm text-white"
+                      className="asrt-input"
                     />
                     <button
                       type="submit"
                       disabled={deletePhrase.trim() !== "DELETE MY ACCOUNT"}
-                      className="bg-red-700 px-5 py-2.5 font-mono text-xs font-semibold uppercase text-white hover:bg-red-600 disabled:opacity-40"
+                      className="asrt-button asrt-button--danger"
                     >
                       Permanently Deactivate &amp; Anonymize Account
                     </button>
@@ -1814,6 +1850,20 @@ export function DriverPortalClient() {
           </div>
         </div>
       </div>
+      <ConfirmationDialog
+        open={confirmAction !== null}
+        title={confirmAction === "steam" ? "Unlink Steam?" : confirmAction === "discord" ? "Remove Discord connection details?" : "Delete your ASRT account?"}
+        confirmLabel={confirmAction === "steam" ? "Unlink Steam" : confirmAction === "discord" ? "Remove Discord details" : "Delete account"}
+        busy={isPending("confirm")}
+        onConfirm={applyDestructiveAction}
+        onClose={() => setConfirmAction(null)}
+      >
+        {confirmAction === "steam"
+          ? "This signs you out on all devices, hides your profile, and erases Steam playtime. You can reconnect with the same Steam account."
+          : confirmAction === "discord"
+            ? "This removes your saved Discord connection details and access to member features."
+            : "Your profile will be hidden and personal details will be cleared. This action can’t be undone."}
+      </ConfirmationDialog>
     </section>
   );
 }
