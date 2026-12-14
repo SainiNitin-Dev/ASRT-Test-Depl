@@ -10,6 +10,7 @@ import {
   Store,
 } from "lucide-react";
 
+import { Skeleton, StatePanel } from "@/components/ui/Feedback";
 import { PitShopBrandMark } from "@/components/ui/PitShopBrandMark";
 import { ProductHeader } from "./ProductHeader";
 import {
@@ -25,12 +26,15 @@ export function PitStopProductClient({ slug }: { slug: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isHidden, setIsHidden] = useState(false);
+  const [notFound, setNotFound] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
     setError(null);
     setIsHidden(false);
+    setNotFound(false);
     setProduct(null);
     marketplaceApi
       .getProductDetail(slug)
@@ -41,40 +45,35 @@ export function PitStopProductClient({ slug }: { slug: string }) {
       })
       .catch((err) => {
         if (!active) return;
-        const e = err as Error & { code?: string };
+        const e = err as Error & { code?: string; status?: number };
         if (e.code === "pit_shop_hidden") setIsHidden(true);
+        else if (e.status === 404) setNotFound(true);
         setError(e.message || "Product not found.");
       })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [slug]);
+  }, [slug, attempt]);
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-asrt-bg py-20 text-center font-mono text-xs uppercase tracking-widest text-asrt-muted">
-        Loading Product Comparison...
-      </div>
-    );
+    return <Skeleton label="Loading product comparison" className="mx-auto min-h-[60vh] max-w-5xl px-4 py-12 sm:px-8" />;
   }
 
   if (error || !product) {
     return (
-      <div className="min-h-screen bg-asrt-bg py-20">
-        <div className="mx-auto max-w-2xl px-4 text-center">
-          <div className="asrt-panel p-10">
-            <h1 className="font-display text-4xl font-bold uppercase text-white">
-              {isHidden ? "ASRT.co Pit Shop Temporarily Unavailable" : "Product Unavailable"}
-            </h1>
-            <p className="mt-3 text-sm text-asrt-muted">{error}</p>
-            <Link
-              href={isHidden ? "/" : "/pit-shop"}
-              className="mt-6 inline-flex items-center gap-2 border border-white/20 px-5 py-2.5 font-mono text-xs uppercase text-white hover:border-asrt-accent"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              <span>{isHidden ? "Return to ASRT Home" : "Back to ASRT.co Pit Shop"}</span>
-            </Link>
-          </div>
-        </div>
+      <div className="mx-auto min-h-[60vh] max-w-3xl px-4 py-12 sm:px-8">
+        <StatePanel heading="h1" tone={isHidden ? "warning" : notFound ? "neutral" : "error"}
+          title={isHidden ? "Pit Shop is temporarily unavailable" : notFound ? "Product not found" : "Product could not load"}
+          action={
+            <>
+              {!isHidden && !notFound && <button type="button" className="asrt-button asrt-button--primary"
+                onClick={() => setAttempt((value) => value + 1)}>Try again</button>}
+              <Link href={isHidden ? "/" : "/pit-shop"} className="asrt-button asrt-button--secondary">
+                <ArrowLeft aria-hidden="true" className="size-4" /> {isHidden ? "Back to ASRT" : "Back to Pit Shop"}
+              </Link>
+            </>
+          }>
+          {error}
+        </StatePanel>
       </div>
     );
   }
@@ -85,7 +84,7 @@ export function PitStopProductClient({ slug }: { slug: string }) {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <Link
             href="/pit-shop"
-            className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-asrt-muted hover:text-white"
+            className="asrt-button asrt-button--quiet"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Back to ASRT.co Pit Shop</span>
@@ -95,8 +94,8 @@ export function PitStopProductClient({ slug }: { slug: string }) {
 
         <ProductHeader product={product}>
           {disclosure && (
-            <div className="mt-6 flex items-start gap-2.5 border border-white/10 bg-black/40 px-4 py-3 text-xs text-asrt-muted">
-              <Info className="mt-0.5 h-4 w-4 shrink-0 text-asrt-accent" />
+            <div className="mt-6 flex items-start gap-2.5 border border-white/10 bg-asrt-bg px-4 py-3 text-xs text-asrt-muted">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-asrt-muted" />
               <p>{disclosure}</p>
             </div>
           )}
@@ -104,92 +103,99 @@ export function PitStopProductClient({ slug }: { slug: string }) {
 
         {/* Independent Retailer Offers Comparison Table */}
         <section className="mt-8">
-          <h2 className="font-display text-3xl font-bold uppercase text-white">
+          <h2 className="asrt-display-section text-3xl">
             Compare Participating Indian Retailers
           </h2>
           <p className="mt-1 text-xs text-asrt-muted">
             Prices are sorted lowest first. Check final stock and shipping directly with the retailer.
           </p>
 
-          <div className="mt-5 overflow-x-auto border border-white/10 bg-asrt-surface">
-            <table className="w-full min-w-[680px] text-left text-sm">
-              <thead className="border-b border-white/10 bg-black/50 font-mono text-[11px] uppercase tracking-wider text-asrt-muted">
-                <tr>
-                  <th className="px-5 py-3.5">Retailer</th>
-                  <th className="px-5 py-3.5">Price (INR)</th>
-                  <th className="px-5 py-3.5">Availability &amp; Shipping</th>
-                  <th className="px-5 py-3.5">Last Synced</th>
-                  <th className="px-5 py-3.5">Link Disclosure</th>
-                  <th className="px-5 py-3.5 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/[0.06]">
-                {product.offers.map((offer, idx) => (
-                  <tr key={offer.id} className="hover:bg-white/[0.02]">
-                    <td className="px-5 py-4">
-                      <div className="flex items-center gap-2">
-                        <Store className="h-4 w-4 text-asrt-accent" />
-                        <div>
-                          <p className="font-semibold text-white">
-                            {offer.retailer_name}
-                            {idx === 0 && !offer.is_stale && (
-                              <span className="ml-2 border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[9px] uppercase text-emerald-300">
-                                Best Price
-                              </span>
-                            )}
-                          </p>
-                          <p className="text-xs text-asrt-muted">{offer.retailer_title}</p>
-                          <p className="text-xs text-asrt-muted">{offer.retailer_domain}</p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-5 py-4">
-                      <p className="font-display text-2xl font-bold text-white">
-                        {formatInr(offer.price_inr)}
-                      </p>
-                      {offer.mrp_inr && offer.price_inr !== null && offer.mrp_inr > offer.price_inr && (
-                        <p className="font-mono text-[11px] text-asrt-muted line-through">
-                          MRP {formatInr(offer.mrp_inr)}
-                        </p>
-                      )}
-                    </td>
-                    <td className="px-5 py-4">
-                      <span className="inline-flex items-center gap-1 font-mono text-xs uppercase text-white">
-                        {offer.availability_status.replaceAll("_", " ")}
-                      </span>
-                      {offer.shipping_info && (
-                        <p className="mt-1 text-[11px] text-asrt-muted">{offer.shipping_info}</p>
-                      )}
-                    </td>
-                    <td className="px-5 py-4 font-mono text-xs text-asrt-muted">
-                      <span>{new Date(offer.last_synced_at).toLocaleString()}</span>
-                      <p className="mt-1">{offer.source_type.replaceAll("_", " ")}</p>
-                      {offer.is_stale && (
-                        <span className="mt-1 flex items-center gap-1 text-[10px] text-amber-300">
-                          <AlertTriangle className="h-3 w-3" />
-                          Feed unavailable or over 14 days old
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-5 py-4 font-mono text-[11px] text-asrt-muted">
-                      {offer.link_disclosure}
-                    </td>
-                    <td className="px-5 py-4 text-right">
-                      <a
-                        href={resolveOfferRedirectUrl(offer.redirect_url)}
-                        target="_blank"
-                        rel="noopener noreferrer sponsored"
-                        className="asrt-panel-chamfer inline-flex items-center gap-1.5 bg-asrt-accent px-4 py-2 font-mono text-xs font-semibold uppercase text-white hover:bg-asrt-accentHover"
-                      >
-                        <span>Visit Store</span>
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
-                    </td>
+          {product.offers.length === 0 ? (
+            <StatePanel title="No current retailer offers" className="mt-5">
+              Approved offers will appear here when they are available.
+            </StatePanel>
+          ) : (
+            <div role="region" aria-label="Retailer comparison table" tabIndex={0}
+              className="asrt-panel asrt-table-scroll mt-5">
+              <table className="asrt-table min-w-[680px] text-sm">
+                <thead className="border-b border-white/10 bg-asrt-bg text-xs text-asrt-muted">
+                  <tr>
+                    <th scope="col" className="px-5 py-3.5">Retailer</th>
+                    <th scope="col" className="px-5 py-3.5">Price (INR)</th>
+                    <th scope="col" className="px-5 py-3.5">Availability &amp; Shipping</th>
+                    <th scope="col" className="px-5 py-3.5">Last Synced</th>
+                    <th scope="col" className="px-5 py-3.5">Link Disclosure</th>
+                    <th scope="col" className="px-5 py-3.5 text-right">Action</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-white/[0.06]">
+                  {product.offers.map((offer, idx) => (
+                    <tr key={offer.id} className="hover:bg-white/[0.02]">
+                      <td className="px-5 py-4">
+                        <div className="flex items-center gap-2">
+                          <Store className="h-4 w-4 text-asrt-muted" />
+                          <div>
+                            <p className="font-semibold text-white">
+                              {offer.retailer_name}
+                              {idx === 0 && !offer.is_stale && (
+                                <span className="ml-2 border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 text-xs text-emerald-300">
+                                  Best Price
+                                </span>
+                              )}
+                            </p>
+                            <p className="text-xs text-asrt-muted">{offer.retailer_title}</p>
+                            <p className="text-xs text-asrt-muted">{offer.retailer_domain}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-5 py-4">
+                        <p className="asrt-display-section text-2xl">
+                          {formatInr(offer.price_inr)}
+                        </p>
+                        {offer.mrp_inr && offer.price_inr !== null && offer.mrp_inr > offer.price_inr && (
+                          <p className="text-xs text-asrt-muted line-through">
+                            MRP {formatInr(offer.mrp_inr)}
+                          </p>
+                        )}
+                      </td>
+                      <td className="px-5 py-4">
+                        <span className="inline-flex items-center gap-1 text-xs text-white">
+                          {offer.availability_status.replaceAll("_", " ")}
+                        </span>
+                        {offer.shipping_info && (
+                          <p className="mt-1 text-xs text-asrt-muted">{offer.shipping_info}</p>
+                        )}
+                      </td>
+                      <td className="px-5 py-4 text-xs text-asrt-muted">
+                        <span>{new Date(offer.last_synced_at).toLocaleString()}</span>
+                        <p className="mt-1">{offer.source_type.replaceAll("_", " ")}</p>
+                        {offer.is_stale && (
+                          <span className="mt-1 flex items-center gap-1 text-xs text-amber-300">
+                            <AlertTriangle className="h-3 w-3" />
+                            Feed unavailable or over 14 days old
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-5 py-4 text-xs text-asrt-muted">
+                        {offer.link_disclosure}
+                      </td>
+                      <td className="px-5 py-4 text-right">
+                        <a
+                          href={resolveOfferRedirectUrl(offer.redirect_url)}
+                          target="_blank"
+                          rel="noopener noreferrer sponsored"
+                          className="asrt-button asrt-button--primary"
+                        >
+                          <span>Visit store</span>
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
       </div>
     </div>
