@@ -10,7 +10,6 @@ interface SectionHeaderProps {
 }
 
 export function SectionHeader({
-  sector,
   eyebrow,
   heading,
   description,
@@ -21,32 +20,20 @@ export function SectionHeader({
 
   return (
     <div
-      className={`mb-10 flex flex-col gap-5 sm:mb-12 ${
+      className={`mb-8 flex flex-col gap-4 sm:mb-10 ${
         isCentered
           ? "items-center text-center"
           : "lg:flex-row lg:items-end lg:justify-between"
       }`}
     >
       <div className={isCentered ? "max-w-3xl" : "max-w-2xl"}>
-        <div
-          className={`mb-3 inline-flex items-center gap-3 font-mono text-[11px] uppercase tracking-[0.22em] text-asrt-muted ${
-            isCentered ? "justify-center" : ""
-          }`}
-        >
-          <span className="inline-flex items-center gap-1.5 text-asrt-goldLight">
-            <span className="h-1.5 w-1.5 rounded-full bg-asrt-gold" />
-            {sector}
-          </span>
-          <span className="h-px w-6 bg-white/15" />
-          <span>{eyebrow}</span>
-        </div>
-
-        <h2 className="font-display text-3xl font-bold uppercase leading-[0.98] tracking-tight text-asrt-text sm:text-5xl">
+        <p className="asrt-eyebrow mb-3">{eyebrow}</p>
+        <h2 className="asrt-display-section text-3xl sm:text-5xl">
           {heading}
         </h2>
 
         {description && (
-          <p className="mt-3.5 text-sm leading-relaxed text-asrt-muted sm:text-base">
+          <p className="mt-3 text-sm leading-relaxed text-asrt-muted sm:text-base">
             {description}
           </p>
         )}

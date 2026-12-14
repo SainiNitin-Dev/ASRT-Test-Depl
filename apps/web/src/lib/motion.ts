@@ -1,12 +1,12 @@
 export const MOTORSPORT_EASE = [0.22, 1, 0.36, 1] as const;
 
 export const pageTransition = {
-  initial: { opacity: 0, y: 10 },
+  initial: { opacity: 0, y: 4 },
   animate: {
     opacity: 1,
     y: 0,
     transition: {
-      duration: 0.32,
+      duration: 0.18,
       ease: MOTORSPORT_EASE,
     },
   },
@@ -45,14 +45,16 @@ export const drawerOverlayTransition = {
 };
 
 export const drawerPanelTransition = {
-  initial: { x: "100%" },
+  initial: { x: 8, opacity: 0 },
   animate: {
     x: 0,
-    transition: { duration: 0.32, ease: MOTORSPORT_EASE },
+    opacity: 1,
+    transition: { duration: 0.2, ease: MOTORSPORT_EASE },
   },
   exit: {
-    x: "100%",
-    transition: { duration: 0.24, ease: MOTORSPORT_EASE },
+    x: 8,
+    opacity: 0,
+    transition: { duration: 0.15, ease: MOTORSPORT_EASE },
   },
 };
 
@@ -79,17 +81,15 @@ export const modalContentTransition = {
 };
 
 export const dropdownTransition = {
-  initial: { opacity: 0, y: -6, scale: 0.98 },
+  initial: { opacity: 0, y: -4 },
   animate: {
     opacity: 1,
     y: 0,
-    scale: 1,
     transition: { duration: 0.2, ease: MOTORSPORT_EASE },
   },
   exit: {
     opacity: 0,
     y: -4,
-    scale: 0.98,
     transition: { duration: 0.15, ease: MOTORSPORT_EASE },
   },
 };
