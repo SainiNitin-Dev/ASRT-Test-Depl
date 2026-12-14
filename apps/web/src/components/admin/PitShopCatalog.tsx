@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Notice, Skeleton } from "@/components/ui/Feedback";
+import { useActionGate } from "@/lib/use-action-gate";
 import { adminApi, type AdminRetailerItem } from "@/lib/admin-api";
 import { shopAdmin, type ShopCategory, type ShopOffer, type ShopProduct } from "@/lib/marketplace-api";
 import { ProductHeader } from "@/components/pit-stop/ProductHeader";
@@ -13,8 +15,8 @@ type Props = {
   refresh: () => Promise<void>;
 };
 
-const input = "block mt-1 min-h-11 w-full min-w-0 border border-white/20 bg-black/70 p-2 text-sm text-white";
-const button = "min-h-11 border border-white/20 px-4 py-2 font-mono text-xs uppercase text-white hover:border-asrt-gold disabled:opacity-40";
+const input = "asrt-input";
+const button = "asrt-button asrt-button--secondary";
 const grid = "grid gap-3 sm:grid-cols-2 xl:grid-cols-3 [&_label]:min-w-0";
 const availability = ["check_retailer", "in_stock", "low_stock", "preorder", "out_of_stock"];
 const label = (key: string) => key.replaceAll("_", " ");
@@ -63,20 +65,25 @@ export function PitShopCatalog({ retailers, owner, refresh, onNotify }: Props) {
   const [query, setQuery] = useState("");
   const [offset, setOffset] = useState(0);
   const [revision, setRevision] = useState(0);
-  const [busy, setBusy] = useState(false);
+  const { run: gate, isPending } = useActionGate();
+  const busy = isPending("catalogue");
+  const [loading, setLoading] = useState(true);
+  const [offersLoading, setOffersLoading] = useState(false);
   const [error, setError] = useState("");
   const category = categories.find(c => c.key === key);
 
   useEffect(() => {
     let active = true;
+    setLoading(true);
+    setError("");
     const delay = setTimeout(() => {
       Promise.all([shopAdmin.categories(), shopAdmin.products(query.trim(), offset)])
         .then(([cats, items]) => {
           if (!active) return;
           setCategories(cats);
           setProducts(items);
-          setError("");
-        }).catch(e => active && setError(e.message));
+        }).catch(e => active && setError(e.message))
+        .finally(() => { if (active) setLoading(false); });
     }, 160);
     return () => { active = false; clearTimeout(delay); };
   }, [query, offset, revision]);
@@ -84,30 +91,31 @@ export function PitShopCatalog({ retailers, owner, refresh, onNotify }: Props) {
   useEffect(() => {
     let active = true;
     setOffers([]);
-    if (draft.id) shopAdmin.offers(draft.id).then(items => active && setOffers(items)).catch(e => active && setError(e.message));
+    setOffersLoading(Boolean(draft.id));
+    if (draft.id) shopAdmin.offers(draft.id).then(items => active && setOffers(items)).catch(e => active && setError(e.message))
+      .finally(() => { if (active) setOffersLoading(false); });
     return () => { active = false; };
   }, [draft.id, revision]);
 
   async function run(operation: () => Promise<string>) {
-    setBusy(true);
-    try {
-      const result = await operation();
-      await refresh();
-      setRevision(n => n + 1);
-      onNotify("ok", result);
-    } catch (e) {
-      onNotify("err", e instanceof Error ? e.message : "Could not update the catalogue.");
-    } finally {
-      setBusy(false);
-    }
+    await gate("catalogue", async () => {
+      try {
+        const result = await operation();
+        await refresh();
+        setRevision(n => n + 1);
+        onNotify("ok", result);
+      } catch (error) {
+        onNotify("err", error instanceof Error ? error.message : "Could not update the catalogue.");
+      }
+    });
   }
 
   return (
     <section className="min-w-0 space-y-4 text-sm text-asrt-muted">
-      <h2 className="font-display text-2xl font-bold uppercase text-white">Pit Shop catalogue</h2>
+      <h2 className="font-display text-2xl font-semibold text-white">Pit Shop catalogue</h2>
       <p>Publish the product and at least one offer from an active retailer to list it. Test entries stay private.</p>
-      {error && <p role="alert" className="text-amber-300">{error}</p>}
-      {owner && <details className="border border-white/15 p-4">
+      {error && <Notice tone="error">{error} <button type="button" className="asrt-link" onClick={() => setRevision(n => n + 1)}>Try again</button></Notice>}
+      {owner && <details className="border border-white/15 p-4 rounded-xl">
         <summary className="cursor-pointer font-semibold text-white">Manage categories</summary>
         <form className="mt-4 space-y-3" key={key || "new"} onSubmit={event => {
           event.preventDefault();
@@ -136,9 +144,10 @@ export function PitShopCatalog({ retailers, owner, refresh, onNotify }: Props) {
             <label>Description<input className={input} name="note" maxLength={240} defaultValue={category?.note} /></label>
           </div>
           <label className="flex items-center gap-2"><input type="checkbox" name="enabled" defaultChecked={category?.is_enabled ?? true} /> Show category and products</label>
-          <button className={button} disabled={busy}>Save category</button>
+          <button className={button} disabled={busy}>{busy ? "Saving…" : "Save category"}</button>
         </form>
       </details>}
+      {loading && <Skeleton label="Loading catalogue" rows={1} />}
       <div className="grid gap-3 sm:grid-cols-2">
         <label>Search name, model or brand
           <input className={input} type="search" maxLength={120} value={query} onChange={e => {
@@ -157,7 +166,7 @@ export function PitShopCatalog({ retailers, owner, refresh, onNotify }: Props) {
         <button type="button" className={button} disabled={!offset} onClick={() => setOffset(offset - 200)}>Previous products</button>
         <button type="button" className={button} disabled={products.length < 200} onClick={() => setOffset(offset + 200)}>More products</button>
       </div>}
-      <form key={draft.id || "new-product"} className="space-y-4 border border-white/15 p-4" onSubmit={event => {
+      <form key={draft.id || "new-product"} className="space-y-4 border border-white/15 p-4 rounded-xl" onSubmit={event => {
         event.preventDefault();
         const form = event.currentTarget;
         const data = new FormData(form);
@@ -222,11 +231,13 @@ export function PitShopCatalog({ retailers, owner, refresh, onNotify }: Props) {
           <ProductHeader product={{ ...draft, category_label: categories.find(c => c.key === draft.category)?.label || draft.category, min_price_inr: null }} />
         </DraftPreview>
         <button className={button} disabled={busy || (!draft.id && !retailers.length)}>
-          {draft.id ? "Save product" : "Save manual listing"}
+          {busy ? "Saving…" : draft.id ? "Save product" : "Save manual listing"}
         </button>
         {!retailers.length && <p>Add a retailer in Pit Shop Retailers first.</p>}
       </form>
-      {offers.map(o => <form key={o.id + revision} className="space-y-3 border border-white/15 p-4" onSubmit={event => {
+      {offersLoading && <Skeleton label="Loading offers" rows={1} />}
+      {draft.id && !offersLoading && !offers.length && !error && <p>No retailer offers for this product.</p>}
+      {offers.map(o => <form key={o.id + revision} className="space-y-3 border border-white/15 p-4 rounded-xl" onSubmit={event => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
         if (data.get("offer_status") === "published" && !window.confirm("Publish this retailer offer?")) return;
@@ -244,7 +255,7 @@ export function PitShopCatalog({ retailers, owner, refresh, onNotify }: Props) {
         <label className="flex items-center gap-2">
           <input type="checkbox" name="verified_now" /> I verified the price and stock now. Switch this offer to manual updates.
         </label>
-        <button className={button} disabled={busy}>Save offer</button>
+        <button className={button} disabled={busy}>{busy ? "Saving…" : "Save offer"}</button>
       </form>)}
     </section>
   );

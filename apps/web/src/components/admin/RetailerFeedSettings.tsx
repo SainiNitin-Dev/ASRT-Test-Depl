@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { FieldError } from "@/components/ui/Feedback";
+import { useActionGate } from "@/lib/use-action-gate";
 import { adminApi, type AdminRetailerItem } from "@/lib/admin-api";
 
 type Feed = NonNullable<AdminRetailerItem["integration"]> & {
@@ -15,13 +17,15 @@ type Props = {
   refresh: () => Promise<void>;
 };
 
-const field = "mt-1 block min-h-11 w-full min-w-0 border border-white/20 bg-black/70 px-3 py-2 text-sm text-white";
+const field = "asrt-input";
 const timestamp = (value?: string | null) => value ? new Date(value).toLocaleString() : "Never";
 
 export function RetailerFeedSettings({ retailer, owner, refresh, onNotify }: Props) {
   const feed = retailer.integration as Feed | null;
   const [auto, setAuto] = useState(Boolean(feed?.auto_refresh));
-  const [busy, setBusy] = useState(false);
+  const { run, isPending } = useActionGate();
+  const busy = isPending("feed");
+  const [mappingError, setMappingError] = useState("");
 
   return (
     <form className="space-y-4 text-sm text-asrt-muted" onSubmit={async (event) => {
@@ -30,35 +34,39 @@ export function RetailerFeedSettings({ retailer, owner, refresh, onNotify }: Pro
       const data = new FormData(form);
       const key = String(data.get("credential") || "").trim();
       const clear = data.has("clear");
-      setBusy(true);
-      try {
-        const mapping = JSON.parse(String(data.get("mapping") || "{}"));
-        if (!mapping || typeof mapping !== "object" || Array.isArray(mapping)
-            || Object.values(mapping).some(value => typeof value !== "string")) {
-          throw new Error("Field mapping must be a JSON object with text values.");
-        }
-        if (clear && key) throw new Error("Either replace the credential or clear it.");
-        const result = await adminApi.upsertIntegration(retailer.id, {
-          adapter_type: data.get("adapter"),
-          affiliate_url_template: String(data.get("affiliate") || "").trim(),
-          affiliate_params: feed?.affiliate_params ?? {},
-          api_credentials: key ? { [String(data.get("credential_type"))]: key } : undefined,
-          clear_credentials: clear,
-          feed_url: String(data.get("url") || "").trim(),
-          sync_interval_minutes: Number(data.get("interval")),
-          auto_refresh: auto,
-          is_enabled: true,
-          field_mapping: mapping,
-        });
-        (form.elements.namedItem("credential") as HTMLInputElement).value = "";
-        (form.elements.namedItem("clear") as HTMLInputElement).checked = false;
-        await refresh();
-        onNotify("ok", `Saved ${result.name}. ${auto ? "Refresh is due on the next worker cycle." : "Automatic refresh is off."}`);
-      } catch (e) {
-        onNotify("err", e instanceof Error ? e.message : "Could not save this feed.");
-      } finally {
-        setBusy(false);
+      setMappingError("");
+      let mapping: unknown;
+      try { mapping = JSON.parse(String(data.get("mapping") || "{}")); }
+      catch { setMappingError("Enter valid JSON for the field mapping."); return; }
+      if (!mapping || typeof mapping !== "object" || Array.isArray(mapping)
+          || Object.values(mapping).some(value => typeof value !== "string")) {
+        setMappingError("Field mapping must be a JSON object with text values.");
+        return;
       }
+      if (clear && !key && !window.confirm("Clear the saved credential for " + retailer.name + "?")) return;
+      await run("feed", async () => {
+        try {
+          if (clear && key) throw new Error("Either replace the credential or clear it.");
+          const result = await adminApi.upsertIntegration(retailer.id, {
+            adapter_type: data.get("adapter"),
+            affiliate_url_template: String(data.get("affiliate") || "").trim(),
+            affiliate_params: feed?.affiliate_params ?? {},
+            api_credentials: key ? { [String(data.get("credential_type"))]: key } : undefined,
+            clear_credentials: clear,
+            feed_url: String(data.get("url") || "").trim(),
+            sync_interval_minutes: Number(data.get("interval")),
+            auto_refresh: auto,
+            is_enabled: true,
+            field_mapping: mapping,
+          });
+          (form.elements.namedItem("credential") as HTMLInputElement).value = "";
+          (form.elements.namedItem("clear") as HTMLInputElement).checked = false;
+          await refresh();
+          onNotify("ok", `Saved ${result.name}. ${auto ? "Refresh is due on the next worker cycle." : "Automatic refresh is off."}`);
+        } catch (e) {
+          onNotify("err", e instanceof Error ? e.message : "Could not save this feed.");
+        }
+      });
     }}>
       <div className="border-l-2 border-asrt-gold px-3">
         <strong className="text-white">{retailer.name} · {feed?.last_sync_status || "No imports yet"}</strong>
@@ -98,7 +106,10 @@ export function RetailerFeedSettings({ retailer, owner, refresh, onNotify }: Pro
           </label>
         </div>
         <label className="block">Field mapping in JSON
-          <input className={field} name="mapping" defaultValue={JSON.stringify(feed?.field_mapping || {})} />
+          <input className={field} name="mapping" defaultValue={JSON.stringify(feed?.field_mapping || {})}
+            aria-invalid={Boolean(mappingError)} aria-describedby={mappingError ? "retailer-mapping-error" : undefined}
+            onChange={() => setMappingError("")} />
+          <FieldError id="retailer-mapping-error">{mappingError}</FieldError>
         </label>
         <label className="flex items-center gap-2">
           <input name="clear" type="checkbox" disabled={!feed?.has_credentials} /> Clear stored credential
@@ -107,7 +118,7 @@ export function RetailerFeedSettings({ retailer, owner, refresh, onNotify }: Pro
           <input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} /> Enable automatic refresh for this authorised feed
         </label>
         <p className="text-xs leading-relaxed">Use a complete product feed up to 500 KB and 1,000 items. The worker updates existing offers and saves new products as drafts. Failed refreshes and missing rows hide the affected prices until verified again. Paused retailers are skipped.</p>
-        <button className="min-h-11 border border-white/20 px-4 py-2 font-mono text-xs uppercase text-white hover:border-asrt-gold">
+        <button className="asrt-button asrt-button--secondary min-h-11">
           {busy ? "Saving…" : "Save feed settings"}
         </button>
       </fieldset>}

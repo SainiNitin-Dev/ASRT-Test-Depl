@@ -141,11 +141,11 @@ export function OwnerAdminClient() {
   const [loginErrors, setLoginErrors] = useState<{ email?: string; password?: string }>({});
   const { run, isPending } = useActionGate();
   const loginBusy = isPending("login");
-  const [dataStatus, setDataStatus] = useState<{ tab: AdminTab; error: string } | null>(null);
-  const loadRequest = useRef(0);
+  const [dataStatus, setDataStatus] = useState<Partial<Record<AdminTab, { error: string }>>>({});
+  const loadRequests = useRef<Partial<Record<AdminTab, number>>>({});
   const needsData = tab && ["overview", "drivers", "moderation", "retailers", "matching", "analytics"].includes(tab);
-  const waitingForTab = needsData && dataStatus?.tab !== tab;
-  const dataError = needsData && dataStatus?.tab === tab && dataStatus.error;
+  const waitingForTab = needsData && !dataStatus[tab];
+  const dataError = needsData && dataStatus[tab]?.error;
 
   // Data slices
   const [auditLogs, setAuditLogs] = useState<
@@ -218,7 +218,8 @@ export function OwnerAdminClient() {
 
   const loadAllAdminData = useCallback(async () => {
     if (!tab) return;
-    const request = ++loadRequest.current;
+    const request = (loadRequests.current[tab] ?? 0) + 1;
+    loadRequests.current[tab] = request;
     try {
       const requests: Promise<unknown>[] = [];
       if (tab === "overview") {
@@ -248,10 +249,11 @@ export function OwnerAdminClient() {
           adminApi.listCommissionReports().then(setCommissionReports));
       }
       await Promise.all(requests);
-      if (loadRequest.current === request) setDataStatus({ tab, error: "" });
+      if (loadRequests.current[tab] === request) setDataStatus(previous => ({ ...previous, [tab]: { error: "" } }));
     } catch (err) {
-      if (loadRequest.current === request) {
-        setDataStatus({ tab, error: err instanceof Error ? err.message : "Failed to load admin data." });
+      if (loadRequests.current[tab] === request) {
+        const error = err instanceof Error ? err.message : "Failed to load admin data.";
+        setDataStatus(previous => ({ ...previous, [tab]: { error } }));
       }
     }
   }, [staleOnly, adminUser, tab]);
@@ -332,6 +334,13 @@ export function OwnerAdminClient() {
       } catch (err) {
         notify("err", err instanceof Error ? err.message : "Could not sign out. Try again.");
       }
+    });
+  }
+
+  function workspaceAction(action: () => Promise<void>) {
+    return run("workspace-action", async () => {
+      try { await action(); }
+      catch (error) { notify("err", error instanceof Error ? error.message : "Studio action failed. Try again."); }
     });
   }
 
@@ -471,6 +480,7 @@ export function OwnerAdminClient() {
                 onClick={() => void run("refresh", loadAllAdminData)}>{isPending("refresh") ? "Retrying…" : "Try again"}</button>}>
               {dataError}
             </StatePanel>}
+            {isPending("workspace-action") && <Notice className="mb-4">Updating workspace…</Notice>}
             {!waitingForTab && !dataError && <>
           {owner && tab === "members" && <Members onNotify={notify} />}
           {owner && tab === "notifications" && <NotificationCenter />}
@@ -480,11 +490,11 @@ export function OwnerAdminClient() {
               <Operations />
               {/* Critical Platform Controls: Global ASRT.co PIT SHOP Visibility & Official Discord Invite URL */}
               <div className="grid gap-4 lg:grid-cols-2">
-                <div className="border border-white/15 bg-black/45 p-5">
+                <div className="border border-white/15 bg-asrt-bg p-5 rounded-xl">
                   <div className="flex items-center justify-between gap-3">
                     <div>
                       <PitShopBrandMark size="nav" />
-                      <p className="mt-2 font-mono text-[10px] uppercase tracking-wider text-asrt-muted">
+                      <p className="mt-2 text-xs text-asrt-muted">
                         Global Public Visibility (Separate From Individual Product Publish Status)
                       </p>
                     </div>
@@ -506,27 +516,30 @@ export function OwnerAdminClient() {
                   <div className="mt-4 flex flex-wrap items-center gap-2.5">
                     <button
                       type="button"
-                      onClick={async () => {
-                        try {
-                          const next = !pitShopPublicEnabled;
-                          await adminApi.updateBrandSettings({ pit_shop_public_enabled: next });
-                          setPitShopPublicEnabled(next);
-                          await loadAllAdminData();
-                          router.refresh();
-                          notify(
-                            "ok",
-                            next
-                              ? "ASRT.co PIT SHOP is now PUBLISHED to public visitors."
-                              : "ASRT.co PIT SHOP is now HIDDEN from public visitors (Owner preview remains active)."
-                          );
-                        } catch (err) {
-                          notify(
-                            "err",
-                            err instanceof Error
-                              ? err.message
-                              : "Unable to update Pit Shop visibility."
-                          );
-                        }
+                      disabled={isPending("workspace-action")}
+                      onClick={() => {
+                        void workspaceAction(async () => {
+                          try {
+                            const next = !pitShopPublicEnabled;
+                            await adminApi.updateBrandSettings({ pit_shop_public_enabled: next });
+                            setPitShopPublicEnabled(next);
+                            await loadAllAdminData();
+                            router.refresh();
+                            notify(
+                              "ok",
+                              next
+                                ? "ASRT.co PIT SHOP is now PUBLISHED to public visitors."
+                                : "ASRT.co PIT SHOP is now HIDDEN from public visitors (Owner preview remains active)."
+                            );
+                          } catch (err) {
+                            notify(
+                              "err",
+                              err instanceof Error
+                                ? err.message
+                                : "Unable to update Pit Shop visibility."
+                            );
+                          }
+                        });
                       }}
                       className={`px-4 py-2 font-mono text-xs font-semibold uppercase ${
                         pitShopPublicEnabled
@@ -539,16 +552,16 @@ export function OwnerAdminClient() {
                     <Link
                       href="/pit-shop"
                       target="_blank"
-                      className="border border-white/15 px-3 py-2 font-mono text-[11px] uppercase text-white hover:border-asrt-accent"
+                      className="asrt-button asrt-button--secondary"
                     >
                       Preview /pit-shop →
                     </Link>
                   </div>
                 </div>
 
-                <div className="border border-white/15 bg-black/45 p-5">
+                <div className="border border-white/15 bg-asrt-bg p-5 rounded-xl">
                   <div className="flex items-center justify-between gap-3">
-                    <p className="font-display text-xl font-bold uppercase text-white">
+                    <p className="font-display text-xl font-semibold text-white">
                       Official ASRT Discord Invite URL
                     </p>
                     <span
@@ -570,43 +583,50 @@ export function OwnerAdminClient() {
                       type="url"
                       value={discordInviteInput}
                       onChange={(e) => setDiscordInviteInput(e.target.value)}
+                      aria-label="Official Discord invite URL"
                       placeholder="https://discord.gg/your-asrt-invite"
-                      className="flex-1 min-w-[200px] border border-white/15 bg-black/60 px-3 py-2 text-xs text-white"
+                      className="asrt-input flex-1 min-w-[200px]"
                     />
                     <button
                       type="button"
-                      onClick={async () => {
-                        try {
-                          await adminApi.updateBrandSettings({
-                            discord_invite_url: discordInviteInput.trim(),
-                          });
-                          await loadAllAdminData();
-                          notify("ok", "Official ASRT Discord invite URL validated and saved.");
-                        } catch (err) {
-                          notify(
-                            "err",
-                            err instanceof Error ? err.message : "Invalid Discord invite URL."
-                          );
-                        }
+                      disabled={isPending("workspace-action")}
+                      onClick={() => {
+                        void workspaceAction(async () => {
+                          try {
+                            await adminApi.updateBrandSettings({
+                              discord_invite_url: discordInviteInput.trim(),
+                            });
+                            await loadAllAdminData();
+                            notify("ok", "Official ASRT Discord invite URL validated and saved.");
+                          } catch (err) {
+                            notify(
+                              "err",
+                              err instanceof Error ? err.message : "Invalid Discord invite URL."
+                            );
+                          }
+                        });
                       }}
-                      className="bg-asrt-accent px-4 py-2 font-mono text-xs font-semibold uppercase text-white"
+                      className="asrt-button asrt-button--primary"
                     >
                       Save Invite
                     </button>
                     <button
                       type="button"
-                      onClick={async () => {
-                        try {
-                          const r = await adminApi.checkDiscordInvite(discordInviteInput.trim());
-                          notify(r.valid ? "ok" : "err", r.message);
-                        } catch (err) {
-                          notify(
-                            "err",
-                            err instanceof Error ? err.message : "Could not check Discord invite."
-                          );
-                        }
+                      disabled={isPending("workspace-action")}
+                      onClick={() => {
+                        void workspaceAction(async () => {
+                          try {
+                            const r = await adminApi.checkDiscordInvite(discordInviteInput.trim());
+                            notify(r.valid ? "ok" : "err", r.message);
+                          } catch (err) {
+                            notify(
+                              "err",
+                              err instanceof Error ? err.message : "Could not check Discord invite."
+                            );
+                          }
+                        });
                       }}
-                      className="border border-white/20 px-3 py-2 font-mono text-[11px] uppercase text-white hover:border-asrt-accent"
+                      className="asrt-button asrt-button--secondary"
                     >
                       Check Invite
                     </button>
@@ -615,7 +635,7 @@ export function OwnerAdminClient() {
                         href={discordInviteInput.trim()}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="border border-indigo-400/40 px-3 py-2 font-mono text-[11px] uppercase text-indigo-200 hover:border-indigo-300"
+                        className="asrt-button asrt-button--secondary"
                       >
                         Test Invite →
                       </a>
@@ -625,25 +645,25 @@ export function OwnerAdminClient() {
               </div>
 
               <div>
-                <h2 className="font-display text-2xl font-bold uppercase text-white">
+                <h2 className="font-display text-2xl font-semibold text-white">
                   Immutable Admin Audit Log
                 </h2>
-                <div className="mt-3 max-h-[380px] overflow-y-auto border border-white/10 bg-black/40">
-                  <table className="w-full text-left text-xs">
-                    <thead className="border-b border-white/10 font-mono text-[10px] uppercase text-asrt-muted">
+                <div className="asrt-table-scroll mt-3 max-h-[380px] overflow-y-auto rounded-xl border border-white/10 bg-asrt-bg" tabIndex={0} role="region" aria-label="Admin audit log table">
+                  <table className="asrt-table min-w-[28rem] text-sm">
+                    <thead className="border-b border-white/10 text-xs text-asrt-muted">
                       <tr>
-                        <th className="px-4 py-2.5">Timestamp</th>
-                        <th className="px-4 py-2.5">Action</th>
-                        <th className="px-4 py-2.5">Resource</th>
+                        <th scope="col">Timestamp</th>
+                        <th scope="col">Action</th>
+                        <th scope="col">Resource</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/[0.06]">
                       {auditLogs.map((log) => (
                         <tr key={log.id}>
-                          <td className="px-4 py-2 font-mono text-asrt-muted">
+                          <td className="px-4 py-2 text-asrt-muted">
                             {formatUtcTimestamp(log.created_at)}
                           </td>
-                          <td className="px-4 py-2 font-mono text-white">{log.action}</td>
+                          <td className="px-4 py-2 text-white">{log.action}</td>
                           <td className="px-4 py-2 text-asrt-muted">
                             {log.resource_type} {log.resource_id ? `(${log.resource_id.slice(0, 8)})` : ""}
                           </td>
@@ -667,7 +687,7 @@ export function OwnerAdminClient() {
           {tab === "drivers" && (
             <div className="space-y-8">
               <div>
-                <h2 className="font-display text-2xl font-bold uppercase text-white">
+                <h2 className="font-display text-2xl font-semibold text-white">
                   Driver Approvals &amp; Manual Simulator Verification
                 </h2>
                 <p className="mt-1 text-xs text-asrt-muted">
@@ -682,13 +702,13 @@ export function OwnerAdminClient() {
                     return (
                       <div
                         key={id}
-                        className="flex flex-wrap items-center justify-between gap-3 border border-white/10 bg-black/40 p-4"
+                        className="flex flex-wrap items-center justify-between gap-3 border border-white/10 bg-asrt-bg p-4 rounded-xl"
                       >
                         <div>
-                          <p className="font-display text-xl font-bold uppercase text-white">
+                          <p className="font-display text-xl font-semibold text-white">
                             {racingName}
                           </p>
-                          <p className="font-mono text-[11px] text-asrt-muted">
+                          <p className="text-xs text-asrt-muted">
                             Status: {approvalStatus} · Public: {d.is_public ? "Yes" : "No"} ·
                             Sim Shepherds: {d.is_sim_shepherd ? "Yes" : "No"}
                           </p>
@@ -696,23 +716,29 @@ export function OwnerAdminClient() {
                         <div className="flex flex-wrap gap-2">
                           <button
                             type="button"
-                            onClick={async () => {
-                              await adminApi.reviewDriver(id, { approval_status: "approved" });
-                              await loadAllAdminData();
-                              notify("ok", `Approved ${racingName}.`);
+                            disabled={isPending("workspace-action")}
+                            onClick={() => {
+                              void workspaceAction(async () => {
+                                await adminApi.reviewDriver(id, { approval_status: "approved" });
+                                await loadAllAdminData();
+                                notify("ok", `Approved ${racingName}.`);
+                              });
                             }}
-                            className="bg-emerald-600 px-3 py-1.5 font-mono text-[11px] uppercase text-white"
+                            className="asrt-button asrt-button--primary"
                           >
                             Approve Driver
                           </button>
                           <button
                             type="button"
-                            onClick={async () => {
-                              await adminApi.reviewDriver(id, { approval_status: "rejected" });
-                              await loadAllAdminData();
-                              notify("ok", `Rejected ${racingName}.`);
+                            disabled={isPending("workspace-action")}
+                            onClick={() => {
+                              void workspaceAction(async () => {
+                                await adminApi.reviewDriver(id, { approval_status: "rejected" });
+                                await loadAllAdminData();
+                                notify("ok", `Rejected ${racingName}.`);
+                              });
                             }}
-                            className="border border-red-500/40 px-3 py-1.5 font-mono text-[11px] uppercase text-red-300"
+                            className="asrt-button asrt-button--danger"
                           >
                             Reject
                           </button>
@@ -727,7 +753,7 @@ export function OwnerAdminClient() {
               </div>
 
               <div>
-                <h3 className="font-display text-xl font-bold uppercase text-white">
+                <h3 className="font-display text-xl font-semibold text-white">
                   Sim Shepherds Team Requests ({teamRequests.length})
                 </h3>
                 <div className="mt-3 space-y-2">
@@ -737,7 +763,7 @@ export function OwnerAdminClient() {
                     return (
                       <div
                         key={id}
-                        className="flex flex-wrap items-center justify-between gap-3 border border-white/10 bg-black/40 p-3 text-xs"
+                        className="flex flex-wrap items-center justify-between gap-3 border border-white/10 bg-asrt-bg p-3 text-xs rounded-xl"
                       >
                         <div>
                           <p className="font-semibold text-white">
@@ -749,23 +775,29 @@ export function OwnerAdminClient() {
                           <div className="flex gap-2">
                             <button
                               type="button"
-                              onClick={async () => {
-                                await adminApi.decideTeamRequest(id, "approved");
-                                await loadAllAdminData();
-                                notify("ok", "Team membership request approved.");
+                              disabled={isPending("workspace-action")}
+                              onClick={() => {
+                                void workspaceAction(async () => {
+                                  await adminApi.decideTeamRequest(id, "approved");
+                                  await loadAllAdminData();
+                                  notify("ok", "Team membership request approved.");
+                                });
                               }}
-                              className="bg-emerald-600 px-2.5 py-1 font-mono text-[10px] uppercase text-white"
+                              className="asrt-button asrt-button--primary"
                             >
                               Approve
                             </button>
                             <button
                               type="button"
-                              onClick={async () => {
-                                await adminApi.decideTeamRequest(id, "rejected");
-                                await loadAllAdminData();
-                                notify("ok", "Team membership request rejected.");
+                              disabled={isPending("workspace-action")}
+                              onClick={() => {
+                                void workspaceAction(async () => {
+                                  await adminApi.decideTeamRequest(id, "rejected");
+                                  await loadAllAdminData();
+                                  notify("ok", "Team membership request rejected.");
+                                });
                               }}
-                              className="border border-white/15 px-2.5 py-1 font-mono text-[10px] uppercase text-asrt-muted"
+                              className="asrt-button asrt-button--secondary"
                             >
                               Reject
                             </button>
@@ -781,14 +813,14 @@ export function OwnerAdminClient() {
               </div>
 
               <div>
-                <h3 className="font-display text-xl font-bold uppercase text-white">
+                <h3 className="font-display text-xl font-semibold text-white">
                   Recent Steam Simulator Sync Jobs ({syncJobs.length})
                 </h3>
                 <div className="mt-3 space-y-1.5 text-xs">
                   {syncJobs.slice(0, 10).map((j) => (
                     <div
                       key={j.id}
-                      className="flex flex-wrap items-center justify-between border border-white/10 bg-black/40 px-3 py-2"
+                      className="flex flex-wrap items-center justify-between border border-white/10 bg-asrt-bg px-3 py-2 rounded-xl"
                     >
                       <span className="font-semibold text-white">
                         {j.driver_racing_name} — {j.status.toUpperCase()} ({j.games_detected} sims)
@@ -809,7 +841,7 @@ export function OwnerAdminClient() {
           {/* 3. AUDITED SOCIAL MODERATION */}
           {tab === "moderation" && (
             <div className="space-y-5">
-              <div className="flex items-start gap-3 border border-white/10 bg-black/40 p-4 text-xs text-asrt-muted">
+              <div className="flex items-start gap-3 border border-white/10 bg-asrt-bg p-4 text-xs text-asrt-muted rounded-xl">
                 <Shield className="mt-0.5 h-4 w-4 shrink-0 text-asrt-accent" />
                 <p>
                   <strong>Privacy Protection Enforced:</strong> Admins cannot browse arbitrary
@@ -822,10 +854,10 @@ export function OwnerAdminClient() {
               {reports.length > 0 ? (
                 <div className="space-y-3">
                   {reports.map((rep) => (
-                    <div key={rep.id} className="border border-white/10 bg-black/40 p-4 space-y-3">
+                    <div key={rep.id} className="border border-white/10 bg-asrt-bg p-4 space-y-3 rounded-xl">
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div>
-                          <span className="border border-amber-400/40 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] uppercase text-amber-300">
+                          <span className="border border-amber-400/40 bg-amber-500/10 px-2 py-0.5 text-xs text-amber-300">
                             {rep.category} · {rep.status}
                           </span>
                           <p className="mt-2 text-sm text-white">
@@ -839,13 +871,16 @@ export function OwnerAdminClient() {
                           {rep.has_reported_message && (
                             <button
                               type="button"
-                              onClick={async () => {
-                                const msg = await adminApi.inspectReportedMessage(rep.id);
-                                setInspectedMsg((prev) => ({ ...prev, [rep.id]: msg }));
-                                await loadAllAdminData();
-                                notify("ok", msg.audit_notice);
+                              disabled={isPending("workspace-action")}
+                              onClick={() => {
+                                void workspaceAction(async () => {
+                                  const msg = await adminApi.inspectReportedMessage(rep.id);
+                                  setInspectedMsg((prev) => ({ ...prev, [rep.id]: msg }));
+                                  await loadAllAdminData();
+                                  notify("ok", msg.audit_notice);
+                                });
                               }}
-                              className="inline-flex items-center gap-1 border border-amber-400/40 px-3 py-1.5 font-mono text-[11px] uppercase text-amber-200"
+                              className="asrt-button asrt-button--secondary"
                             >
                               <Eye className="h-3.5 w-3.5" />
                               <span>Inspect Reported Message (Audited)</span>
@@ -853,46 +888,55 @@ export function OwnerAdminClient() {
                           )}
                           <button
                             type="button"
-                            onClick={async () => {
-                              await adminApi.decideSocialReport(
-                                rep.id,
-                                "resolved",
-                                "Resolved by owner."
-                              );
-                              await loadAllAdminData();
-                              notify("ok", "Report marked resolved.");
+                            disabled={isPending("workspace-action")}
+                            onClick={() => {
+                              void workspaceAction(async () => {
+                                await adminApi.decideSocialReport(
+                                  rep.id,
+                                  "resolved",
+                                  "Resolved by owner."
+                                );
+                                await loadAllAdminData();
+                                notify("ok", "Report marked resolved.");
+                              });
                             }}
-                            className="bg-emerald-600 px-3 py-1.5 font-mono text-[11px] uppercase text-white"
+                            className="asrt-button asrt-button--primary"
                           >
                             Resolve
                           </button>
                           <button
                             type="button"
-                            onClick={async () => {
-                              await adminApi.decideSocialReport(
-                                rep.id,
-                                "dismissed",
-                                "Dismissed after review."
-                              );
-                              await loadAllAdminData();
-                              notify("ok", "Report dismissed.");
+                            disabled={isPending("workspace-action")}
+                            onClick={() => {
+                              void workspaceAction(async () => {
+                                await adminApi.decideSocialReport(
+                                  rep.id,
+                                  "dismissed",
+                                  "Dismissed after review."
+                                );
+                                await loadAllAdminData();
+                                notify("ok", "Report dismissed.");
+                              });
                             }}
-                            className="border border-white/15 px-3 py-1.5 font-mono text-[11px] uppercase text-asrt-muted"
+                            className="asrt-button asrt-button--secondary"
                           >
                             Dismiss
                           </button>
                           {rep.reported.user_id && (
                             <button
                               type="button"
-                              onClick={async () => {
-                                await adminApi.suspendUser(
-                                  rep.reported.user_id!,
-                                  `Suspended following abuse report ${rep.id}`
-                                );
-                                await loadAllAdminData();
-                                notify("ok", `Suspended ${rep.reported.racing_name}.`);
+                              disabled={isPending("workspace-action")}
+                              onClick={() => {
+                                void workspaceAction(async () => {
+                                  await adminApi.suspendUser(
+                                    rep.reported.user_id!,
+                                    `Suspended following abuse report ${rep.id}`
+                                  );
+                                  await loadAllAdminData();
+                                  notify("ok", `Suspended ${rep.reported.racing_name}.`);
+                                });
                               }}
-                              className="border border-red-500/40 bg-red-500/10 px-3 py-1.5 font-mono text-[11px] uppercase text-red-300"
+                              className="asrt-button asrt-button--danger"
                             >
                               Suspend User
                             </button>
@@ -901,8 +945,8 @@ export function OwnerAdminClient() {
                       </div>
 
                       {inspectedMsg[rep.id] && (
-                        <div className="border border-amber-500/30 bg-amber-500/5 p-3 text-xs">
-                          <p className="font-mono text-[10px] uppercase text-amber-300">
+                        <div className="border border-amber-500/30 bg-amber-500/5 p-3 text-xs rounded-xl">
+                          <p className="text-xs text-amber-300">
                             Reported Message Snippet (Audit Logged)
                           </p>
                           <p className="mt-1 text-white">&ldquo;{inspectedMsg[rep.id].body}&rdquo;</p>
@@ -922,13 +966,13 @@ export function OwnerAdminClient() {
             <div className="space-y-8">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
                 <PitShopBrandMark size="nav" />
-                <span className="font-mono text-[10px] uppercase tracking-wider text-asrt-muted">
+                <span className="text-xs text-asrt-muted">
                   India Marketplace Administration
                 </span>
               </div>
               {/* Indian Prospect Quick-Add Bar */}
-              <div className="border border-white/10 bg-black/40 p-5">
-                <p className="font-mono text-xs uppercase tracking-wider text-amber-300">
+              <div className="border border-white/10 bg-asrt-bg p-5 rounded-xl">
+                <p className="text-xs text-amber-300">
                   Indian Sim-Racing Retailer Prospects (Strictly Prospects — Not Live Partners)
                 </p>
                 <p className="mt-1 text-xs text-asrt-muted">
@@ -942,19 +986,21 @@ export function OwnerAdminClient() {
                       <button
                         key={p.slug}
                         type="button"
-                        disabled={alreadyAdded}
-                        onClick={async () => {
-                          await adminApi.createRetailer({
-                            name: p.name,
-                            slug: p.slug,
-                            country_code: "IN",
-                            affiliate_status: "prospect",
-                            is_active: true,
+                        disabled={alreadyAdded || isPending("workspace-action")}
+                        onClick={() => {
+                          void workspaceAction(async () => {
+                            await adminApi.createRetailer({
+                              name: p.name,
+                              slug: p.slug,
+                              country_code: "IN",
+                              affiliate_status: "prospect",
+                              is_active: true,
+                            });
+                            await loadAllAdminData();
+                            notify("ok", `Added ${p.name} as prospect.`);
                           });
-                          await loadAllAdminData();
-                          notify("ok", `Added ${p.name} as prospect.`);
                         }}
-                        className="border border-white/15 bg-asrt-surface px-3 py-1.5 font-mono text-[11px] uppercase text-white hover:border-asrt-accent disabled:opacity-40"
+                        className="asrt-button asrt-button--secondary"
                       >
                         {alreadyAdded ? `✓ ${p.name}` : `+ ${p.name} (Prospect)`}
                       </button>
@@ -965,29 +1011,31 @@ export function OwnerAdminClient() {
 
               {/* Add Custom Retailer Form */}
               <form
-                onSubmit={async (e) => {
+                onSubmit={(e) => {
                   e.preventDefault();
-                  try {
-                    const created = await adminApi.createRetailer({
-                      name: newRetName.trim(),
-                      website_url: newRetUrl.trim(),
-                      country_code: "IN",
-                      affiliate_status: newRetStatus,
-                      is_active: true,
-                      is_test_data: newRetTestData,
-                    });
-                    setNewRetName("");
-                    setNewRetUrl("");
-                    setSelectedRetailerId(created.id);
-                    await loadAllAdminData();
-                    notify("ok", `Created retailer '${created.name}'.`);
-                  } catch (err) {
-                    notify("err", err instanceof Error ? err.message : "Failed to create retailer.");
-                  }
+                  void workspaceAction(async () => {
+                    try {
+                      const created = await adminApi.createRetailer({
+                        name: newRetName.trim(),
+                        website_url: newRetUrl.trim(),
+                        country_code: "IN",
+                        affiliate_status: newRetStatus,
+                        is_active: true,
+                        is_test_data: newRetTestData,
+                      });
+                      setNewRetName("");
+                      setNewRetUrl("");
+                      setSelectedRetailerId(created.id);
+                      await loadAllAdminData();
+                      notify("ok", `Created retailer '${created.name}'.`);
+                    } catch (err) {
+                      notify("err", err instanceof Error ? err.message : "Failed to create retailer.");
+                    }
+                  });
                 }}
-                className="grid gap-3 border border-white/10 bg-black/40 p-5 sm:grid-cols-12"
+                className="grid gap-3 border border-white/10 bg-asrt-bg p-5 sm:grid-cols-12 rounded-xl"
               >
-                <p className="font-display text-xl font-bold uppercase text-white sm:col-span-12">
+                <p className="font-display text-xl font-semibold text-white sm:col-span-12">
                   Add New Retailer (Zero-Code)
                 </p>
                 <input
@@ -995,31 +1043,34 @@ export function OwnerAdminClient() {
                   required
                   value={newRetName}
                   onChange={(e) => setNewRetName(e.target.value)}
+                  aria-label="Retailer name"
                   placeholder="Retailer Name (e.g., SimGear India)"
-                  className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white sm:col-span-4"
+                  className="asrt-input sm:col-span-4"
                 />
                 <input
                   type="url"
                   value={newRetUrl}
                   onChange={(e) => setNewRetUrl(e.target.value)}
+                  aria-label="Retailer website"
                   placeholder="https://retailer-website.in"
-                  className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white sm:col-span-3"
+                  className="asrt-input sm:col-span-3"
                 />
                 <select
                   value={newRetStatus}
+                  aria-label="Retailer status"
                   onChange={(e) =>
                     setNewRetStatus(
                       e.target.value as "prospect" | "pending" | "approved" | "paused"
                     )
                   }
-                  className="border border-white/15 bg-black/70 px-3 py-2 text-xs text-white sm:col-span-2"
+                  className="asrt-input sm:col-span-2"
                 >
                   <option value="prospect">Prospect</option>
                   <option value="pending">Pending</option>
                   <option value="approved">Approved Affiliate</option>
                   <option value="paused">Paused</option>
                 </select>
-                <label className="flex items-center gap-1.5 font-mono text-[10px] uppercase text-asrt-muted sm:col-span-1">
+                <label className="flex items-center gap-1.5 text-xs text-asrt-muted sm:col-span-1">
                   <input
                     type="checkbox"
                     checked={newRetTestData}
@@ -1030,7 +1081,8 @@ export function OwnerAdminClient() {
                 </label>
                 <button
                   type="submit"
-                  className="inline-flex items-center justify-center gap-1 bg-asrt-accent px-3 py-2 font-mono text-xs font-semibold uppercase text-white sm:col-span-2"
+                  disabled={isPending("workspace-action")}
+                  className="asrt-button asrt-button--primary sm:col-span-2"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>Add Retailer</span>
@@ -1039,24 +1091,24 @@ export function OwnerAdminClient() {
 
               {/* Retailer List with Pause / Resume / Status */}
               <div className="space-y-2.5">
-                <h3 className="font-display text-2xl font-bold uppercase text-white">
+                <h3 className="font-display text-2xl font-semibold text-white">
                   Onboarded Retailers ({retailers.length})
                 </h3>
                 {retailers.map((r) => (
                   <div
                     key={r.id}
-                    className="flex flex-wrap items-center justify-between gap-3 border border-white/10 bg-black/40 p-4 text-xs"
+                    className="flex flex-wrap items-center justify-between gap-3 border border-white/10 bg-asrt-bg p-4 text-xs rounded-xl"
                   >
                     <div>
-                      <p className="font-display text-xl font-bold uppercase text-white">
+                      <p className="font-display text-xl font-semibold text-white">
                         {r.name}{" "}
                         {r.is_test_data && (
-                          <span className="ml-1 border border-amber-400/40 px-1.5 py-0.5 font-mono text-[9px] text-amber-300">
+                          <span className="ml-1 border border-amber-400/40 px-1.5 py-0.5 text-xs text-amber-300">
                             TEST DATA
                           </span>
                         )}
                       </p>
-                      <p className="font-mono text-[10px] uppercase text-asrt-muted">
+                      <p className="text-xs text-asrt-muted">
                         Status: {r.affiliate_status} · Active: {r.is_active ? "Yes" : "Paused"} ·
                         Offers: {r.offer_count} · Encrypted Key:{" "}
                         {r.integration?.has_credentials ? "Stored (Hidden)" : "None"}
@@ -1077,24 +1129,30 @@ export function OwnerAdminClient() {
                       {r.affiliate_status !== "approved" && (
                         <button
                           type="button"
-                          onClick={async () => {
-                            await adminApi.updateRetailer(r.id, { affiliate_status: "approved" });
-                            await loadAllAdminData();
-                            notify("ok", `Marked ${r.name} as Approved Affiliate.`);
+                          disabled={isPending("workspace-action")}
+                          onClick={() => {
+                            void workspaceAction(async () => {
+                              await adminApi.updateRetailer(r.id, { affiliate_status: "approved" });
+                              await loadAllAdminData();
+                              notify("ok", `Marked ${r.name} as Approved Affiliate.`);
+                            });
                           }}
-                          className="border border-emerald-500/40 px-2.5 py-1.5 font-mono text-[10px] uppercase text-emerald-300"
+                          className="asrt-button asrt-button--secondary"
                         >
                           Approve Affiliate
                         </button>
                       )}
                       <button
                         type="button"
-                        onClick={async () => {
-                          await adminApi.updateRetailer(r.id, { is_active: !r.is_active });
-                          await loadAllAdminData();
-                          notify("ok", `${r.is_active ? "Paused" : "Resumed"} ${r.name}.`);
+                        disabled={isPending("workspace-action")}
+                        onClick={() => {
+                          void workspaceAction(async () => {
+                            await adminApi.updateRetailer(r.id, { is_active: !r.is_active });
+                            await loadAllAdminData();
+                            notify("ok", `${r.is_active ? "Paused" : "Resumed"} ${r.name}.`);
+                          });
                         }}
-                        className="inline-flex items-center gap-1 border border-white/15 px-2.5 py-1.5 font-mono text-[10px] uppercase text-white"
+                        className="asrt-button asrt-button--secondary"
                       >
                         {r.is_active ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
                         <span>{r.is_active ? "Pause" : "Resume"}</span>
@@ -1106,15 +1164,15 @@ export function OwnerAdminClient() {
 
               {/* Feed Adapter, Encrypted Credentials & Import Workbench */}
               {selectedRetailerId && (
-                <div className="space-y-4 border border-asrt-accent/40 bg-black/50 p-5">
+                <div className="space-y-4 border border-asrt-accent/40 bg-asrt-bg p-5 rounded-xl">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="font-display text-2xl font-bold uppercase text-white">
+                    <h3 className="font-display text-2xl font-semibold text-white">
                       Feed Adapter, Encrypted Credentials &amp; Import Preview
                     </h3>
                     <select
                       value={selectedRetailerId}
                       onChange={(e) => setSelectedRetailerId(e.target.value)}
-                      className="border border-white/15 bg-black/70 px-3 py-1.5 text-xs text-white"
+                      className="asrt-input"
                     >
                       {retailers.map((r) => (
                         <option key={r.id} value={r.id}>
@@ -1137,7 +1195,7 @@ export function OwnerAdminClient() {
                           e.target.value as "json_feed" | "csv_feed" | "xml_feed" | "manual"
                         )
                       }
-                      className="border border-white/15 bg-black/70 px-3 py-2 text-xs text-white"
+                      className="asrt-input"
                     >
                       <option value="json_feed">JSON Partner Feed</option>
                       <option value="csv_feed">CSV Product Feed</option>
@@ -1147,7 +1205,7 @@ export function OwnerAdminClient() {
                   </div>
 
                   <div>
-                    <label className="block font-mono text-[10px] uppercase text-asrt-muted">
+                    <label className="block text-xs text-asrt-muted">
                       Paste Partner Feed Payload (JSON / CSV / XML)
                     </label>
                     <textarea
@@ -1155,12 +1213,12 @@ export function OwnerAdminClient() {
                       value={feedRaw}
                       aria-label="Approved retailer feed payload"
                       onChange={(e) => { setFeedRaw(e.target.value); setPreviewResult(null); }}
-                      className="mt-1.5 w-full border border-white/15 bg-black/60 p-3 font-mono text-xs text-white"
+                      className="asrt-input mt-1.5 w-full"
                     />
                   </div>
 
                   <div className="flex flex-wrap items-center gap-3">
-                    <label className="inline-flex items-center gap-2 font-mono text-xs text-asrt-muted">
+                    <label className="inline-flex items-center gap-2 text-xs text-asrt-muted">
                       <input
                         type="checkbox"
                         checked={feedAutoPublish}
@@ -1171,62 +1229,68 @@ export function OwnerAdminClient() {
                     </label>
                     <button
                       type="button"
-                      onClick={async () => {
-                        try {
-                          const res = await adminApi.previewImport(selectedRetailerId, {
-                            adapter_type: feedAdapter,
-                            raw_content: feedRaw,
-                            auto_publish: feedAutoPublish,
-                          });
-                          setPreviewResult(res.items);
-                          notify(
-                            "ok",
-                            `Dry-run preview complete: ${res.item_count} item(s) classified without saving.`
-                          );
-                        } catch (err) {
-                          notify("err", err instanceof Error ? err.message : "Preview failed.");
-                        }
+                      disabled={isPending("workspace-action")}
+                      onClick={() => {
+                        void workspaceAction(async () => {
+                          try {
+                            const res = await adminApi.previewImport(selectedRetailerId, {
+                              adapter_type: feedAdapter,
+                              raw_content: feedRaw,
+                              auto_publish: feedAutoPublish,
+                            });
+                            setPreviewResult(res.items);
+                            notify(
+                              "ok",
+                              `Dry-run preview complete: ${res.item_count} item(s) classified without saving.`
+                            );
+                          } catch (err) {
+                            notify("err", err instanceof Error ? err.message : "Preview failed.");
+                          }
+                        });
                       }}
-                      className="border border-white/20 px-4 py-2 font-mono text-xs uppercase text-white hover:border-asrt-accent"
+                      className="asrt-button asrt-button--secondary"
                     >
                       Dry-Run Match Preview
                     </button>
                     <button
                       type="button"
-                      onClick={async () => {
-                        try {
-                          if (!window.confirm("Import this feed? Existing offers will update immediately.")) return;
-                          const res = await adminApi.executeImport(selectedRetailerId, {
-                            adapter_type: feedAdapter,
-                            raw_content: feedRaw,
-                            auto_publish: feedAutoPublish,
-                          });
-                          setPreviewResult(null);
-                          await loadAllAdminData();
-                          notify(
-                            "ok",
-                            `Import succeeded: ${res.offers_created} created, ${res.offers_updated} updated, ${res.queued_for_review} queued for match review.`
-                          );
-                        } catch (err) {
-                          notify("err", err instanceof Error ? err.message : "Import failed.");
-                        }
+                      disabled={isPending("workspace-action")}
+                      onClick={() => {
+                        void workspaceAction(async () => {
+                          try {
+                            if (!window.confirm("Import this feed? Existing offers will update immediately.")) return;
+                            const res = await adminApi.executeImport(selectedRetailerId, {
+                              adapter_type: feedAdapter,
+                              raw_content: feedRaw,
+                              auto_publish: feedAutoPublish,
+                            });
+                            setPreviewResult(null);
+                            await loadAllAdminData();
+                            notify(
+                              "ok",
+                              `Import succeeded: ${res.offers_created} created, ${res.offers_updated} updated, ${res.queued_for_review} queued for match review.`
+                            );
+                          } catch (err) {
+                            notify("err", err instanceof Error ? err.message : "Import failed.");
+                          }
+                        });
                       }}
-                      className="asrt-panel-chamfer bg-asrt-accent px-5 py-2 font-mono text-xs font-semibold uppercase text-white hover:bg-asrt-accentHover"
+                      className="asrt-button asrt-button--primary"
                     >
                       Execute Feed Import
                     </button>
                   </div>
 
                   {previewResult && (
-                    <div className="border border-white/10 bg-asrt-surface p-4 text-xs">
-                      <p className="font-mono text-[10px] uppercase text-emerald-300">
+                    <div className="border border-white/10 bg-asrt-surface p-4 text-xs rounded-xl">
+                      <p className="text-xs text-emerald-300">
                         Dry-Run Classification Preview
                       </p>
                       <ul className="mt-2 space-y-1.5">
                         {previewResult.map((p) => (
                           <li key={p.external_product_id} className="text-white">
                             <strong>{p.retailer_title}</strong> ({formatInr(p.price_inr)}) →{" "}
-                            <span className="font-mono text-asrt-accent">{p.decision}</span> —{" "}
+                            <span className="text-asrt-accent">{p.decision}</span> —{" "}
                             <span className="text-asrt-muted">{p.reason}</span>
                           </li>
                         ))}
@@ -1239,19 +1303,19 @@ export function OwnerAdminClient() {
               {/* Import Jobs History */}
               {importJobs.length > 0 && (
                 <div>
-                  <h3 className="font-display text-xl font-bold uppercase text-white">
+                  <h3 className="font-display text-xl font-semibold text-white">
                     Recent Feed Import Jobs
                   </h3>
                   <div className="mt-2 space-y-1.5 text-xs">
                     {importJobs.slice(0, 8).map((j) => (
                       <div
                         key={j.id}
-                        className="flex flex-wrap justify-between border border-white/10 bg-black/40 px-3 py-2"
+                        className="flex flex-wrap justify-between border border-white/10 bg-asrt-bg px-3 py-2 rounded-xl"
                       >
                         <span className="text-white">
                           {j.retailer_name} ({j.adapter_type}) · {j.status}
                         </span>
-                        <span className="font-mono text-asrt-muted">
+                        <span className="text-asrt-muted">
                           Processed {j.items_processed} · +{j.offers_created} new ·{" "}
                           {j.offers_updated} updated · {j.queued_for_review} review
                         </span>
@@ -1268,7 +1332,7 @@ export function OwnerAdminClient() {
             <div className="space-y-8">
               <PitShopCatalog retailers={retailers} owner={adminUser?.role === "owner"} refresh={loadAllAdminData} onNotify={notify} />
               <div>
-                <h2 className="font-display text-2xl font-bold uppercase text-white">
+                <h2 className="font-display text-2xl font-semibold text-white">
                   Ambiguous Product Matching Review Queue ({reviews.length})
                 </h2>
                 <p className="mt-1 text-xs text-asrt-muted">
@@ -1279,7 +1343,7 @@ export function OwnerAdminClient() {
                 {reviews.length > 0 ? (
                   <div className="mt-4 space-y-3">
                     {reviews.map((rev) => (
-                      <div key={rev.id} className="border border-amber-500/35 bg-black/40 p-4 text-xs">
+                      <div key={rev.id} className="border border-amber-500/35 bg-asrt-bg p-4 text-xs rounded-xl">
                         <div className="flex flex-wrap items-start justify-between gap-4">
                           <div>
                             <p className="font-semibold text-white">
@@ -1296,12 +1360,15 @@ export function OwnerAdminClient() {
                             {rev.suggested_product && (
                               <button
                                 type="button"
-                                onClick={async () => {
-                                  await adminApi.decideMatchingReview(rev.id, "approved_merge", true);
-                                  await loadAllAdminData();
-                                  notify("ok", "Merged offer into existing canonical product.");
+                                disabled={isPending("workspace-action")}
+                                onClick={() => {
+                                  void workspaceAction(async () => {
+                                    await adminApi.decideMatchingReview(rev.id, "approved_merge", true);
+                                    await loadAllAdminData();
+                                    notify("ok", "Merged offer into existing canonical product.");
+                                  });
                                 }}
-                                className="inline-flex items-center gap-1 bg-emerald-600 px-3 py-1.5 font-mono text-[10px] uppercase text-white"
+                                className="asrt-button asrt-button--primary"
                               >
                                 <Check className="h-3 w-3" />
                                 <span>Approve Merge</span>
@@ -1309,23 +1376,29 @@ export function OwnerAdminClient() {
                             )}
                             <button
                               type="button"
-                              onClick={async () => {
-                                await adminApi.decideMatchingReview(rev.id, "created_new", true);
-                                await loadAllAdminData();
-                                notify("ok", "Created separate canonical product and published.");
+                              disabled={isPending("workspace-action")}
+                              onClick={() => {
+                                void workspaceAction(async () => {
+                                  await adminApi.decideMatchingReview(rev.id, "created_new", true);
+                                  await loadAllAdminData();
+                                  notify("ok", "Created separate canonical product and published.");
+                                });
                               }}
-                              className="border border-white/20 px-3 py-1.5 font-mono text-[10px] uppercase text-white"
+                              className="asrt-button asrt-button--secondary"
                             >
                               Create Separate Product
                             </button>
                             <button
                               type="button"
-                              onClick={async () => {
-                                await adminApi.decideMatchingReview(rev.id, "rejected", false);
-                                await loadAllAdminData();
-                                notify("ok", "Rejected & paused offer.");
+                              disabled={isPending("workspace-action")}
+                              onClick={() => {
+                                void workspaceAction(async () => {
+                                  await adminApi.decideMatchingReview(rev.id, "rejected", false);
+                                  await loadAllAdminData();
+                                  notify("ok", "Rejected & paused offer.");
+                                });
                               }}
-                              className="border border-red-500/40 px-3 py-1.5 font-mono text-[10px] uppercase text-red-300"
+                              className="asrt-button asrt-button--danger"
                             >
                               Reject
                             </button>
@@ -1343,10 +1416,10 @@ export function OwnerAdminClient() {
 
               <div>
                 <div className="flex items-center justify-between">
-                  <h3 className="font-display text-2xl font-bold uppercase text-white">
+                  <h3 className="font-display text-2xl font-semibold text-white">
                     Retailer Offers ({offers.length})
                   </h3>
-                  <label className="inline-flex items-center gap-2 font-mono text-xs text-asrt-muted">
+                  <label className="inline-flex items-center gap-2 text-xs text-asrt-muted">
                     <input
                       type="checkbox"
                       checked={staleOnly}
@@ -1361,13 +1434,13 @@ export function OwnerAdminClient() {
                   {offers.map((o) => (
                     <div
                       key={o.id}
-                      className="flex flex-wrap items-center justify-between gap-3 border border-white/10 bg-black/40 p-3.5"
+                      className="flex flex-wrap items-center justify-between gap-3 border border-white/10 bg-asrt-bg p-3.5 rounded-xl"
                     >
                       <div>
                         <p className="font-semibold text-white">
                           {o.retailer_title} — {formatInr(o.price_inr)} ({o.retailer_name})
                         </p>
-                        <p className="font-mono text-[10px] uppercase text-asrt-muted">
+                        <p className="text-xs text-asrt-muted">
                           Status: {o.offer_status} · Canonical:{" "}
                           {o.canonical_product_name || "Unassigned"}
                           {o.is_stale ? " · STALE" : ""}
@@ -1377,12 +1450,15 @@ export function OwnerAdminClient() {
                         {o.offer_status !== "published" && (
                           <button
                             type="button"
-                            onClick={async () => {
-                              await adminApi.updateOffer(o.id, { offer_status: "published" });
-                              await loadAllAdminData();
-                              notify("ok", "Offer published.");
+                            disabled={isPending("workspace-action")}
+                            onClick={() => {
+                              void workspaceAction(async () => {
+                                await adminApi.updateOffer(o.id, { offer_status: "published" });
+                                await loadAllAdminData();
+                                notify("ok", "Offer published.");
+                              });
                             }}
-                            className="bg-emerald-600 px-2.5 py-1 font-mono text-[10px] uppercase text-white"
+                            className="asrt-button asrt-button--primary"
                           >
                             Publish
                           </button>
@@ -1390,24 +1466,30 @@ export function OwnerAdminClient() {
                         {o.offer_status === "published" && (
                           <button
                             type="button"
-                            onClick={async () => {
-                              await adminApi.updateOffer(o.id, { offer_status: "paused" });
-                              await loadAllAdminData();
-                              notify("ok", "Offer paused.");
+                            disabled={isPending("workspace-action")}
+                            onClick={() => {
+                              void workspaceAction(async () => {
+                                await adminApi.updateOffer(o.id, { offer_status: "paused" });
+                                await loadAllAdminData();
+                                notify("ok", "Offer paused.");
+                              });
                             }}
-                            className="border border-white/15 px-2.5 py-1 font-mono text-[10px] uppercase text-asrt-muted"
+                            className="asrt-button asrt-button--secondary"
                           >
                             Pause
                           </button>
                         )}
                         <button
                           type="button"
-                          onClick={async () => {
-                            await adminApi.updateOffer(o.id, { offer_status: "broken" });
-                            await loadAllAdminData();
-                            notify("ok", "Offer marked broken.");
+                          disabled={isPending("workspace-action")}
+                          onClick={() => {
+                            void workspaceAction(async () => {
+                              await adminApi.updateOffer(o.id, { offer_status: "broken" });
+                              await loadAllAdminData();
+                              notify("ok", "Offer marked broken.");
+                            });
                           }}
-                          className="border border-red-500/35 px-2.5 py-1 font-mono text-[10px] uppercase text-red-300"
+                          className="asrt-button asrt-button--danger"
                         >
                           Mark Broken
                         </button>
@@ -1425,39 +1507,39 @@ export function OwnerAdminClient() {
           {/* 6. AFFILIATE ANALYTICS & COMMISSIONS */}
           {tab === "analytics" && analytics && (
             <div className="space-y-8">
-              <div className="border border-white/10 bg-black/40 p-4 text-xs text-asrt-muted">
+              <div className="border border-white/10 bg-asrt-bg p-4 text-xs text-asrt-muted rounded-xl">
                 <AlertTriangle className="mr-1.5 inline h-4 w-4 text-amber-400" />
                 {analytics.note}
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="border border-white/10 bg-black/40 p-4">
-                  <p className="font-mono text-[10px] uppercase text-asrt-muted">Product Views</p>
-                  <p className="mt-1 font-display text-3xl font-bold text-white">
+                <div className="border border-white/10 bg-asrt-bg p-4 rounded-xl">
+                  <p className="text-xs text-asrt-muted">Product Views</p>
+                  <p className="mt-1 font-display text-3xl font-semibold text-white">
                     {analytics.totals.product_views}
                   </p>
                 </div>
-                <div className="border border-white/10 bg-black/40 p-4">
-                  <p className="font-mono text-[10px] uppercase text-asrt-muted">
+                <div className="border border-white/10 bg-asrt-bg p-4 rounded-xl">
+                  <p className="text-xs text-asrt-muted">
                     Outbound Clicks (Aff / Std)
                   </p>
-                  <p className="mt-1 font-display text-3xl font-bold text-asrt-accent">
+                  <p className="mt-1 font-display text-3xl font-semibold text-asrt-accent">
                     {analytics.totals.affiliate_clicks} / {analytics.totals.non_affiliate_clicks}
                   </p>
                 </div>
-                <div className="border border-white/10 bg-black/40 p-4">
-                  <p className="font-mono text-[10px] uppercase text-asrt-muted">
+                <div className="border border-white/10 bg-asrt-bg p-4 rounded-xl">
+                  <p className="text-xs text-asrt-muted">
                     Reported Conv / Confirmed Sales
                   </p>
-                  <p className="mt-1 font-display text-3xl font-bold text-white">
+                  <p className="mt-1 font-display text-3xl font-semibold text-white">
                     {analytics.totals.reported_conversions} / {analytics.totals.confirmed_sales}
                   </p>
                 </div>
-                <div className="border border-white/10 bg-black/40 p-4">
-                  <p className="font-mono text-[10px] uppercase text-asrt-muted">
+                <div className="border border-white/10 bg-asrt-bg p-4 rounded-xl">
+                  <p className="text-xs text-asrt-muted">
                     Reported / Confirmed Paid Comm
                   </p>
-                  <p className="mt-1 font-display text-2xl font-bold text-emerald-400">
+                  <p className="mt-1 font-display text-2xl font-semibold text-emerald-400">
                     {formatInr(analytics.totals.reported_commission_inr)} /{" "}
                     {formatInr(analytics.totals.confirmed_paid_commission_inr)}
                   </p>
@@ -1467,34 +1549,37 @@ export function OwnerAdminClient() {
               {/* Import Commission Reconciliation Report */}
               {retailers.length > 0 && (
                 <form
-                  onSubmit={async (e) => {
+                  onSubmit={(e) => {
                     e.preventDefault();
-                    const now = new Date();
-                    const start = new Date(now.getTime() - 30 * 86400 * 1000);
-                    await adminApi.createCommissionReport({
-                      retailer_id: commRetailerId || retailers[0].id,
-                      period_start: start.toISOString(),
-                      period_end: now.toISOString(),
-                      reported_conversions: Number(commReportedConv) || 0,
-                      confirmed_sales: Number(commConfirmedSales) || 0,
-                      reported_commission_inr: Number(commReportedInr) || 0,
-                      confirmed_paid_commission_inr: Number(commConfirmedInr) || 0,
-                      source_reference: commRef,
+                    void workspaceAction(async () => {
+                      const now = new Date();
+                      const start = new Date(now.getTime() - 30 * 86400 * 1000);
+                      await adminApi.createCommissionReport({
+                        retailer_id: commRetailerId || retailers[0].id,
+                        period_start: start.toISOString(),
+                        period_end: now.toISOString(),
+                        reported_conversions: Number(commReportedConv) || 0,
+                        confirmed_sales: Number(commConfirmedSales) || 0,
+                        reported_commission_inr: Number(commReportedInr) || 0,
+                        confirmed_paid_commission_inr: Number(commConfirmedInr) || 0,
+                        source_reference: commRef,
+                      });
+                      setCommRef("");
+                      await loadAllAdminData();
+                      notify("ok", "Commission reconciliation report recorded.");
                     });
-                    setCommRef("");
-                    await loadAllAdminData();
-                    notify("ok", "Commission reconciliation report recorded.");
                   }}
-                  className="grid gap-3 border border-white/10 bg-black/40 p-5 sm:grid-cols-12"
+                  className="grid gap-3 border border-white/10 bg-asrt-bg p-5 sm:grid-cols-12 rounded-xl"
                 >
-                  <p className="flex items-center gap-2 font-display text-xl font-bold uppercase text-white sm:col-span-12">
+                  <p className="flex items-center gap-2 font-display text-xl font-semibold text-white sm:col-span-12">
                     <FileSpreadsheet className="h-4 w-4 text-asrt-accent" />
                     <span>Import Retailer Commission Report</span>
                   </p>
                   <select
                     value={commRetailerId}
+                    aria-label="Retailer for this commission report"
                     onChange={(e) => setCommRetailerId(e.target.value)}
-                    className="border border-white/15 bg-black/70 px-3 py-2 text-xs text-white sm:col-span-3"
+                    className="asrt-input sm:col-span-3"
                   >
                     {retailers.map((r) => (
                       <option key={r.id} value={r.id}>
@@ -1507,36 +1592,41 @@ export function OwnerAdminClient() {
                     min={0}
                     value={commReportedConv}
                     onChange={(e) => setCommReportedConv(e.target.value)}
+                    aria-label="Reported conversions"
                     placeholder="Reported Conv"
-                    className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white sm:col-span-2"
+                    className="asrt-input sm:col-span-2"
                   />
                   <input
                     type="number"
                     min={0}
                     value={commConfirmedSales}
                     onChange={(e) => setCommConfirmedSales(e.target.value)}
+                    aria-label="Confirmed sales"
                     placeholder="Confirmed Sales"
-                    className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white sm:col-span-2"
+                    className="asrt-input sm:col-span-2"
                   />
                   <input
                     type="number"
                     min={0}
                     value={commReportedInr}
                     onChange={(e) => setCommReportedInr(e.target.value)}
+                    aria-label="Reported commission in INR"
                     placeholder="Reported INR"
-                    className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white sm:col-span-2"
+                    className="asrt-input sm:col-span-2"
                   />
                   <input
                     type="number"
                     min={0}
                     value={commConfirmedInr}
                     onChange={(e) => setCommConfirmedInr(e.target.value)}
+                    aria-label="Confirmed paid commission in INR"
                     placeholder="Paid INR"
-                    className="border border-white/15 bg-black/50 px-3 py-2 text-xs text-white sm:col-span-2"
+                    className="asrt-input sm:col-span-2"
                   />
                   <button
                     type="submit"
-                    className="bg-asrt-accent px-3 py-2 font-mono text-xs font-semibold uppercase text-white sm:col-span-1"
+                    disabled={isPending("workspace-action")}
+                    className="asrt-button asrt-button--primary sm:col-span-2"
                   >
                     Save
                   </button>
@@ -1545,16 +1635,16 @@ export function OwnerAdminClient() {
 
               {commissionReports.length > 0 && (
                 <div className="space-y-1.5 text-xs">
-                  <p className="font-mono text-[10px] uppercase text-asrt-muted">
+                  <p className="text-xs text-asrt-muted">
                     Imported Commission Reports
                   </p>
                   {commissionReports.map((cr) => (
                     <div
                       key={cr.id}
-                      className="flex flex-wrap justify-between border border-white/10 bg-black/40 px-3 py-2"
+                      className="flex flex-wrap justify-between border border-white/10 bg-asrt-bg px-3 py-2 rounded-xl"
                     >
                       <span className="font-semibold text-white">{cr.retailer_name}</span>
-                      <span className="font-mono text-asrt-muted">
+                      <span className="text-asrt-muted">
                         Reported: {cr.reported_conversions} ({formatInr(cr.reported_commission_inr)})
                         · Confirmed: {cr.confirmed_sales} (
                         {formatInr(cr.confirmed_paid_commission_inr)})
@@ -1570,7 +1660,7 @@ export function OwnerAdminClient() {
           {tab === "cms" && (
             <div className="space-y-6">
               <div>
-                <h2 className="font-display text-2xl font-bold uppercase text-white">
+                <h2 className="font-display text-2xl font-semibold text-white">
                   Homepage CMS &amp; Banner Studio
                 </h2>
                 <p className="mt-1 text-xs text-asrt-muted">

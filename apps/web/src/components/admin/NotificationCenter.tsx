@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { FieldError, Notice, Skeleton } from "@/components/ui/Feedback";
+import { useActionGate } from "@/lib/use-action-gate";
 import { adminApi, type AdminRacingEvent } from "@/lib/admin-api";
 import { notificationRequest } from "@/lib/notification-api";
 
@@ -21,10 +23,10 @@ type History = {
   totals: Record<string, number>; jobs: Job[]; more: boolean; guild_configured: boolean;
   email_enabled: boolean; arc_token: boolean; last_claim_at: string | null;
 };
-const field = "block mt-1 min-h-11 w-full min-w-0 border border-white/15 bg-black px-3 py-2 text-sm text-white";
-const button = "min-h-11 border border-white/20 px-3 py-2 text-sm font-semibold text-white hover:border-amber-300 disabled:opacity-40";
-const card = "min-w-0 space-y-4 border border-white/10 bg-black/30 p-4";
-const title = "font-display text-2xl font-bold uppercase text-white";
+const field = "asrt-input";
+const button = "asrt-button asrt-button--secondary";
+const card = "asrt-panel min-w-0 space-y-4 p-4";
+const title = "asrt-display-section text-2xl";
 
 export function NotificationCenter() {
   const [history, setHistory] = useState<History>();
@@ -38,36 +40,52 @@ export function NotificationCenter() {
   const [matches, setMatches] = useState<Member[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [token, setToken] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { run, isPending } = useActionGate();
+  const busy = isPending("notice");
+  const [historyError, setHistoryError] = useState("");
+  const [eventError, setEventError] = useState("");
+  const [headlineError, setHeadlineError] = useState("");
+  const [bodyError, setBodyError] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const request = useRef({ signature: "", key: "" });
 
   const refresh = useCallback(async (start: number) => {
-    const data = await notificationRequest<History>(path + "?offset=" + start);
-    setHistory(data);
-    setOffset(start);
-  }, []);
-  useEffect(() => {
-    refresh(0).catch((err) => setError(err.message));
-    adminApi.listRacingEvents().then(setEvents).catch((err) => setError(err.message));
-  }, [refresh]);
-
-  async function perform(run: () => Promise<void>) {
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    setNotice("");
+    setHistoryError("");
     try {
-      await run();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Please try again.");
-    } finally {
-      setBusy(false);
+      const data = await notificationRequest<History>(path + "?offset=" + start);
+      setHistory(data);
+      setOffset(start);
+    } catch (error) {
+      setHistoryError(error instanceof Error ? error.message : "Could not load delivery history.");
     }
+  }, []);
+  const loadRaces = useCallback(async () => {
+    setEventError("");
+    try { setEvents(await adminApi.listRacingEvents()); }
+    catch (error) { setEventError(error instanceof Error ? error.message : "Could not load races."); }
+  }, []);
+
+  useEffect(() => {
+    void refresh(0);
+    void loadRaces();
+  }, [refresh, loadRaces]);
+
+  function perform(action: () => Promise<void>) {
+    return run("notice", async () => {
+      setError("");
+      setNotice("");
+      try { await action(); }
+      catch (error) { setError(error instanceof Error ? error.message : "Please try again."); }
+    });
   }
 
   function submit(data: FormData) {
+    const titleError = headline.trim().length < 2;
+    const messageError = body.trim().length < 2;
+    setHeadlineError(titleError ? "Enter at least two characters for the headline." : "");
+    setBodyError(messageError ? "Enter at least two characters for the message." : "");
+    if (busy || titleError || messageError) return;
     const selected = audience === "channel" ? ["discord"] : channels;
     const payload = {
       approved: true, title: headline.trim(), message: body.trim(), audience, channels: selected,
@@ -102,6 +120,7 @@ export function NotificationCenter() {
               {Object.entries(audiences).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
             </select>
           </label>
+          {audience === "event" && eventError && <Notice tone="error">{eventError} <button type="button" className="asrt-link" onClick={() => void loadRaces()}>Try again</button></Notice>}
           {audience === "event" && <label className="block">Race
             <select name="race" className={field} required defaultValue="">
               <option disabled value="">Choose a race</option>
@@ -140,13 +159,21 @@ export function NotificationCenter() {
             Email and Discord DMs require opt-in. Discord also requires current membership.
           </fieldset>}
           <label className="block">Headline
-            <input className={field} required minLength={2} maxLength={160} value={headline} onChange={(event) => setHeadline(event.target.value)} />
+            <input className={field} required minLength={2} maxLength={160} value={headline}
+              aria-invalid={Boolean(headlineError)} aria-describedby={headlineError ? "notice-headline-error" : undefined}
+              onInvalid={() => setHeadlineError("Enter at least two characters for the headline.")}
+              onChange={event => { setHeadline(event.target.value); setHeadlineError(""); }} />
+            <FieldError id="notice-headline-error">{headlineError}</FieldError>
           </label>
           <label className="block">Message
-            <textarea className={field} rows={5} required minLength={2} maxLength={1500} value={body} onChange={(event) => setBody(event.target.value)} />
+            <textarea className={field} rows={5} required minLength={2} maxLength={1500} value={body}
+              aria-invalid={Boolean(bodyError)} aria-describedby={bodyError ? "notice-body-error" : undefined}
+              onInvalid={() => setBodyError("Enter at least two characters for the message.")}
+              onChange={event => { setBody(event.target.value); setBodyError(""); }} />
+            <FieldError id="notice-body-error">{bodyError}</FieldError>
           </label>
-          <button type="submit" className={button + " bg-asrt-accent"} disabled={busy || (audience !== "channel" && !channels.length)
-            || (audience === "group" && !members.length)}>Review and send</button>
+          <button type="submit" className="asrt-button asrt-button--primary" aria-busy={busy} disabled={busy || (audience !== "channel" && !channels.length)
+            || (audience === "group" && !members.length)}>{busy ? "Working…" : "Review and send"}</button>
         </form>
         <aside className={card}>
           <h3 className={title}>Delivery setup</h3>
@@ -187,14 +214,17 @@ export function NotificationCenter() {
           </div>}
         </aside>
       </div>
-      {error && <p role="alert" className="text-red-300">{error}</p>}
-      <p role="status" className="text-amber-200">{notice}</p>
+      {error && <Notice tone="error">{error}</Notice>}
+      {notice && <Notice tone="success">{notice}</Notice>}
       <section className={card}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className={title}>Delivery history</h3>
           <button className={button} type="button" disabled={busy} onClick={() => void perform(() => refresh(offset))}>Refresh</button>
         </div>
         <p>Email delivery means the SMTP relay accepted the message. Discord delivery requires ARC to report a message ID.</p>
+        {!history && !historyError && <Skeleton label="Loading delivery history" rows={2} />}
+        {historyError && <Notice tone="error">{historyError} <button type="button" className="asrt-link"
+          disabled={busy} onClick={() => void perform(() => refresh(offset))}>Try again</button></Notice>}
         {history && <div className="flex flex-wrap gap-3 text-white">{Object.entries(history.totals).map(([key, count]) =>
           <span className="capitalize" key={key}>{key} · {count}</span>)}</div>}
         {history && !history.jobs.length && <p>No deliveries recorded yet.</p>}

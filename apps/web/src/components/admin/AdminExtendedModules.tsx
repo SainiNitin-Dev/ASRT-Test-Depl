@@ -673,7 +673,7 @@ export function AdminExtendedModules({
   // -------------------------------------------------------------------------
   const providers = (sysHealth?.providers || {}) as Record<string, boolean>;
   return (
-    <div className="space-y-8 text-xs">
+    <div className="space-y-8 text-sm">
       <div className="space-y-4">
         <div className="flex items-center gap-2">
           <Shield className="h-5 w-5 text-asrt-accent" />
@@ -683,24 +683,26 @@ export function AdminExtendedModules({
         </div>
 
         <form
-          onSubmit={async (e) => {
+          onSubmit={(e) => {
             e.preventDefault();
-            try {
-              await adminApi.inviteStaff({
-                email: inviteEmail.trim(),
-                display_name: inviteName.trim(),
-                password: invitePass,
-                role: inviteRole,
-                permissions: invitePerms,
-              });
-              setInviteEmail("");
-              setInviteName("");
-              setInvitePass("");
-              await loadSection();
-              onNotify("ok", "Staff account created with granular permissions.");
-            } catch (err) {
-              onNotify("err", err instanceof Error ? err.message : "Invite failed.");
-            }
+            void act("staff", async () => {
+              try {
+                await adminApi.inviteStaff({
+                  email: inviteEmail.trim(),
+                  display_name: inviteName.trim(),
+                  password: invitePass,
+                  role: inviteRole,
+                  permissions: invitePerms,
+                });
+                setInviteEmail("");
+                setInviteName("");
+                setInvitePass("");
+                await loadSection();
+                onNotify("ok", "Staff account created with granular permissions.");
+              } catch (err) {
+                onNotify("err", err instanceof Error ? err.message : "Invite failed.");
+              }
+            });
           }}
           className="space-y-3 border border-white/10 bg-asrt-bg p-4 rounded-xl"
         >
@@ -712,6 +714,7 @@ export function AdminExtendedModules({
               type="email"
               required
               value={inviteEmail}
+              aria-label="Staff email"
               onChange={(e) => setInviteEmail(e.target.value)}
               placeholder="staff@asrt.co"
               className="asrt-input"
@@ -720,6 +723,7 @@ export function AdminExtendedModules({
               type="text"
               required
               value={inviteName}
+              aria-label="Staff display name"
               onChange={(e) => setInviteName(e.target.value)}
               placeholder="Display Name"
               className="asrt-input"
@@ -729,12 +733,14 @@ export function AdminExtendedModules({
               required
               minLength={10}
               value={invitePass}
+              aria-label="Temporary staff password"
               onChange={(e) => setInvitePass(e.target.value)}
               placeholder="Strong Password (10+ chars)"
               className="asrt-input"
             />
             <select
               value={inviteRole}
+              aria-label="Staff role"
               onChange={(e) => setInviteRole(e.target.value as "admin" | "editor" | "steward")}
               className="asrt-input"
             >
@@ -762,9 +768,10 @@ export function AdminExtendedModules({
           </div>
           <button
             type="submit"
+            disabled={isPending("staff")}
             className="asrt-button asrt-button--primary"
           >
-            Create Staff Account
+            {isPending("staff") ? "Creating…" : "Create staff account"}
           </button>
         </form>
 
@@ -785,15 +792,17 @@ export function AdminExtendedModules({
               </div>
               {st.role !== "owner" && <details className="w-full">
                 <summary className="cursor-pointer text-xs text-asrt-goldLight">Change permissions</summary>
-                <form className="mt-3 flex flex-wrap gap-3" onSubmit={async e => {
+                <form className="mt-3 flex flex-wrap gap-3" onSubmit={(e) => {
                   e.preventDefault();
-                  const form = new FormData(e.currentTarget);
-                  if (!window.confirm("Change permissions and sign this staff member out?")) return;
-                  try {
-                    await adminApi.updateStaff(st.id, {permissions:form.getAll("grant"),role:form.get("role")});
-                    await loadSection();
-                    onNotify("ok","Staff access updated.");
-                  } catch (error) { onNotify("err", error instanceof Error ? error.message : "Could not update staff."); }
+                  void act("staff", async () => {
+                    const form = new FormData(e.currentTarget);
+                    if (!window.confirm("Change permissions and sign this staff member out?")) return;
+                    try {
+                      await adminApi.updateStaff(st.id, {permissions:form.getAll("grant"),role:form.get("role")});
+                      await loadSection();
+                      onNotify("ok","Staff access updated.");
+                    } catch (error) { onNotify("err", error instanceof Error ? error.message : "Could not update staff."); }
+                  });
                 }}>
                   <select className="asrt-input" name="role" aria-label="Staff role" defaultValue={st.role}>
                     {["editor","steward","admin"].map(role => <option key={role} value={role}>{role}</option>)}
@@ -801,16 +810,19 @@ export function AdminExtendedModules({
                   {availPerms.map(p => <label key={p} className="text-xs">
                     <input type="checkbox" name="grant" value={p} defaultChecked={st.permissions.includes(p)} /> {p}
                   </label>)}
-                  <button className="asrt-button asrt-button--secondary p-2">Save permissions</button>
+                  <button className="asrt-button asrt-button--secondary" disabled={isPending("staff")}>Save permissions</button>
                 </form>
               </details>}
               {st.role !== "owner" && (
                 <button
                   type="button"
-                  onClick={async () => {
-                    await adminApi.updateStaff(st.id, { is_active: !st.is_active });
-                    await loadSection();
-                    onNotify("ok", st.is_active ? "Staff deactivated." : "Staff reactivated.");
+                  disabled={isPending("staff")}
+                  onClick={() => {
+                    void act("staff", async () => {
+                      await adminApi.updateStaff(st.id, { is_active: !st.is_active });
+                      await loadSection();
+                      onNotify("ok", st.is_active ? "Staff deactivated." : "Staff reactivated.");
+                    });
                   }}
                   className="asrt-button asrt-button--secondary"
                 >
@@ -835,21 +847,25 @@ export function AdminExtendedModules({
           <input
             type="text"
             value={newTokenName}
+            aria-label="ARC token name"
             onChange={(e) => setNewTokenName(e.target.value)}
             className="asrt-input"
           />
           <button
             type="button"
-            onClick={async () => {
-              const res = await adminApi.createArcServiceToken(newTokenName, [
-                "events:read",
-                "drivers:verify",
-                "drivers:read",
-                "registrations:read",
-              ]);
-              setCreatedToken(res.raw_token);
-              await loadSection();
-              onNotify("ok", "Created scoped ARC service token (copy it now — shown once).");
+            disabled={isPending("staff")}
+            onClick={() => {
+              void act("staff", async () => {
+                const res = await adminApi.createArcServiceToken(newTokenName, [
+                  "events:read",
+                  "drivers:verify",
+                  "drivers:read",
+                  "registrations:read",
+                ]);
+                setCreatedToken(res.raw_token);
+                await loadSection();
+                onNotify("ok", "Created scoped ARC service token (copy it now — shown once).");
+              });
             }}
             className="asrt-button asrt-button--primary"
           >
@@ -866,14 +882,17 @@ export function AdminExtendedModules({
           <div key={token.id} className="flex flex-wrap items-center justify-between gap-2 border border-white/10 p-3 text-xs rounded-xl">
             <span className="break-words">{token.name} · {token.scopes.join(", ")}</span>
             {token.is_active ? <button type="button" className="asrt-button asrt-button--danger"
-              onClick={async () => {
-                if (!window.confirm("Revoke this token immediately?")) return;
-                try {
-                  await adminRequest("/integrations/admin/service-tokens/" + token.id, {method:"DELETE"});
-                  setCreatedToken(null);
-                  await loadSection();
-                  onNotify("ok", "Token revoked.");
-                } catch (e) { onNotify("err", e instanceof Error ? e.message : "Revocation failed."); }
+              disabled={isPending("staff")}
+              onClick={() => {
+                void act("staff", async () => {
+                  if (!window.confirm("Revoke this token immediately?")) return;
+                  try {
+                    await adminRequest("/integrations/admin/service-tokens/" + token.id, {method:"DELETE"});
+                    setCreatedToken(null);
+                    await loadSection();
+                    onNotify("ok", "Token revoked.");
+                  } catch (e) { onNotify("err", e instanceof Error ? e.message : "Revocation failed."); }
+                });
               }}>Revoke</button> : <span>Revoked</span>}
           </div>
         ))}
