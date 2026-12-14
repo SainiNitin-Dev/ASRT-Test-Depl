@@ -6,6 +6,8 @@ import { HomePageRenderer } from "@/components/home/HomePageRenderer";
 import { SimShepherdsClient } from "@/components/public/SimShepherdsClient";
 import { Footer } from "@/components/layout/Footer";
 import { Navbar } from "@/components/layout/Navbar";
+import { Skeleton, StatePanel } from "@/components/ui/Feedback";
+import { useActionGate } from "@/lib/use-action-gate";
 import { adminRequest } from "@/lib/admin-api";
 import type { HomePagePayload } from "@/types/platform";
 import { DraftPreview, ImageField, RevisionTools, primary, type Notify } from "./EditorialTools";
@@ -51,19 +53,25 @@ export function SiteEditor({ onNotify }: {onNotify:Notify}) {
   const router = useRouter();
   const [draft,setDraft] = useState<Copy | null>(null);
   const [data,setData] = useState<HomePagePayload | null>(null);
-  const [saving,setSaving] = useState(false);
+  const { run, isPending } = useActionGate();
+  const saving = isPending("publish");
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [revision,setRevision] = useState(0);
   const [division,setDivision] = useState(false);
   const [error,setError] = useState("");
   useEffect(() => {
     let current = true;
+    setError("");
     Promise.all([adminRequest<Copy>("/admin/studio/site"),adminRequest<HomePagePayload>("/public/home")])
       .then(([live,home]) => { if (current) {setDraft(d => d ?? live); setData(home);} })
       .catch(e => { if(current) setError(e.message); });
     return () => { current=false; };
-  },[]);
-  if (error) return <p role="alert" className="text-red-300">{error}</p>;
-  if (!draft || !data) return <p role="status">Loading site editor…</p>;
+  },[loadAttempt]);
+  if (error) return <StatePanel title="Could not load the site editor" tone="error"
+    action={<button type="button" className="asrt-button asrt-button--secondary" onClick={() => setLoadAttempt(n => n + 1)}>Try again</button>}>
+    {error}
+  </StatePanel>;
+  if (!draft || !data) return <Skeleton label="Loading site editor" rows={2} />;
   const preview = previewPayload(data,draft);
   function update(key:string,value:string) {
     setDraft(d => d && ({...d,copy:{...d.copy,[key]:value}}));
@@ -80,30 +88,30 @@ export function SiteEditor({ onNotify }: {onNotify:Notify}) {
   }
   return <form className="grid gap-3 text-sm" onSubmit={async e => {
     e.preventDefault();
-    if (!window.confirm("Publish the current homepage, division, header and footer edits?")) return;
-    setSaving(true);
-    try {
-      const result = await adminRequest<{version:number}>("/admin/studio/site", {method:"PUT",body:JSON.stringify(draft)});
-      onNotify("ok","Published site version " + result.version + ".");
-      setRevision(n => n+1);
-      router.refresh();
-    } catch (e) { onNotify("err", e instanceof Error ? e.message : "Publish failed."); }
-    finally { setSaving(false); }
+    if (saving || !window.confirm("Publish the current homepage, division, header and footer edits?")) return;
+    await run("publish", async () => {
+      try {
+        const result = await adminRequest<{version:number}>("/admin/studio/site", {method:"PUT",body:JSON.stringify(draft)});
+        onNotify("ok","Published site version " + result.version + ".");
+        setRevision(n => n+1);
+        router.refresh();
+      } catch (e) { onNotify("err", e instanceof Error ? e.message : "Publish failed."); }
+    });
   }}>
-    <h3 className="font-display text-2xl font-bold uppercase">Site editor</h3>
+    <h3 className="font-display text-2xl font-semibold">Site editor</h3>
     <p className="text-asrt-muted">Changes stay in the editor until you publish. Use Banner Studio below to crop and publish hero images.</p>
-    <details className="border border-white/10 p-4"><summary className="cursor-pointer">Section visibility</summary>
+    <details className="border border-white/10 p-4 rounded-xl"><summary className="cursor-pointer">Section visibility</summary>
       <div className="mt-3 grid gap-3 sm:grid-cols-3">
         {Object.entries(draft.visible).map(([k,v]) => <label key={k} className="capitalize">
           <input type="checkbox" checked={v} onChange={() => setDraft({...draft,visible:{...draft.visible,[k]:!v}})} /> {label(k)}
         </label>)}
       </div>
     </details>
-    {groups.map(([name,...keys]) => <details key={name} className="border border-white/10 p-4">
+    {groups.map(([name,...keys]) => <details key={name} className="border border-white/10 p-4 rounded-xl">
       <summary className="cursor-pointer">{name}</summary>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">{keys.map(field)}</div>
     </details>)}
-    <details className="border border-white/10 p-4">
+    <details className="border border-white/10 p-4 rounded-xl">
       <summary className="cursor-pointer">Destinations and simulator cards</summary>
       <p className="my-3 text-asrt-muted">Empty fields use the original text or image. Pit Shop appears here when current offers are available.</p>
       {Object.entries(cards).map(([key,name]) => <fieldset key={key} className="mb-4 grid gap-3 border-t border-white/10 pt-3 md:grid-cols-3">
@@ -111,7 +119,7 @@ export function SiteEditor({ onNotify }: {onNotify:Notify}) {
         {["label","summary","image"].map(suffix => field(key+"_"+suffix))}
       </fieldset>)}
     </details>
-    <details className="border border-white/10 p-4">
+    <details className="border border-white/10 p-4 rounded-xl">
       <summary className="cursor-pointer">Header, footer and brand</summary>
       <div className="my-4 grid gap-3 sm:grid-cols-2">
         {(["tagline","copyright_text","email"] as const).map(key => <label key={key} className="capitalize">
@@ -131,7 +139,7 @@ export function SiteEditor({ onNotify }: {onNotify:Notify}) {
         </div>;
       })}
     </details>
-    <label>Preview page <select className="bg-asrt-surface p-2" value={division ? "team" : "home"} onChange={e => setDivision(e.target.value==="team")}>
+    <label>Preview page <select className="asrt-input" value={division ? "team" : "home"} onChange={e => setDivision(e.target.value==="team")}>
       <option value="home">Homepage</option><option value="team">Sim Shepherds</option>
     </select></label>
     <DraftPreview>

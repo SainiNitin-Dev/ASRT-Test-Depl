@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -37,6 +37,8 @@ import { AdminExtendedModules } from "@/components/admin/AdminExtendedModules";
 import { HomepageBannerManager } from "@/components/admin/HomepageBannerManager";
 import { usePlatformSession } from "@/components/layout/OwnerPreviewContext";
 import { AsrtBrandMark } from "@/components/ui/AsrtBrandMark";
+import { FieldError, Notice, Skeleton, StatePanel } from "@/components/ui/Feedback";
+import { useActionGate } from "@/lib/use-action-gate";
 import { PitShopBrandMark } from "@/components/ui/PitShopBrandMark";
 import {
   adminApi,
@@ -83,6 +85,13 @@ const ADMIN_TABS: { key: AdminTab; label: string; icon: React.ComponentType<{ cl
   { key: "staff_system", label: "Staff, ARC & Health", icon: UserCog },
 ];
 
+const WORKSPACE_GROUPS = [
+  { label: "Operations", keys: ["overview", "members", "notifications", "drivers", "moderation"] },
+  { label: "Editorial", keys: ["cms", "racing_news", "directories", "media_enquiries", "email"] },
+  { label: "Pit Shop", keys: ["retailers", "matching", "analytics"] },
+  { label: "Administration", keys: ["staff_system"] },
+];
+
 function formatUtcTimestamp(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
@@ -117,6 +126,8 @@ export function OwnerAdminClient() {
   const [selected, setTab] = useState<AdminTab>("overview");
   const [refreshCount, setRefreshCount] = useState(0);
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const [authError, setAuthError] = useState("");
+  const [sessionAttempt, setSessionAttempt] = useState(0);
   const [adminUser, setAdminUser] = useState<Staff | null>(null);
   const tabs = visibleTabs(adminUser);
   const tab = tabs.find(t => t.key === selected)?.key ?? tabs[0]?.key;
@@ -127,7 +138,14 @@ export function OwnerAdminClient() {
   // Login form
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [loginBusy, setLoginBusy] = useState(false);
+  const [loginErrors, setLoginErrors] = useState<{ email?: string; password?: string }>({});
+  const { run, isPending } = useActionGate();
+  const loginBusy = isPending("login");
+  const [dataStatus, setDataStatus] = useState<{ tab: AdminTab; error: string } | null>(null);
+  const loadRequest = useRef(0);
+  const needsData = tab && ["overview", "drivers", "moderation", "retailers", "matching", "analytics"].includes(tab);
+  const waitingForTab = needsData && dataStatus?.tab !== tab;
+  const dataError = needsData && dataStatus?.tab === tab && dataStatus.error;
 
   // Data slices
   const [auditLogs, setAuditLogs] = useState<
@@ -199,6 +217,8 @@ export function OwnerAdminClient() {
   const notify = useCallback((type: "ok" | "err", text: string) => setToast({ type, text }), []);
 
   const loadAllAdminData = useCallback(async () => {
+    if (!tab) return;
+    const request = ++loadRequest.current;
     try {
       const requests: Promise<unknown>[] = [];
       if (tab === "overview") {
@@ -228,12 +248,17 @@ export function OwnerAdminClient() {
           adminApi.listCommissionReports().then(setCommissionReports));
       }
       await Promise.all(requests);
+      if (loadRequest.current === request) setDataStatus({ tab, error: "" });
     } catch (err) {
-      notify("err", err instanceof Error ? err.message : "Failed to load admin data.");
+      if (loadRequest.current === request) {
+        setDataStatus({ tab, error: err instanceof Error ? err.message : "Failed to load admin data." });
+      }
     }
-  }, [staleOnly, adminUser, tab, notify]);
+  }, [staleOnly, adminUser, tab]);
 
   useEffect(() => {
+    setCheckingAuth(true);
+    setAuthError("");
     driverApi
       .getCapabilities()
       .then((caps) => setLocalDevHelpersEnabled(Boolean(caps.local_dev_auth_helpers_enabled)))
@@ -245,9 +270,12 @@ export function OwnerAdminClient() {
           setAdminUser(s.user);
         }
       })
-      .catch(() => setAdminUser(null))
+      .catch(() => {
+        setAdminUser(null);
+        setAuthError("Could not check your Studio session. Check your connection and try again.");
+      })
       .finally(() => setCheckingAuth(false));
-  }, []);
+  }, [sessionAttempt]);
 
   useEffect(() => {
     if (adminUser) {
@@ -255,224 +283,195 @@ export function OwnerAdminClient() {
     }
   }, [adminUser, loadAllAdminData]);
 
-  async function handleOwnerLogin(e: React.FormEvent) {
-    e.preventDefault();
-    setLoginBusy(true);
-    try {
-      const res = await adminApi.ownerLogin(email.trim(), password);
-      const session = await driverApi.getSession();
-      if (!session.authenticated || !session.user) throw new Error("Session could not be established.");
-      setPassword("");
-      setAdminUser(session.user);
-      await refreshSession();
-      notify("ok", `Signed in as ${res.display_name} (${res.role}).`);
-    } catch (err) {
-      notify("err", err instanceof Error ? err.message : "Invalid owner credentials.");
-    } finally {
-      setLoginBusy(false);
+  function handleOwnerLogin(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const emailField = event.currentTarget.elements.namedItem("email") as HTMLInputElement;
+    const errors = {
+      email: !email.trim() ? "Enter your staff email." : emailField.validity.typeMismatch ? "Enter a valid email address." : undefined,
+      password: !password ? "Enter your password." : undefined,
+    };
+    setLoginErrors(errors);
+    if (errors.email || errors.password) {
+      (errors.email ? emailField : event.currentTarget.querySelector<HTMLInputElement>("input[type=password]"))?.focus();
+      return;
     }
+    void run("login", async () => {
+      setToast(null);
+      try {
+        const res = await adminApi.ownerLogin(email.trim(), password);
+        const session = await driverApi.getSession();
+        if (!session.authenticated || !session.user) throw new Error("Session could not be established.");
+        setPassword("");
+        setAdminUser(session.user);
+        await refreshSession();
+        notify("ok", "Signed in as " + res.display_name + " (" + res.role + ").");
+      } catch (err) {
+        notify("err", err instanceof Error ? err.message : "Invalid owner credentials.");
+      }
+    });
   }
 
-  async function handleLocalDevOwner() {
-    setLoginBusy(true);
-    try {
-      const res = await adminApi.createLocalDevOwnerSession();
-      setAdminUser({ display_name: res.display_name, role: res.role });
-      await refreshSession();
-      notify("ok", res.warning);
-    } catch (err) {
-      notify("err", err instanceof Error ? err.message : "Local dev owner session unavailable.");
-    } finally {
-      setLoginBusy(false);
-    }
+  function handleLocalDevOwner() {
+    void run("login", async () => {
+      try {
+        const res = await adminApi.createLocalDevOwnerSession();
+        setAdminUser({ display_name: res.display_name, role: res.role });
+        await refreshSession();
+        notify("ok", res.warning);
+      } catch (err) {
+        notify("err", err instanceof Error ? err.message : "Local dev owner session unavailable.");
+      }
+    });
   }
 
-  async function handleLogout() {
-    await driverApi.logout();
-    window.location.replace("/admin");
+  function handleLogout() {
+    void run("logout", async () => {
+      try {
+        await driverApi.logout();
+        window.location.replace("/admin");
+      } catch (err) {
+        notify("err", err instanceof Error ? err.message : "Could not sign out. Try again.");
+      }
+    });
   }
 
   if (checkingAuth) {
+    return <Skeleton label="Checking Studio session" rows={2} className="mx-auto max-w-lg px-4 py-16" />;
+  }
+
+  if (authError) {
     return (
-      <div className="min-h-screen bg-asrt-bg py-20 text-center font-mono text-xs uppercase tracking-widest text-asrt-muted">
-        Checking Owner Admin Session...
-      </div>
+      <StatePanel className="mx-auto my-12 max-w-xl" heading="h1" title="Studio sign-in is unavailable"
+        tone="error" action={<button type="button" className="asrt-button asrt-button--secondary"
+          onClick={() => setSessionAttempt(value => value + 1)}>Try again</button>}>
+        {authError}
+      </StatePanel>
     );
   }
 
   if (!adminUser) {
     return (
-      <div className="min-h-screen bg-asrt-bg py-16">
-        <div className="mx-auto max-w-md px-4">
-          <div className="asrt-panel asrt-panel-chamfer p-8">
-            <div className="mb-5">
-              <AsrtBrandMark className="h-9" />
+      <div className="mx-auto min-h-[60vh] max-w-lg px-4 py-12 sm:px-6 sm:py-16">
+        <section className="asrt-panel p-6 sm:p-8" aria-labelledby="owner-sign-in">
+          <AsrtBrandMark className="mb-6 h-8" />
+          <p className="asrt-meta flex items-center gap-2">
+            <Lock aria-hidden="true" className="size-4" /> Private Owner Control Centre
+          </p>
+          <h1 id="owner-sign-in" className="asrt-display-section mt-2 text-4xl">Sign in to Studio</h1>
+          <p className="mt-3 text-sm text-asrt-muted">
+            Manage ASRT members, races, announcements and Pit Shop listings with your staff account.
+          </p>
+          {toast && <Notice tone={toast.type === "ok" ? "success" : "error"} className="mt-4">{toast.text}</Notice>}
+          <form noValidate onSubmit={handleOwnerLogin} aria-busy={loginBusy} className="mt-6 space-y-4">
+            <div>
+              <label htmlFor="owner-email" className="block text-sm font-medium">Staff email</label>
+              <input id="owner-email" name="email" autoComplete="username" type="email" required
+                value={email} onChange={event => { setEmail(event.target.value); setLoginErrors(previous => ({ ...previous, email: undefined })); }}
+                aria-invalid={Boolean(loginErrors.email)} aria-describedby={loginErrors.email ? "owner-email-error" : undefined}
+                className="asrt-input mt-1" />
+              <FieldError id="owner-email-error">{loginErrors.email}</FieldError>
             </div>
-            <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-asrt-accent">
-              <Lock className="h-4 w-4" />
-              <span>Private Owner Control Centre</span>
+            <div>
+              <label htmlFor="owner-password" className="block text-sm font-medium">Password</label>
+              <input id="owner-password" autoComplete="current-password" type="password" required
+                value={password} onChange={event => { setPassword(event.target.value); setLoginErrors(previous => ({ ...previous, password: undefined })); }}
+                aria-invalid={Boolean(loginErrors.password)} aria-describedby={loginErrors.password ? "owner-password-error" : undefined}
+                className="asrt-input mt-1" />
+              <FieldError id="owner-password-error">{loginErrors.password}</FieldError>
             </div>
-            <h1 className="mt-2 font-display text-4xl font-extrabold uppercase text-white">
-              ASRT Owner Sign In
-            </h1>
-            <p className="mt-2 text-xs text-asrt-muted">
-              Manage ASRT members, races, announcements and Pit Shop listings with your staff account.
-            </p>
-
-            {toast && (
-              <div
-                className={`mt-4 border px-3 py-2 text-xs ${
-                  toast.type === "ok"
-                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
-                    : "border-red-500/40 bg-red-500/10 text-red-200"
-                }`}
-              >
-                {toast.text}
-              </div>
-            )}
-
-            <form onSubmit={handleOwnerLogin} className="mt-6 space-y-4">
-              <div>
-                <label htmlFor="owner-email" className="block font-mono text-[11px] uppercase text-asrt-muted">
-                  Owner Email
-                </label>
-                <input
-                  id="owner-email" autoComplete="username" type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="mt-1 w-full border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white"
-                />
-              </div>
-              <div>
-                <label htmlFor="owner-password" className="block font-mono text-[11px] uppercase text-asrt-muted">
-                  Password
-                </label>
-                <input
-                  id="owner-password" autoComplete="current-password" type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="mt-1 w-full border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={loginBusy}
-                className="asrt-panel-chamfer w-full bg-asrt-accent py-3 font-mono text-xs font-semibold uppercase tracking-wider text-white hover:bg-asrt-accentHover disabled:opacity-50"
-              >
-                {loginBusy ? "Signing In..." : "Sign In To Owner Dashboard"}
+            <button type="submit" disabled={loginBusy} aria-busy={loginBusy} className="asrt-button asrt-button--primary w-full">
+              {loginBusy ? "Signing in…" : "Sign in"}
+            </button>
+          </form>
+          {localDevHelpersEnabled && (
+            <div className="mt-6 border-t border-white/10 pt-5">
+              <p className="asrt-meta flex items-center gap-2">
+                <FlaskConical aria-hidden="true" className="size-4" /> Local development helper
+              </p>
+              <button type="button" disabled={loginBusy} onClick={handleLocalDevOwner}
+                className="asrt-button asrt-button--secondary mt-2 w-full">
+                Start local dev owner session
               </button>
-            </form>
-
-            {localDevHelpersEnabled && (
-              <div className="mt-6 border-t border-white/10 pt-5">
-                <p className="flex items-center gap-1.5 font-mono text-[10px] uppercase text-amber-300">
-                  <FlaskConical className="h-3.5 w-3.5" />
-                  <span>Local Development Helper (Explicitly Enabled · Loopback Only)</span>
-                </p>
-                <button
-                  type="button"
-                  disabled={loginBusy}
-                  onClick={handleLocalDevOwner}
-                  className="mt-2.5 w-full border border-amber-400/40 bg-amber-500/15 py-2.5 font-mono text-[11px] font-semibold uppercase text-amber-200 hover:bg-amber-500/25"
-                >
-                  Start Local Dev Owner Session
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
+            </div>
+          )}
+        </section>
       </div>
     );
   }
 
+  const activeWorkspace = tabs.find(item => item.key === tab);
   return (
-    <div className="min-h-screen bg-asrt-bg py-10 lg:py-14">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        {/* Top Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-6">
+    <div className="min-h-screen bg-asrt-bg py-8 sm:py-10">
+      <div className="mx-auto max-w-[92rem] px-4 sm:px-6 lg:px-8">
+        <header className="flex flex-wrap items-end justify-between gap-4 border-b border-white/10 pb-5">
           <div>
-            <div className="mb-3">
-              <AsrtBrandMark className="h-9" />
-            </div>
-            <p className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.22em] text-asrt-goldLight">
-              <span className="h-1.5 w-1.5 rounded-full bg-asrt-gold" />
-              <span>Private Owner Control Centre · {adminUser.role.toUpperCase()}</span>
-            </p>
-            <h1 className="mt-1.5 font-display text-4xl font-extrabold uppercase text-white">
-              ASRT Operations Dashboard
-            </h1>
+            <p className="asrt-meta capitalize">Private workspace · {adminUser.role}</p>
+            <h1 className="asrt-display-section mt-2 text-4xl sm:text-5xl">Owner Control Centre</h1>
           </div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            {owner && <button
-              type="button"
-              onClick={() => setTab("cms")}
-              className="inline-flex items-center gap-1.5 border border-asrt-gold/45 bg-asrt-gold/10 px-3 py-2 font-mono text-[11px] uppercase text-asrt-goldLight transition-colors hover:bg-asrt-gold/20 hover:text-white"
-            >
-              <ImageIcon className="h-3.5 w-3.5" />
-              <span>Banner Studio</span>
+          <div className="flex flex-wrap gap-2">
+            {owner && <button type="button" onClick={() => setTab("cms")} className="asrt-button asrt-button--secondary">
+              <ImageIcon aria-hidden="true" className="size-4" /> Banner Studio
             </button>}
-            <button
-              type="button"
-              onClick={() => { setRefreshCount(n => n + 1); void loadAllAdminData(); }}
-              className="inline-flex items-center gap-1.5 border border-white/15 px-3 py-2 font-mono text-xs uppercase text-asrt-muted hover:border-asrt-gold/50 hover:text-white"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              <span>Refresh</span>
+            <button type="button" disabled={isPending("refresh")} aria-busy={isPending("refresh")}
+              onClick={() => void run("refresh", async () => { setRefreshCount(value => value + 1); await loadAllAdminData(); })}
+              className="asrt-button asrt-button--quiet">
+              <RefreshCw aria-hidden="true" className="size-4" /> {isPending("refresh") ? "Refreshing…" : "Refresh"}
             </button>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 border border-white/15 px-3 py-2 font-mono text-xs uppercase text-asrt-muted hover:border-red-400/50 hover:text-white"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span>Sign out on all devices</span>
+            <button type="button" onClick={handleLogout} disabled={isPending("logout")} aria-busy={isPending("logout")}
+              className="asrt-button asrt-button--quiet">
+              <LogOut aria-hidden="true" className="size-4" /> {isPending("logout") ? "Signing out…" : "Sign out on all devices"}
             </button>
           </div>
-        </div>
+        </header>
 
         {toast && (
-          <div
-            role="status"
-            className={`sticky top-20 z-40 mt-5 flex items-center justify-between gap-3 border bg-asrt-bg px-4 py-3 text-xs ${
-              toast.type === "ok"
-                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
-                : "border-red-500/40 bg-red-500/10 text-red-200"
-            }`}
-          >
-            <span>{toast.text}</span>
-            <button type="button" onClick={() => setToast(null)} className="font-mono uppercase">
-              Dismiss
-            </button>
+          <div className="sticky top-20 z-40 mt-4 flex items-start gap-2 rounded-xl bg-asrt-bg">
+            <Notice tone={toast.type === "ok" ? "success" : "error"} className="min-w-0 flex-1">{toast.text}</Notice>
+            <button type="button" onClick={() => setToast(null)} className="asrt-button asrt-button--quiet">Dismiss</button>
           </div>
         )}
 
-        {/* Navigation Tabs */}
-        <div className="mt-6 flex flex-wrap gap-2">
-          {tabs.map((t) => {
-            const Icon = t.icon;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => setTab(t.key)}
-                className={`inline-flex items-center gap-2 border px-3.5 py-2 font-mono text-xs uppercase tracking-wider transition-colors ${
-                  tab === t.key
-                    ? "border-asrt-accent bg-asrt-accent/20 text-white"
-                    : "border-white/10 bg-asrt-surface text-asrt-muted hover:text-white"
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5 text-asrt-accent" />
-                <span>{t.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Main Workspace */}
-        <div className="asrt-panel studio-workspace mt-6 min-w-0 p-3 sm:p-6 lg:p-8" key={String(tab) + refreshCount}>
-          {!tab && <p>No workspace has been granted to this account. Contact the ASRT owner.</p>}
+        <div className="mt-6 grid gap-4 lg:grid-cols-[14.5rem_minmax(0,1fr)] lg:gap-6">
+          {tabs.length > 0 && <>
+            <label className="grid gap-2 text-sm font-medium lg:hidden">
+              Workspace
+              <select value={tab} onChange={event => setTab(event.target.value as AdminTab)} className="asrt-input"
+                aria-controls="studio-workspace">
+                {tabs.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
+              </select>
+            </label>
+            <nav aria-label="Studio workspaces" className="asrt-panel hidden space-y-4 self-start p-3 lg:sticky lg:top-24 lg:block">
+              {WORKSPACE_GROUPS.map(group => {
+                const groupTabs = tabs.filter(item => group.keys.includes(item.key));
+                return groupTabs.length > 0 && <div key={group.label}>
+                  <p className="asrt-meta mb-1 px-2">{group.label}</p>
+                  <div className="space-y-1">
+                    {groupTabs.map(({ key, label, icon: Icon }) => (
+                      <button key={key} type="button" onClick={() => setTab(key)} aria-pressed={key === tab}
+                        aria-controls="studio-workspace"
+                        className={"asrt-button asrt-button--quiet w-full !min-h-9 !justify-start !px-2 !py-1 text-start"
+                          + (key === tab ? " asrt-current" : " text-asrt-muted")}>
+                        <Icon className="size-4" /> <span className="text-start">{label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>;
+              })}
+            </nav>
+          </>}
+          <section id="studio-workspace" aria-label={activeWorkspace?.label ?? "Workspace access"}
+            className={"asrt-panel studio-workspace min-w-0 p-4 sm:p-6 lg:p-8" + (!tab ? " lg:col-span-2" : "")}
+            key={String(tab) + refreshCount}>
+            {!tab && <StatePanel title="Workspace access required" tone="warning">
+              No workspace has been granted to this account. Contact the ASRT owner.
+            </StatePanel>}
+            {waitingForTab && <Skeleton label={"Loading " + activeWorkspace?.label} />}
+            {dataError && <StatePanel title="Could not load this workspace" tone="error"
+              action={<button type="button" className="asrt-button asrt-button--secondary" disabled={isPending("refresh")}
+                onClick={() => void run("refresh", loadAllAdminData)}>{isPending("refresh") ? "Retrying…" : "Try again"}</button>}>
+              {dataError}
+            </StatePanel>}
+            {!waitingForTab && !dataError && <>
           {owner && tab === "members" && <Members onNotify={notify} />}
           {owner && tab === "notifications" && <NotificationCenter />}
           {/* 1. OVERVIEW & AUDIT LOGS */}
@@ -1598,6 +1597,8 @@ export function OwnerAdminClient() {
               adminUser.role === "admin" || (adminUser.role === "steward" ? ["racing:manage", "drivers:moderate"] :
               ["directories:manage", "news:manage", "media:manage"]).includes(grant))} onNotify={notify} />
           )}
+            </>}
+          </section>
         </div>
       </div>
     </div>
