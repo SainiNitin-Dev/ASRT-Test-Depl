@@ -268,15 +268,14 @@ export function DriversHubClient() {
       {/* Steam Sign-In & Driver Portal Entry Hero with Pit-Wall Photography */}
       <section
         id="steam-login"
-        className="relative overflow-hidden border-b border-white/[0.08] bg-asrt-bg py-16 lg:py-20"
+        className="relative scroll-mt-20 overflow-hidden border-b border-white/[0.08] bg-asrt-bg py-16 lg:py-20"
       >
         <div aria-hidden="true" className="pointer-events-none absolute inset-0">
           <img
             src="/images/asrt-network-esports.jpg"
             alt=""
-            className="h-full w-full object-cover object-[50%_75%] opacity-42"
+            className="h-full w-full object-cover object-[50%_75%] opacity-25"
           />
-          <div className="absolute inset-0 bg-asrt-bg/65" />
         </div>
         <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           {accountFeedback && <Notice tone="error" className="mb-4">{accountFeedback}</Notice>}

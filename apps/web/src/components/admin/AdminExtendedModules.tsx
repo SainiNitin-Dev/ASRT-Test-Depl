@@ -640,9 +640,9 @@ export function AdminExtendedModules({
             {pageVersions.map((v) => (
               <div
                 key={v.id}
-                className="flex items-center justify-between border border-white/10 bg-asrt-bg px-3 py-2 rounded-xl"
+                className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-asrt-bg px-3 py-2"
               >
-                <span className="text-white">
+                <span className="min-w-0 break-words text-white">
                   <strong>v{v.version_number}</strong> — {v.change_summary}
                 </span>
                 <button
@@ -656,7 +656,7 @@ export function AdminExtendedModules({
                       onNotify("ok", "Homepage rolled back to v" + v.version_number + ".");
                     });
                   }}
-                  className="asrt-button asrt-button--secondary"
+                  className="asrt-button asrt-button--secondary shrink-0 whitespace-nowrap"
                 >
                   <RotateCcw aria-hidden="true" className="size-4" /> {isPending("rollback") ? "Restoring…" : "Restore"}
                 </button>

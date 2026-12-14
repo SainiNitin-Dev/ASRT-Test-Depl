@@ -10,6 +10,7 @@
   --asrt-surface-elevated: #27272a;
   --asrt-accent: #e10600;
   --asrt-accent-hover: #ff1e17;
+  --asrt-accent-ink: color-mix(in srgb, var(--asrt-accent) 64%, white);
   --asrt-text: #f2f0ee;
   --asrt-text-muted: #b4b1b0;
   --asrt-text-subtle: #a09d9c;
@@ -43,6 +44,11 @@ body {
 
 #main-content {
   scroll-margin-top: 5rem;
+}
+
+.text-asrt-accent,
+.hover\:text-asrt-accent:hover {
+  color: var(--asrt-accent-ink);
 }
 
 .asrt-meta,

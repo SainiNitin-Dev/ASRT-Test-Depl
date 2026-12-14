@@ -79,9 +79,8 @@ export function SimShepherdsClient({home}: {home:HomePagePayload}) {
           <img
             src={resolveApiMediaUrl(String(copy.team_visual_url || "/images/asrt-sim-shepherds.jpg"))}
             alt=""
-            className="h-full w-full object-cover object-center opacity-45"
+            className="h-full w-full object-cover object-center opacity-25"
           />
-          <div className="absolute inset-0 bg-asrt-bg/60" />
         </div>
         <div className="relative z-10 mx-auto max-w-7xl px-5 sm:px-8">
           <div className="mb-4 inline-flex items-center gap-3 text-xs font-semibold text-asrt-goldLight">
