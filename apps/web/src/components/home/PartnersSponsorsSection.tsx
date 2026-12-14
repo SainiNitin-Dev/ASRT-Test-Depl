@@ -2,12 +2,10 @@
 
 import Link from "next/link";
 import React from "react";
-import { motion } from "framer-motion";
 import { ArrowRight, ArrowUpRight, Award, Building2, Handshake } from "lucide-react";
 
 import { MotorsportButton } from "@/components/ui/MotorsportButton";
 import { SectionHeader } from "@/components/ui/SectionHeader";
-import { sectionReveal } from "@/lib/motion";
 import type { DirectoryCard, PageSection } from "@/types/platform";
 
 interface PartnersSponsorsSectionProps {
@@ -36,22 +34,18 @@ function DirectoryColumn({
   ctaLabel: string;
 }) {
   return (
-    <motion.div
-      variants={sectionReveal}
-      initial="hidden"
-      whileInView="visible"
-      viewport={{ once: true, amount: 0.05 }}
-      className="asrt-panel asrt-panel-chamfer flex flex-col justify-between p-7"
+    <div
+      className="asrt-panel flex flex-col justify-between p-7"
     >
       <div>
         <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] pb-4">
           <div className="flex items-center gap-2.5">
             {icon}
-            <h3 className="font-display text-2xl font-bold uppercase tracking-wide text-white">
+            <h3 className="asrt-display-section text-2xl text-white">
               {title}
             </h3>
           </div>
-          <span className="font-mono text-[10px] uppercase tracking-widest text-asrt-muted">
+          <span className="text-sm text-asrt-muted">
             {badge}
           </span>
         </div>
@@ -76,12 +70,12 @@ function DirectoryColumn({
                     <div>
                       <Link
                         href={`${baseHref}?slug=${entry.slug}`}
-                        className="font-display text-xl font-bold uppercase text-white hover:text-asrt-accent"
+                        className="asrt-display-section text-xl text-white hover:underline"
                       >
                         {entry.name}
                       </Link>
                       {entry.category_label && (
-                        <p className="font-mono text-[10px] uppercase tracking-wider text-asrt-accent">
+                        <p className="text-sm text-asrt-muted">
                           {entry.category_label}
                         </p>
                       )}
@@ -107,7 +101,7 @@ function DirectoryColumn({
           </div>
         ) : (
           <div className="mt-6 border border-dashed border-white/15 bg-black/30 p-5">
-            <p className="font-mono text-[11px] uppercase tracking-wider text-white">
+            <p className="text-sm text-white">
               Approved Directory Ready
             </p>
             <p className="mt-2 text-xs leading-relaxed text-asrt-muted">{emptyCopy}</p>
@@ -121,7 +115,7 @@ function DirectoryColumn({
           <ArrowRight className="h-4 w-4" />
         </MotorsportButton>
       </div>
-    </motion.div>
+    </div>
   );
 }
 
@@ -150,14 +144,10 @@ export function PartnersSponsorsSection({
     <section
       id="partners-sponsors"
       aria-label="Partners, Collaborators and Sponsors"
-      className="border-b border-white/[0.08] bg-asrt-surface py-24 lg:py-28"
+      className="border-b border-white/[0.08] bg-asrt-surface py-16 lg:py-20"
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <motion.div
-          variants={sectionReveal}
-          initial="hidden"
-          whileInView="visible"
-          viewport={{ once: true, amount: 0.05 }}
+        <div
         >
           <SectionHeader
             sector={sectorLabel}
@@ -171,7 +161,7 @@ export function PartnersSponsorsSection({
                   variant="secondary"
                 >
                   <span>{c.explore_all_cta?.label || "Explore All Partnerships"}</span>
-                  <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+                  <ArrowRight className="h-4 w-4" />
                 </MotorsportButton>
                 <MotorsportButton
                   href={c.enquiry_cta?.href || "/contact?type=partnership"}
@@ -182,14 +172,14 @@ export function PartnersSponsorsSection({
               </div>
             }
           />
-        </motion.div>
+        </div>
 
         {/* Three Independently Managed Directories */}
         <div className="grid gap-6 lg:grid-cols-3">
           <DirectoryColumn
             title="Official Partners"
             badge="PARTNERS"
-            icon={<Building2 className="h-4 w-4 text-asrt-accent" />}
+            icon={<Building2 className="h-4 w-4 text-asrt-muted" />}
             items={partners}
             emptyCopy={
               c.partners_empty_copy ||
@@ -202,7 +192,7 @@ export function PartnersSponsorsSection({
           <DirectoryColumn
             title="Collaborators"
             badge="COMMUNITY"
-            icon={<Handshake className="h-4 w-4 text-asrt-accent" />}
+            icon={<Handshake className="h-4 w-4 text-asrt-muted" />}
             items={collaborators}
             emptyCopy={
               c.collaborators_empty_copy ||
@@ -215,7 +205,7 @@ export function PartnersSponsorsSection({
           <DirectoryColumn
             title="Sponsors"
             badge="SPONSORS"
-            icon={<Award className="h-4 w-4 text-asrt-accent" />}
+            icon={<Award className="h-4 w-4 text-asrt-muted" />}
             items={sponsors}
             emptyCopy={
               c.sponsors_empty_copy ||

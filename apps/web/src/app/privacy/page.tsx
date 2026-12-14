@@ -5,25 +5,25 @@ import { MotorsportButton } from "@/components/ui/MotorsportButton";
 
 export default function PrivacyPolicyPage() {
   return (
-    <section className="min-h-[75vh] bg-asrt-bg py-20">
+    <section className="min-h-[75vh] bg-asrt-bg py-10 sm:py-16">
       <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
-        <MotorsportButton href="/" variant="ghost" className="mb-8">
+        <MotorsportButton href="/" variant="ghost" className="mb-6">
           <ArrowLeft className="h-4 w-4" />
           <span>Back to ASRT Home</span>
         </MotorsportButton>
 
-        <div className="mb-4 inline-flex items-center gap-2 font-mono text-xs uppercase tracking-[0.2em] text-asrt-accent">
+        <div className="mb-4 inline-flex items-center gap-2 text-sm text-asrt-muted">
           <ShieldCheck className="h-4 w-4" />
           <span>Governance &amp; Data Privacy</span>
         </div>
 
-        <h1 className="font-display text-5xl font-extrabold uppercase text-white">
+        <h1 className="asrt-display-section text-5xl text-white">
           Privacy Policy
         </h1>
 
-        <div className="asrt-panel mt-8 space-y-6 p-8 text-sm leading-relaxed text-asrt-muted">
+        <div className="asrt-panel mt-8 space-y-6 p-5 sm:p-8 text-base leading-relaxed text-asrt-muted">
           <section>
-            <h2 className="font-display text-2xl font-bold uppercase text-white">
+            <h2 className="asrt-display-section text-2xl text-white">
               1. Privacy by Default
             </h2>
             <p className="mt-2">
@@ -36,7 +36,7 @@ export default function PrivacyPolicyPage() {
           </section>
 
           <section>
-            <h2 className="font-display text-2xl font-bold uppercase text-white">
+            <h2 className="asrt-display-section text-2xl text-white">
               2. Steam OpenID &amp; Discord Linking
             </h2>
             <p className="mt-2">
@@ -47,7 +47,7 @@ export default function PrivacyPolicyPage() {
           </section>
 
           <section>
-            <h2 className="font-display text-2xl font-bold uppercase text-white">
+            <h2 className="asrt-display-section text-2xl text-white">
               3. Driver Photographs &amp; Optional AI Portraits
             </h2>
             <p className="mt-2">
@@ -58,7 +58,7 @@ export default function PrivacyPolicyPage() {
           </section>
 
           <section>
-            <h2 className="font-display text-2xl font-bold uppercase text-white">
+            <h2 className="asrt-display-section text-2xl text-white">
               4. Email Announcements
             </h2>
             <p className="mt-2">

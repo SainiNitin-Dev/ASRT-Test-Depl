@@ -1,17 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import React, { useEffect, useRef, useState } from "react";
-import { motion, useScroll, useTransform } from "framer-motion";
-import { ArrowRight, ArrowUpRight } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { useReducedMotion } from "framer-motion";
+import { ArrowRight, ArrowUpRight, Pause, Play } from "lucide-react";
 
-import { DiscordLogo } from "@/components/ui/BrandLogos";
-import {
-  fetchDiscordCommunityStats,
-  resolveMediaUrl,
-  type DiscordCommunityStats,
-} from "@/lib/api";
-import { MOTORSPORT_EASE } from "@/lib/motion";
+import { fetchDiscordCommunityStats, resolveMediaUrl, type DiscordCommunityStats } from "@/lib/api";
 import type { BrandSettings, PageSection } from "@/types/platform";
 
 interface HeroSectionProps {
@@ -21,6 +15,7 @@ interface HeroSectionProps {
   preview?: {
     viewport: "desktop" | "tablet" | "mobile";
     banner: Omit<PublishedBannerConfig, "image_url"> & { image_url?: string };
+    onSetFocalPoint?: (x: number, y: number) => void;
   };
 }
 
@@ -36,44 +31,22 @@ interface PublishedBannerConfig {
 
 const DEFAULT_HERO_PHOTO = "/images/asrt-hero-gt3.jpg";
 
-/**
- * Full-Bleed Art-Directed ASRT Hero:
- * - Features our bespoke GT3 endurance race car WITH racing driver visibly standing beside it.
- * - Controlled scroll-linked subtle depth parallax (disabled under prefers-reduced-motion).
- * - Displays genuine live Discord community counts (Total Server Members vs Online Now) directly
- *   from the official Discord API — ZERO invented numbers or fake zero counters.
- */
 export function HeroSection({ section, brand, preview, activeMembers }: HeroSectionProps) {
   const isPreview = Boolean(preview);
-  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+  const reduceMotion = useReducedMotion();
+  const [videoPaused, setVideoPaused] = useState(false);
   const [discordStats, setDiscordStats] = useState<DiscordCommunityStats | null>(null);
-  const heroRef = useRef<HTMLElement | null>(null);
-
-  const { scrollYProgress } = useScroll({
-    target: heroRef,
-    offset: ["start start", "end start"],
-  });
-  const bgParallaxY = useTransform(scrollYProgress, [0, 1], ["0%", "8%"]);
-
-  useEffect(() => {
-    if (isPreview) return;
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    setPrefersReducedMotion(mq.matches);
-    const handler = (e: MediaQueryListEvent) => setPrefersReducedMotion(e.matches);
-    mq.addEventListener("change", handler);
-    return () => mq.removeEventListener("change", handler);
-  }, [isPreview]);
+  const [statsAttempt, setStatsAttempt] = useState(0);
 
   useEffect(() => {
     if (isPreview) return;
     let active = true;
+    setDiscordStats(null);
     fetchDiscordCommunityStats().then((stats) => {
       if (active) setDiscordStats(stats);
     });
-    return () => {
-      active = false;
-    };
-  }, [isPreview]);
+    return () => { active = false; };
+  }, [isPreview, statsAttempt]);
 
   const c = section.content_json as {
     headline?: string;
@@ -93,256 +66,158 @@ export function HeroSection({ section, brand, preview, activeMembers }: HeroSect
     banner_published?: PublishedBannerConfig | null;
   };
 
-  const publishedBanner =
-    c.banner_published && c.banner_published.image_url ? c.banner_published : null;
+  const publishedBanner = c.banner_published?.image_url ? c.banner_published : null;
   const banner = preview?.banner ?? publishedBanner;
-
-  const hasCustomVideo =
-    !isPreview && !publishedBanner && c.hero_media_type === "video" && Boolean(c.hero_video_url);
-
+  const poster = resolveMediaUrl(c.hero_video_poster_url) || DEFAULT_HERO_PHOTO;
+  const hasCustomVideo = !isPreview && !publishedBanner && c.hero_media_type === "video" && Boolean(c.hero_video_url);
   const desktopImage = banner?.image_url
     ? resolveMediaUrl(banner.image_url)
     : c.hero_media_type === "image" && c.hero_image_url
       ? resolveMediaUrl(c.hero_image_url)
-      : (isPreview && c.hero_media_type === "video" && resolveMediaUrl(c.hero_video_poster_url)) ||
-        DEFAULT_HERO_PHOTO;
-
+      : c.hero_media_type === "video" ? poster : DEFAULT_HERO_PHOTO;
   const mobileImage = banner?.mobile_image_url
     ? resolveMediaUrl(banner.mobile_image_url)
-    : c.hero_mobile_image_url
-      ? resolveMediaUrl(c.hero_mobile_image_url)
-      : desktopImage;
-
-  const focalX = banner?.focal_x ?? 68;
-  const focalY = banner?.focal_y ?? 52;
-  const zoom = banner?.zoom ?? 1;
-  const overlayOpacity =
-    banner && typeof banner.overlay_opacity === "number"
-      ? Math.max(0.2, Math.min(0.85, banner.overlay_opacity))
-      : 0.34;
-
+    : resolveMediaUrl(c.hero_mobile_image_url) || desktopImage;
+  const overlayOpacity = typeof banner?.overlay_opacity === "number"
+    ? Math.max(0.2, Math.min(0.85, banner.overlay_opacity))
+    : 0;
   const rawHeadline = (c.headline || "").trim();
-  const displayHeadline =
-    !rawHeadline || rawHeadline.toUpperCase() === "ENGINEERED FOR THE GRID."
-      ? "ONE TEAM, ONE TERRITORY"
-      : rawHeadline;
-  const displaySubheadline =
-    (c.subheadline || "").trim() &&
-    !(c.subheadline || "").includes("ASRT brings Indian and international sim racers")
-      ? (c.subheadline || "").trim()
-      : "Engineered for the grid. Built for the racers.";
-
+  const heading = !rawHeadline || rawHeadline.toUpperCase() === "ENGINEERED FOR THE GRID."
+    ? "One team, one territory"
+    : rawHeadline === "ONE TEAM, ONE TERRITORY" ? "One team, one territory" : rawHeadline;
+  const subheading = c.subheadline?.trim() && !c.subheadline.includes("ASRT brings Indian and international sim racers")
+    ? c.subheadline.trim()
+    : "Engineered for the grid. Built for the racers.";
   const exploreLabel = c.explore_label || c.primary_cta?.label?.trim();
   const discordInviteUrl = brand?.discord_invite_url?.trim() || "";
-  const hasDiscordInvite =
-    /^https:\/\/(discord\.gg|discord\.com\/invite|discordapp\.com\/invite)\//i.test(
-      discordInviteUrl
-    );
-  const HeroHeadline = isPreview ? motion.h2 : motion.h1;
-  const ExploreAction = isPreview ? "span" : "a";
-  const raceCtaClass = "group inline-flex items-center gap-3 bg-asrt-accent text-xs font-semibold uppercase tracking-[0.16em] text-white";
-  const raceCtaContent = (
-    <>
-      <span>{c.race_label || "Find a race"}</span>
-      <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-    </>
-  );
+  const hasDiscordInvite = /^https:\/\/(discord\.gg|discord\.com\/invite|discordapp\.com\/invite)\//i.test(discordInviteUrl);
+  const Headline = isPreview ? "h2" : "h1";
+  const Action = isPreview ? "span" : "a";
+  const stacked = preview?.viewport === "mobile";
+  const imageStyle = {
+    objectPosition: `${banner?.focal_x ?? 68}% ${banner?.focal_y ?? 52}%`,
+    transform: `scale(${banner?.zoom ?? 1})`,
+  };
+  const setFocalPoint = preview?.onSetFocalPoint;
 
   return (
     <section
-      ref={heroRef}
       id={isPreview ? undefined : "hero"}
-      aria-label="ASRT Hero"
-      className={`relative isolate flex flex-col justify-between overflow-hidden bg-[#07080A] ${isPreview ? "h-full" : "min-h-[92vh] pt-[72px]"}`}
+      aria-label="ASRT Sim Racing Community"
+      className={isPreview ? "flex h-full min-h-0 flex-col overflow-hidden bg-asrt-bg" : "border-b border-white/10 bg-asrt-bg pt-[72px]"}
     >
-      {/* Full-Bleed Motorsport Photography / Video Background with Controlled Depth Parallax */}
-      <motion.div
-        aria-hidden="true"
-        style={isPreview || prefersReducedMotion ? undefined : { y: bgParallaxY }}
-        className={`pointer-events-none absolute inset-x-0 overflow-hidden ${isPreview ? "inset-y-0" : "-inset-y-8"}`}
-      >
-        {hasCustomVideo && !prefersReducedMotion ? (
-          <video
-            autoPlay
-            muted
-            loop
-            playsInline
-            preload="metadata"
-            poster={resolveMediaUrl(c.hero_video_poster_url) || DEFAULT_HERO_PHOTO}
-            className="h-full w-full object-cover"
-          >
-            <source src={resolveMediaUrl(c.hero_video_url)} type="video/mp4" />
-          </video>
-        ) : (
-          <picture className="block h-full w-full">
-            {!isPreview && mobileImage !== desktopImage && (
-              <source media="(max-width: 767px)" srcSet={mobileImage} />
-            )}
-            <img
-              src={preview?.viewport === "mobile" ? mobileImage : desktopImage}
-              alt={
-                banner?.alt_text ||
-                "ASRT GT3 race car and racing driver on a twilight circuit"
-              }
-              style={{
-                objectPosition: `${focalX}% ${focalY}%`,
-                transform: `scale(${zoom})`,
-              }}
-              className="h-full w-full object-cover transition-transform duration-700"
-            />
-          </picture>
-        )}
+      <div className={`mx-auto grid w-full max-w-7xl ${
+        isPreview
+          ? `min-h-0 flex-1 ${stacked ? "grid-rows-[auto_minmax(0,1fr)]" : "grid-cols-[5fr_7fr]"}`
+          : "gap-6 px-4 pb-8 pt-8 sm:px-8 md:grid-cols-[5fr_7fr] md:items-stretch md:gap-8 md:py-12 lg:gap-12"
+      }`}>
+        <div className={isPreview ? "self-center px-[5cqw] py-[4cqw]" : "self-center pb-2 md:py-8"}>
+          <p className="asrt-eyebrow">ASRT Sim Racing Community</p>
+          <Headline className={`asrt-display-hero mt-4 ${
+            isPreview ? "break-words text-[clamp(1.25rem,6cqw,4.5rem)]" : "text-[clamp(3rem,6.25vw,5.5rem)]"
+          }`}>
+            {heading}
+          </Headline>
+          <p className={`asrt-lead ${isPreview ? "mt-2 text-[clamp(0.75rem,2cqw,1rem)]" : "mt-4 max-w-sm"}`}>
+            {subheading}
+          </p>
 
-        {/* Directional Readability Vignettes — keep driver & GT3 crisp on the right */}
+          <div className={`flex flex-wrap items-center gap-2 ${isPreview ? "mt-3" : "mt-6 sm:gap-3"}`}>
+            <Action href={isPreview ? undefined : "/racing"} className="asrt-button asrt-button--primary">
+              {c.race_label || "Find a race"} <ArrowRight aria-hidden="true" className="size-4" />
+            </Action>
+            {c.destinations !== false && (
+              <Action href={isPreview ? undefined : "#explore-asrt"} className="asrt-button asrt-button--secondary">
+                {exploreLabel && exploreLabel.toLowerCase() !== "find a race" ? exploreLabel : "Explore ASRT"}
+              </Action>
+            )}
+          </div>
+          <Action href={isPreview ? undefined : "/sim-shepherds"} className="asrt-link mt-4 inline-flex items-center gap-2 text-sm">
+            {c.division_label || "Know more about Sim Shepherds"} <ArrowUpRight aria-hidden="true" className="size-4" />
+          </Action>
+        </div>
+
         <div
-          className="absolute inset-0 bg-[#07080A]"
-          style={{ opacity: overlayOpacity }}
-        />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#07080A]/94 via-[#07080A]/62 to-transparent" />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#07080A] via-transparent to-[#07080A]/45" />
-      </motion.div>
-
-      {/* Left-Aligned Editorial Lockup */}
-      <div className={`relative z-10 mx-auto flex w-full max-w-7xl flex-1 items-center ${isPreview ? "px-[6cqw]" : "px-5 py-16 sm:px-8 lg:py-24"}`}>
-        <div className="max-w-xl">
-          <motion.p
-            initial={!isPreview && { opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45, ease: MOTORSPORT_EASE }}
-            className="asrt-eyebrow"
-          >
-            ASRT Sim Racing Community
-          </motion.p>
-
-          <HeroHeadline
-            initial={!isPreview && { opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.58, delay: 0.06, ease: MOTORSPORT_EASE }}
-            className={`asrt-display-hero ${isPreview ? "mt-2 break-words text-[clamp(1.25rem,7cqw,5.5rem)]" : "mt-5 text-5xl sm:text-7xl lg:text-[5.5rem]"}`}
-          >
-            {displayHeadline}
-          </HeroHeadline>
-
-          <motion.p
-            initial={!isPreview && { opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, delay: 0.14, ease: MOTORSPORT_EASE }}
-            className={`max-w-md font-normal leading-relaxed text-white/82 ${isPreview ? "mt-2 text-[clamp(0.75rem,2.6cqw,1.25rem)]" : "mt-5 text-base sm:text-xl"}`}
-          >
-            {displaySubheadline}
-          </motion.p>
-
-          <motion.div
-            initial={!isPreview && { opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, delay: 0.2, ease: MOTORSPORT_EASE }}
-            className={`flex flex-wrap items-center ${isPreview ? "mt-3 gap-2" : "mt-9 gap-4"}`}
-          >
-            {isPreview ? (
-              <span className={`${raceCtaClass} px-3 py-2`}>{raceCtaContent}</span>
-            ) : (
-              <Link
-                href="/racing"
-                className={`${raceCtaClass} px-7 py-4 transition-all hover:bg-asrt-accentHover active:scale-[0.985]`}
-              >
-                {raceCtaContent}
-              </Link>
-            )}
-
-            {c.destinations !== false && <ExploreAction
-              href={isPreview ? undefined : "#explore-asrt"}
-              className={`inline-flex items-center border border-white/25 bg-black/40 text-xs font-semibold uppercase tracking-[0.14em] text-white ${isPreview ? "px-3 py-2" : "px-6 py-4 transition-colors hover:border-asrt-gold hover:bg-black/65"}`}
-            >
-              {exploreLabel && exploreLabel.toLowerCase() !== "find a race" ? exploreLabel : "Explore ASRT"}
-            </ExploreAction>}
-            <ExploreAction href={isPreview ? undefined : "/sim-shepherds"}
-              className="inline-flex items-center gap-2 py-2 text-xs font-semibold uppercase tracking-wider text-asrt-goldLight hover:underline">
-              {c.division_label || "Know more about Sim Shepherds"} <ArrowRight className="h-4 w-4" />
-            </ExploreAction>
-          </motion.div>
+          onClick={setFocalPoint ? (event) => {
+            const bounds = event.currentTarget.getBoundingClientRect();
+            if (!bounds.width || !bounds.height) return;
+            const position = (offset: number, size: number) => Math.round(Math.max(0, Math.min(100, offset / size * 100)));
+            setFocalPoint(position(event.clientX - bounds.left, bounds.width), position(event.clientY - bounds.top, bounds.height));
+          } : undefined}
+          className={`relative isolate overflow-hidden bg-asrt-surface ${setFocalPoint ? "cursor-crosshair" : ""} ${
+          isPreview ? "min-h-0" : "aspect-[4/3] min-h-56 rounded-xl md:aspect-auto md:min-h-[480px]"
+        }`}>
+          {hasCustomVideo && !reduceMotion && !videoPaused ? (
+            <video autoPlay muted loop playsInline preload="metadata" poster={poster} aria-hidden="true"
+              className="absolute inset-0 size-full object-cover">
+              <source src={resolveMediaUrl(c.hero_video_url)} type="video/mp4" />
+            </video>
+          ) : (
+            <picture className="absolute inset-0 block">
+              {!isPreview && mobileImage !== desktopImage && (
+                <source media="(max-width: 767px)" srcSet={mobileImage} />
+              )}
+              <img src={stacked ? mobileImage : desktopImage}
+                alt={banner?.alt_text || (desktopImage === DEFAULT_HERO_PHOTO ? "ASRT GT3 car and driver on a twilight circuit" : "ASRT race banner")}
+                style={imageStyle} className="size-full object-cover" />
+            </picture>
+          )}
+          {overlayOpacity > 0 && <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-black" style={{ opacity: overlayOpacity }} />}
+          {setFocalPoint && (
+            <span aria-hidden="true" className="pointer-events-none absolute z-10 size-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white ring-1 ring-black"
+              style={{ left: `${banner?.focal_x ?? 68}%`, top: `${banner?.focal_y ?? 52}%` }} />
+          )}
+          {hasCustomVideo && !reduceMotion && (
+            <button type="button" className="asrt-button asrt-button--secondary absolute bottom-3 right-3"
+              onClick={() => setVideoPaused(!videoPaused)}>
+              {videoPaused ? <Play aria-hidden="true" className="size-4" /> : <Pause aria-hidden="true" className="size-4" />}
+              {videoPaused ? "Play video" : "Pause video"}
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Live Discord Community Bar — Genuine Official Discord API Counts Only */}
-      {!isPreview && <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, delay: 0.28, ease: MOTORSPORT_EASE }}
-        className="relative z-10 border-t border-white/[0.08] bg-[#07080A]/82 backdrop-blur-md"
-      >
-        <div className="mx-auto grid max-w-7xl grid-cols-2 gap-6 px-5 py-5 sm:px-8 lg:grid-cols-4 lg:items-center">
-          <div>
-            <p className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.22em] text-asrt-goldLight">
-              <DiscordLogo className="h-3 w-3 text-[#9AA5FF]" />
-              <span>Discord Members</span>
-            </p>
-            <div className="mt-1.5 flex items-baseline gap-2">
-              {discordStats?.available && discordStats.total_members !== null ? (
-                <>
-                  <span className="font-display text-3xl font-bold leading-none text-white">
-                    {discordStats.total_members}
-                  </span>
-                  <span className="text-xs text-white/50">Total on server</span>
-                </>
-              ) : (
-                <span className="text-xs text-white/55">
-                  {discordStats === null ? "Syncing Discord..." : "Unavailable right now"}
-                </span>
+      {!isPreview && (
+        <div className="border-t border-white/10 bg-asrt-surface">
+          <div className="mx-auto grid max-w-7xl grid-cols-2 items-start gap-x-4 gap-y-5 px-4 py-5 sm:px-8 md:grid-cols-4 md:items-center">
+            <div>
+              <DiscordStat label="Discord members" value={discordStats?.total_members} loading={discordStats === null} />
+              {discordStats?.available === false && (
+                <button type="button" className="asrt-link min-h-8 text-sm" onClick={() => { setDiscordStats(null); setStatsAttempt(attempt => attempt + 1); }}>
+                  Retry Discord status
+                </button>
               )}
             </div>
-          </div>
-
-          <div>
-            <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-white/55">
-              Online Now
-            </p>
-            <div className="mt-1.5 flex items-baseline gap-2">
-              {discordStats?.available && discordStats.online_members !== null ? (
-                <>
-                  <span className="inline-flex items-center gap-2 font-display text-3xl font-bold leading-none text-white">
-                    <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                    {discordStats.online_members}
-                  </span>
-                  <span className="text-xs text-white/50">Active on Discord</span>
-                </>
-              ) : (
-                <span className="text-xs text-white/45">—</span>
-              )}
+            <DiscordStat label="Online now" value={discordStats?.online_members} loading={discordStats === null} />
+            <div>
+              <p className="asrt-meta">{c.member_count === false ? "Sim racing titles" : "Active ASRT members"}</p>
+              <p className="mt-1 text-sm tabular-nums">
+                {c.member_count === false ? "ACC · LMU · iRacing · AC" : activeMembers ?? "Unavailable"}
+              </p>
             </div>
-          </div>
-
-          <div>
-            <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-asrt-goldLight">
-              {c.member_count === false ? "Sim Racing Titles" : "Active ASRT members"}
-            </p>
-            {c.member_count === false ? <p className="mt-2 text-xs">ACC · LMU · iRacing · AC</p> :
-              <p className="mt-1.5 flex flex-wrap items-baseline gap-2 text-xs text-white/70">
-                {activeMembers === undefined ? "Unavailable" : <>
-                  <span className="font-display text-3xl font-bold leading-none text-white">{activeMembers}</span>
-                  Verified drivers
-                </>}
-              </p>}
-          </div>
-
-          <div className="flex items-center lg:justify-end">
-            {hasDiscordInvite ? (
-              <a
-                href={discordInviteUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 text-xs font-medium uppercase tracking-[0.14em] text-white/80 transition-colors hover:text-asrt-goldLight"
-              >
-                <span>{c.invite_label || "Join ASRT Discord"}</span>
-                <ArrowUpRight className="h-3.5 w-3.5 text-asrt-gold" />
-              </a>
-            ) : (
-              <span className="font-mono text-[10px] uppercase tracking-wider text-white/45">
-                Community Paddock
-              </span>
-            )}
+            <div className="md:justify-self-end">
+              {hasDiscordInvite ? (
+                <a href={discordInviteUrl} target="_blank" rel="noopener noreferrer" className="asrt-button asrt-button--secondary">
+                  {c.invite_label || "Join ASRT Discord"} <ArrowUpRight aria-hidden="true" className="size-4" />
+                </a>
+              ) : <p className="asrt-meta">Discord invite unavailable</p>}
+            </div>
           </div>
         </div>
-      </motion.div>}
+      )}
     </section>
+  );
+}
+
+function DiscordStat({ label, value, loading }: { label: string; value?: number | null; loading: boolean }) {
+  return (
+    <div>
+      <p className="asrt-meta">{label}</p>
+      {loading ? (
+        <div role="status" className="mt-2 h-3 w-12 rounded bg-asrt-elevated">
+          <span className="sr-only">Loading {label.toLowerCase()}</span>
+        </div>
+      ) : <p className="mt-1 text-sm tabular-nums">{value ?? "Unavailable"}</p>}
+    </div>
   );
 }

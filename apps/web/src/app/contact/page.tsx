@@ -13,18 +13,8 @@ export default async function ContactPage() {
   return (
     <div className="min-h-screen bg-asrt-bg">
       <section className="relative overflow-hidden border-b border-white/[0.08] py-16 lg:py-20">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gold-radial" />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-telemetry-grid opacity-20"
-        />
         <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="mb-4 inline-flex items-center gap-3 font-mono text-[11px] uppercase tracking-[0.22em] text-asrt-muted">
-            <span className="text-asrt-goldLight">06</span>
-            <span className="h-px w-6 bg-white/15" />
-            <span>OFFICIAL COMMUNICATIONS</span>
-          </div>
-          <h1 className="font-display text-5xl font-extrabold uppercase leading-[0.94] text-white sm:text-6xl">
+          <h1 className="asrt-display-section text-5xl sm:text-6xl">
             Get in Touch
           </h1>
           <p className="mt-4 max-w-2xl text-base leading-relaxed text-asrt-muted">
@@ -40,13 +30,13 @@ export default async function ContactPage() {
             <ContactFormClient />
           </div>
 
-          <aside id="discord" className="space-y-5 lg:col-span-5">
-            <div className="asrt-panel asrt-panel-chamfer p-6">
-              <div className="flex items-center gap-2 font-mono text-xs uppercase text-indigo-300">
+          <aside id="discord" className="scroll-mt-24 space-y-5 lg:col-span-5">
+            <div className="asrt-panel p-6">
+              <div className="flex items-center gap-2 text-xs text-asrt-muted">
                 <MessageCircle className="h-4 w-4" />
                 <span>ASRT Discord Community</span>
               </div>
-              <h2 className="mt-2 font-display text-3xl font-bold uppercase text-white">
+              <h2 className="mt-2 asrt-display-section text-3xl text-white">
                 Join Our Discord Server
               </h2>
               <p className="mt-2 text-sm text-asrt-muted">
@@ -58,13 +48,13 @@ export default async function ContactPage() {
                   href={discordUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="asrt-panel-chamfer mt-5 inline-flex items-center justify-center gap-2 bg-[#5865F2] px-5 py-3 font-mono text-xs font-semibold uppercase tracking-wider text-white transition-colors hover:bg-[#4752C4]"
+                  className="asrt-button asrt-button--secondary mt-5"
                 >
                   <DiscordLogo className="h-4 w-4" />
                   <span>Join ASRT Discord</span>
                 </a>
               ) : (
-                <p className="mt-4 border border-white/10 bg-black/40 p-3 font-mono text-[11px] text-amber-300">
+                <p className="mt-4 border border-white/10 bg-black/40 p-3 text-sm text-amber-300">
                   Official Discord invite URL can be configured anytime in Owner Admin → Branding &amp;
                   Navigation.
                 </p>
@@ -73,13 +63,13 @@ export default async function ContactPage() {
 
             {publicEmail && (
               <div className="asrt-panel p-6">
-                <div className="flex items-center gap-2 font-mono text-xs uppercase text-asrt-accent">
+                <div className="flex items-center gap-2 text-xs text-asrt-accent">
                   <Mail className="h-4 w-4" />
                   <span>Approved Public Contact</span>
                 </div>
                 <a
                   href={`mailto:${publicEmail}`}
-                  className="mt-2 block font-mono text-sm text-white hover:underline"
+                  className="asrt-link mt-2 block break-all text-sm"
                 >
                   {publicEmail}
                 </a>
@@ -87,7 +77,7 @@ export default async function ContactPage() {
             )}
 
             <div className="asrt-panel p-6 text-xs text-asrt-muted">
-              <div className="flex items-center gap-2 font-mono text-[11px] uppercase text-emerald-400">
+              <div className="flex items-center gap-2 text-sm text-asrt-muted">
                 <ShieldCheck className="h-4 w-4" />
                 <span>Privacy &amp; Routing</span>
               </div>
